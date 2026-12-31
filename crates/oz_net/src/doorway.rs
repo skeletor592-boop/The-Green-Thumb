@@ -103,6 +103,9 @@ impl Doorway {
             stun.poll(socket);
         }
         if let Some(dht) = &mut self.dht {
+            if self.router.as_ref().is_some_and(|r| r.lock().is_ok_and(|r| matches!(*r, PortStatus::Open(_)))) {
+                dht.forwarded = Some(self.port);
+            }
             dht.poll(socket);
             found.extend(dht.take_peers());
         }

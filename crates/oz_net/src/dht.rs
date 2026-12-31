@@ -23,8 +23,18 @@ use std::{
 const ENTRY_POINTS: [&str; 4] = ["router.bittorrent.com:6881", "dht.transmissionbt.com:6881", "router.utorrent.com:6881", "dht.libtorrent.org:25401"];
 /// Nodes a value is stored on, and nodes we keep in view while closing in.
 const CLOSEST: usize = 8;
+/// Two who look from different sides do not agree on which nodes are the nearest. So the address is
+/// left with, and looked for at, a few more than that.
+const AROUND: usize = 14;
 const KEEP: usize = 80;
 const PATIENCE: Duration = Duration::from_millis(1_500);
+/// Packets get lost: what a node was told it is told again soon, and then before it forgets.
+const TELL_AGAIN: Duration = Duration::from_secs(3);
+const TELL_ANEW: Duration = Duration::from_secs(5 * 60);
+/// Questions in a row without an answer until a node counts as gone.
+const GONE_AFTER: u8 = 4;
+/// Everybody is gone (the network was away, say): it begins again after so long.
+const START_OVER: Duration = Duration::from_secs(4);
 
 type Id = [u8; 20];
 
@@ -33,7 +43,18 @@ struct Node {
     addr: SocketAddr,
     asked: Option<Instant>,
     answered: bool,
+    /// Questions since the last answer.
+    unanswered: u8,
     token: Vec<u8>,
+    /// When it was last told our address, and how many times.
+    told: Option<Instant>,
+    times: u32,
+}
+
+impl Node {
+    fn new(id: Option<Id>, addr: SocketAddr) -> Self {
+        Self { id, addr, asked: None, answered: false, unanswered: 0, token: Vec::new(), told: None, times: 0 }
+    }
 }
 
 /// What the background thread works out: the number to look up and the first nodes to ask.
@@ -44,9 +65,14 @@ pub struct Dht {
     target: Id,
     id: Id,
     nodes: Vec<Node>,
+    /// Whom it began with, to begin again.
+    first: Vec<SocketAddr>,
     next: Instant,
     began: Instant,
-    announced: Option<Instant>,
+    /// A list of nodes was kept on disk already.
+    saved: bool,
+    /// The router leads this port of ours here, whoever knocks: worth leaving there as well.
+    pub forwarded: Option<u16>,
     refreshed: Instant,
     peers: HashSet<SocketAddr>,
     fresh: Vec<SocketAddr>,
@@ -54,6 +80,8 @@ pub struct Dht {
     announce: bool,
     /// Our address as other nodes see it.
     pub public: Option<SocketAddr>,
+    /// Different nodes see us at different ports: a "symmetric" router, which few get through to.
+    pub strict: bool,
     remember: Option<PathBuf>,
 }
 
@@ -90,23 +118,14 @@ impl Dht {
         }
         let now = Instant::now();
         Self {
-            start, target: [0; 20], id, nodes: Vec::new(), next: now, began: now, announce: true, announced: None, refreshed: now,
-            peers: HashSet::new(), fresh: Vec::new(), public: None, remember,
+            start, target: [0; 20], id, nodes: Vec::new(), first: Vec::new(), next: now, began: now, saved: false, forwarded: None, announce: true, refreshed: now,
+            peers: HashSet::new(), fresh: Vec::new(), public: None, strict: false, remember,
         }
     }
 
     /// Addresses found since the last call. Our own is among them.
     pub fn take_peers(&mut self) -> Vec<SocketAddr> {
         std::mem::take(&mut self.fresh)
-    }
-
-    fn query(&self, method: &str, extra: &[u8]) -> Vec<u8> {
-        // Keys in a bencoded dictionary are sorted: a, q, ro, t, y.
-        let mut out = b"d1:ad2:id20:".to_vec();
-        out.extend(self.id);
-        out.extend(extra);
-        out.extend(format!("e1:q{}:{method}2:roi1e1:t2:oz1:y1:qe", method.len()).as_bytes());
-        out
     }
 
     pub fn poll(&mut self, socket: &UdpSocket) {
@@ -117,20 +136,26 @@ impl Dht {
         self.next = now + Duration::from_millis(100);
         if let Some((target, first)) = self.start.lock().ok().and_then(|mut s| s.take()) {
             self.target = target;
-            self.nodes.extend(first.into_iter().map(|addr| Node { id: None, addr, asked: None, answered: false, token: Vec::new() }));
+            self.nodes.extend(first.iter().map(|addr| Node::new(None, *addr)));
+            self.first = first;
+        }
+        // Nodes that never answered, or no longer do, make room for ones that do.
+        self.nodes.retain(|n| if n.answered { n.unanswered < GONE_AFTER } else { n.asked.is_none_or(|at| now - at < PATIENCE) });
+        if self.nodes.is_empty() {
+            self.nodes.extend(self.first.iter().map(|addr| Node::new(None, *addr)));
+            self.next = now + START_OVER;
+            // (They are asked right below.)
         }
         if self.nodes.is_empty() {
             return;
         }
-        // Nodes that never answered make room for ones that do.
-        self.nodes.retain(|n| n.answered || n.asked.is_none_or(|at| now - at < PATIENCE));
         let target = self.target;
         self.nodes.sort_by_key(|n| n.id.map_or([0xff; 20], |id| distance(&id, &target)));
         self.nodes.truncate(KEEP);
 
         let mut ask = b"9:info_hash20:".to_vec();
         ask.extend(target);
-        let packet = self.query("get_peers", &ask);
+        let packet = query(&self.id, "get_peers", &ask);
         let waiting = self.nodes.iter().filter(|n| !n.answered && n.asked.is_some()).count();
         let budget = 6usize.saturating_sub(waiting);
         // Close in: ask whoever is nearest and has not been asked (the unnamed first ones as well).
@@ -145,24 +170,40 @@ impl Dht {
         if settled < CLOSEST.min(found.max(1)) || asked > 0 && found < CLOSEST {
             return;
         }
-        // The nearest nodes are known: leave our address with them...
-        if self.announce && self.announced.is_none_or(|at| now - at > Duration::from_secs(8 * 60)) {
-            self.announced = Some(now);
+        // The nearest nodes are known: leave our address with them. Nearer ones may still turn up, and
+        // are told as soon as they do: whoever looks for us asks the nearest.
+        if self.announce {
             let port = socket.local_addr().map_or(0, |a| a.port());
-            for node in self.nodes.iter().filter(|n| !n.token.is_empty()).take(CLOSEST) {
-                let mut extra = b"12:implied_porti1e9:info_hash20:".to_vec();
-                extra.extend(target);
-                extra.extend(format!("4:porti{port}e5:token{}:", node.token.len()).as_bytes());
-                extra.extend(&node.token);
-                let _ = socket.send_to(&self.query("announce_peer", &extra), node.addr);
+            let mut words = vec![(1, port)];
+            // (Second, so that it stays if a node keeps but one of them.)
+            words.extend(self.forwarded.filter(|p| self.public.map(|a| a.port()) != Some(*p)).map(|p| (0, p)));
+            let id = self.id;
+            for node in self.nodes.iter_mut().filter(|n| n.answered && !n.token.is_empty()).take(AROUND) {
+                let wait = if node.times < 2 { TELL_AGAIN } else { TELL_ANEW };
+                if node.told.is_some_and(|at| now - at < wait) {
+                    continue;
+                }
+                node.told = Some(now);
+                node.times += 1;
+                for (implied, port) in &words {
+                    let mut extra = format!("12:implied_porti{implied}e9:info_hash20:").into_bytes();
+                    extra.extend(target);
+                    extra.extend(format!("4:porti{port}e5:token{}:", node.token.len()).as_bytes());
+                    extra.extend(&node.token);
+                    let _ = socket.send_to(&query(&id, "announce_peer", &extra), node.addr);
+                }
             }
+        }
+        if !self.saved {
+            self.saved = true;
             self.save();
         }
         // ...and keep asking them who else did, often at first and gently in a long wait.
         let every = if now - self.began < Duration::from_secs(120) { 2 } else { 6 };
         if now - self.refreshed > Duration::from_secs(every) {
             self.refreshed = now;
-            for node in self.nodes.iter().filter(|n| n.answered).take(CLOSEST) {
+            for node in self.nodes.iter_mut().filter(|n| n.answered).take(AROUND) {
+                node.unanswered += 1;
                 let _ = socket.send_to(&packet, node.addr);
             }
         }
@@ -177,12 +218,14 @@ impl Dht {
         let Some(answer) = message.get("r") else { return true };
         let Some(node) = self.nodes.iter_mut().find(|n| n.addr == from) else { return true };
         node.answered = true;
+        node.unanswered = 0;
         node.id = answer.get("id").and_then(Value::bytes).and_then(|b| b.try_into().ok()).or(node.id);
         if let Some(token) = answer.get("token").and_then(Value::bytes).filter(|t| t.len() <= 64) {
             node.token = token.to_vec();
         }
         if let Some(ours) = message.get("ip").and_then(Value::bytes).and_then(compact) {
-            self.public.get_or_insert(ours);
+            let first = *self.public.get_or_insert(ours);
+            self.strict |= first.ip() == ours.ip() && first.port() != ours.port();
         }
         for peer in answer.get("values").map(Value::list).unwrap_or_default().iter().filter_map(|v| v.bytes().and_then(compact)) {
             if self.peers.len() < 64 && self.peers.insert(peer) {
@@ -192,7 +235,7 @@ impl Dht {
         for entry in answer.get("nodes").and_then(Value::bytes).unwrap_or_default().as_chunks::<26>().0 {
             let (Ok(id), Some(addr)) = (entry[..20].try_into(), compact(&entry[20..])) else { continue };
             if self.nodes.len() < KEEP * 2 && !self.nodes.iter().any(|n| n.addr == addr) {
-                self.nodes.push(Node { id: Some(id), addr, asked: None, answered: false, token: Vec::new() });
+                self.nodes.push(Node::new(Some(id), addr));
             }
         }
         true
@@ -206,6 +249,15 @@ impl Dht {
         }
         let _ = fs::write(path, list);
     }
+}
+
+fn query(id: &Id, method: &str, extra: &[u8]) -> Vec<u8> {
+    // Keys in a bencoded dictionary are sorted: a, q, ro, t, y.
+    let mut out = b"d1:ad2:id20:".to_vec();
+    out.extend(id);
+    out.extend(extra);
+    out.extend(format!("e1:q{}:{method}2:roi1e1:t2:oz1:y1:qe", method.len()).as_bytes());
+    out
 }
 
 fn remembered() -> Option<PathBuf> {
@@ -399,5 +451,134 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(players[0].1.public, Some(addrs[0]), "the DHT also tells us our own address");
+    }
+
+    /// A larger one with the delays of the internet. A node knows its neighbors and a few far away,
+    /// so whoever asks too few of them has not seen the right ones. Some never answer.
+    fn far_swarm(count: usize) -> Vec<SocketAddr> {
+        const NEIGHBORS: usize = 12;
+        const FAR: usize = 10;
+        let mut random = 0x9e37_79b9_7f4a_7c15u64;
+        let mut roll = move |below: u64| {
+            random ^= random << 13;
+            random ^= random >> 7;
+            random ^= random << 17;
+            random % below
+        };
+        let sockets: Vec<UdpSocket> = (0..count).map(|_| UdpSocket::bind("127.0.0.1:0").unwrap()).collect();
+        sockets.iter().for_each(|s| s.set_nonblocking(true).unwrap());
+        let nodes: Vec<(Id, SocketAddr)> = sockets.iter().map(|s| (std::array::from_fn(|_| roll(256) as u8), s.local_addr().unwrap())).collect();
+        let knows: Vec<Vec<usize>> = (0..count)
+            .map(|at| {
+                let mut near: Vec<usize> = (0..count).filter(|i| *i != at).collect();
+                near.sort_by_key(|i| distance(&nodes[*i].0, &nodes[at].0));
+                near.truncate(NEIGHBORS);
+                near.extend((0..FAR).map(|_| roll(count as u64) as usize));
+                near
+            })
+            .collect();
+        let delays: Vec<Duration> = (0..count).map(|_| Duration::from_millis(40 + roll(560))).collect();
+        let all = nodes.clone();
+        std::thread::spawn(move || {
+            let pack = |a: &SocketAddr| {
+                let SocketAddr::V4(a) = a else { unreachable!() };
+                [&a.ip().octets()[..], &a.port().to_be_bytes()].concat()
+            };
+            let mut stored: HashMap<(usize, Vec<u8>), Vec<SocketAddr>> = HashMap::new();
+            let mut late: Vec<(Instant, usize, SocketAddr, Vec<u8>)> = Vec::new();
+            let mut buffer = [0u8; 2048];
+            loop {
+                for (at, socket) in sockets.iter().enumerate() {
+                    while let Ok((n, from)) = socket.recv_from(&mut buffer) {
+                        // One in three is gone, as so many are, and one packet in twenty gets lost.
+                        if at % 3 == 2 || roll(20) == 0 {
+                            continue;
+                        }
+                        let query = parse(&buffer[..n]).expect("a well-formed query");
+                        let hash = query.get("a").and_then(|a| a.get("info_hash")).and_then(Value::bytes).unwrap().to_vec();
+                        let mut body = b"d2:id20:".to_vec();
+                        body.extend(nodes[at].0);
+                        if query.get("q").and_then(Value::bytes) == Some(b"announce_peer") {
+                            let peers = stored.entry((at, hash)).or_default();
+                            if !peers.contains(&from) {
+                                peers.push(from);
+                            }
+                        } else {
+                            let target: Id = hash.clone().try_into().unwrap();
+                            let mut near = knows[at].clone();
+                            near.sort_by_key(|i| distance(&nodes[*i].0, &target));
+                            near.dedup();
+                            let packed: Vec<u8> = near.iter().take(8).flat_map(|i| [&nodes[*i].0[..], &pack(&nodes[*i].1)].concat()).collect();
+                            body.extend(format!("5:nodes{}:", packed.len()).as_bytes());
+                            body.extend(packed);
+                            body.extend(b"5:token2:tk");
+                            if let Some(peers) = stored.get(&(at, hash)) {
+                                body.extend(b"6:valuesl");
+                                peers.iter().for_each(|p| body.extend([&b"6:"[..], &pack(p)].concat()));
+                                body.push(b'e');
+                            }
+                        }
+                        let mut reply = b"d2:ip6:".to_vec();
+                        reply.extend(pack(&from));
+                        reply.extend(b"1:r");
+                        reply.extend(body);
+                        reply.extend(b"e1:t2:oz1:y1:re");
+                        late.push((Instant::now() + delays[at], at, from, reply));
+                    }
+                }
+                let now = Instant::now();
+                late.retain(|(due, at, to, reply)| {
+                    if *due <= now {
+                        let _ = sockets[*at].send_to(reply, to);
+                    }
+                    *due > now
+                });
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        all.into_iter().map(|n| n.1).collect()
+    }
+
+    type Player = (UdpSocket, Dht, HashSet<SocketAddr>);
+
+    fn turn(player: &mut Player) {
+        let (socket, dht, found) = player;
+        let mut buffer = [0u8; 2048];
+        while let Ok((n, from)) = socket.recv_from(&mut buffer) {
+            dht.handle(&buffer[..n], from);
+        }
+        dht.poll(socket);
+        found.extend(dht.take_peers());
+    }
+
+    /// The guest looks once the host has been at it for a while, as it is with friends: the host's
+    /// address has to be where whoever comes later will ask.
+    #[test]
+    fn a_friend_who_comes_later_finds_every_host() {
+        const HOUSES: usize = 40;
+        const HOST_ALONE: Duration = Duration::from_secs(8);
+        const SEARCH: Duration = Duration::from_secs(12);
+        let entries = far_swarm(300);
+        let player = |i: usize, entry: usize| -> Player {
+            let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+            socket.set_nonblocking(true).unwrap();
+            let target: Id = std::array::from_fn(|b| (i * 97 + b * 31 + i * i * b) as u8);
+            let first = [entry, entry + 1, entry + 9].map(|e| entries[e % entries.len()]).to_vec();
+            (socket, Dht::new(Arc::new(Mutex::new(Some((target, first)))), None), HashSet::new())
+        };
+        let mut hosts: Vec<Player> = (0..HOUSES).map(|i| player(i, i * 7)).collect();
+        let began = Instant::now();
+        while began.elapsed() < HOST_ALONE {
+            hosts.iter_mut().for_each(turn);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let mut guests: Vec<Player> = (0..HOUSES).map(|i| player(i, i * 7 + 150)).collect();
+        let met = |hosts: &[Player], guests: &[Player]| (0..HOUSES).filter(|i| guests[*i].2.contains(&hosts[*i].0.local_addr().unwrap())).count();
+        let began = Instant::now();
+        while began.elapsed() < SEARCH && met(&hosts, &guests) < HOUSES {
+            hosts.iter_mut().chain(&mut guests).for_each(turn);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(met(&hosts, &guests), HOUSES, "of {HOUSES} houses, so many were found");
     }
 }

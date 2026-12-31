@@ -5,7 +5,7 @@
 //! all at once and all peer to peer. No server belongs to the game.
 
 use crate::{
-    Client, ClientEvent, Host, HostEvent,
+    Client, ClientEvent, Host, HostEvent, TRY_FOR,
     lan::{PortStatus, local_ip, open_port},
     rendezvous::{Boards, Rendezvous, new_code, normalize_code},
 };
@@ -152,6 +152,9 @@ impl<In: DeserializeOwned, Out: Serialize> Lobby<In, Out> {
     pub fn poll(&mut self) -> Vec<HostEvent<In>> {
         if let Some(rendezvous) = &self.rendezvous {
             let router = router_status(&self.router);
+            if matches!(router, Some(PortStatus::Open(_))) {
+                self.host.is_forwarded(self.port);
+            }
             rendezvous.set_ours(candidates(self.port, self.host.public_addr(), self.host.v6_addr(), router.as_ref()));
             for addr in rendezvous.take_joiners().into_iter().flatten() {
                 self.host.punch(addr);
@@ -216,7 +219,11 @@ impl<In: DeserializeOwned, Out: Serialize> Attempt<In, Out> {
             None if self.invited => Progress::Connecting,
             None if waited > Duration::from_secs(8) => Progress::Failed("THE HOST DID NOT ANSWER"),
             // (The DHT can take a while to search.)
-            Some(_) if waited > Duration::from_secs(60) => Progress::Failed(if self.client.has_candidates() { "FOUND THE HOST, BUT NEITHER ROUTER LETS THE OTHER IN" } else { "NO LOBBY WITH THAT CODE" }),
+            Some(_) if waited > TRY_FOR => Progress::Failed(match (self.client.has_candidates(), self.client.is_behind_strict_router()) {
+                (false, _) => "NOBODY FOUND UNDER THAT CODE. IS IT RIGHT, AND IS THE HOST'S GAME OPEN?",
+                (true, true) => "FOUND THE HOST, BUT YOUR ROUTER LETS NOBODY THROUGH. TRY ANOTHER NETWORK",
+                (true, false) => "FOUND THE HOST, BUT THEIR ROUTER LETS NOBODY IN. TRY HOSTING YOURSELF",
+            }),
             Some(_) if !self.client.has_candidates() => Progress::LookingUp,
             _ => Progress::Connecting,
         }
@@ -227,6 +234,9 @@ impl<In: DeserializeOwned, Out: Serialize> Attempt<In, Out> {
         if let Some(rendezvous) = &self.rendezvous
             && !self.client.is_established()
         {
+            if matches!(router_status(&self.router), Some(PortStatus::Open(_))) {
+                self.client.is_forwarded(self.client.local_port());
+            }
             // Give STUN a moment, so the first post already carries the public address.
             if self.client.public_addr().is_some() || self.started.elapsed() > Duration::from_secs(2) {
                 let router = router_status(&self.router);
@@ -287,5 +297,17 @@ mod tests {
         }
         guest.poll();
         assert_eq!(guest.progress(), Progress::Connected);
+    }
+
+    /// Whoever looks a code up leaves their address under it too, and reads it there first.
+    #[test]
+    fn finding_oneself_is_not_finding_the_host() {
+        let (own, earlier, host) = ("203.0.113.9:5000".parse().unwrap(), "203.0.113.9:4000".parse().unwrap(), "198.51.100.4:27650".parse().unwrap());
+        let mut guest: Attempt<u32, u32> = Attempt { client: Client::open().unwrap(), router: None, rendezvous: Some(Rendezvous::join(Boards(Vec::new()), new_code())), invited: false, started: Instant::now() };
+        guest.client.knows_itself_as(own);
+        guest.client.add_candidates(&[own, earlier]);
+        assert_eq!(guest.progress(), Progress::LookingUp);
+        guest.client.add_candidates(&[host]);
+        assert_eq!(guest.progress(), Progress::Connecting);
     }
 }

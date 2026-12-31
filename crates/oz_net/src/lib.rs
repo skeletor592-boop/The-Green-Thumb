@@ -61,9 +61,11 @@ const BULK_BURST: usize = 72;
 const MAX_FRAGMENTS: usize = 64;
 const KEEPALIVE: Duration = Duration::from_millis(250);
 const HELLO_EVERY: Duration = Duration::from_millis(100);
-/// How long a host keeps opening its router toward one joiner. A joiner tries for 30 s, and
-/// its post can take a few seconds to arrive, so this outlasts the whole attempt.
-const PUNCH_FOR: Duration = Duration::from_secs(30);
+/// How long somebody tries to join by code before it is given up.
+pub(crate) const TRY_FOR: Duration = Duration::from_secs(60);
+/// How long a host keeps opening its router toward one joiner: longer than the whole attempt, or
+/// the door is shut again while they still knock.
+const PUNCH_FOR: Duration = Duration::from_secs(TRY_FOR.as_secs() + 15);
 /// Punch targets and join candidates come from outside: never fire at more than this many.
 const MAX_TARGETS: usize = 24;
 
@@ -517,6 +519,13 @@ impl<In: DeserializeOwned, Out: Serialize> Host<In, Out> {
         self.stun.as_ref().and_then(|stun| stun.public).or(self.dht.as_ref().and_then(|dht| dht.public))
     }
 
+    /// The router leads `port` here for everybody: leaves that where joiners look, too.
+    pub fn is_forwarded(&mut self, port: u16) {
+        if let Some(dht) = &mut self.dht {
+            dht.forwarded = Some(port);
+        }
+    }
+
     /// Fires packets at `addr` for a few seconds so this side's router lets it in.
     pub fn punch(&mut self, addr: SocketAddr) {
         self.punch_for(addr, PUNCH_FOR);
@@ -727,6 +736,7 @@ pub struct Client<In, Out> {
     reported_close: bool,
     stun: Option<Stun>,
     dht: Option<Dht>,
+    strict: bool,
     _marker: PhantomData<fn(In, Out)>,
 }
 
@@ -753,7 +763,9 @@ impl<In: DeserializeOwned, Out: Serialize> Client<In, Out> {
             established: false,
             hello_timer: Instant::now(),
             reported_close: false,
-            stun: None, dht: None,
+            stun: None,
+            dht: None,
+            strict: false,
             _marker: PhantomData,
         })
     }
@@ -783,6 +795,12 @@ impl<In: DeserializeOwned, Out: Serialize> Client<In, Out> {
 
     pub fn public_addr(&self) -> Option<SocketAddr> {
         self.stun.as_ref().and_then(|stun| stun.public).or(self.dht.as_ref().and_then(|dht| dht.public))
+    }
+
+    /// Test hook: what the internet would have said of us.
+    #[cfg(test)]
+    fn knows_itself_as(&mut self, addr: SocketAddr) {
+        self.stun.get_or_insert_with(Stun::start).public = Some(addr);
     }
 
     /// See [`Host::v6_addr`].
@@ -835,7 +853,9 @@ impl<In: DeserializeOwned, Out: Serialize> Client<In, Out> {
             self.dht = None;
         } else if let Some(dht) = &mut self.dht {
             dht.poll(self.socket.v4());
-            let found = dht.take_peers();
+            self.strict |= dht.strict;
+            let own = dht.public;
+            let found: Vec<SocketAddr> = dht.take_peers().into_iter().filter(|a| Some(*a) != own).collect();
             self.add_candidates(&found);
         }
         if self.established {
@@ -894,10 +914,24 @@ impl<In: DeserializeOwned, Out: Serialize> Client<In, Out> {
         !self.session.closed
     }
 
-    /// The host answered and the connection is up.
-    /// Some address to try is known.
+    /// See [`Host::is_forwarded`].
+    pub fn is_forwarded(&mut self, port: u16) {
+        if let Some(dht) = &mut self.dht {
+            dht.forwarded = Some(port);
+        }
+    }
+
+    /// Our router gives us another port for everybody we talk to, which makes it hard to get in.
+    pub fn is_behind_strict_router(&self) -> bool {
+        self.strict
+    }
+
+    /// Some address to try is known, and it is not one of our own: whoever looks a code up leaves
+    /// their address there as well, and finds that first, also the one of an earlier try. (Somebody in
+    /// the same house has our address on the internet too, but is found on the local network.)
     pub fn has_candidates(&self) -> bool {
-        !self.candidates.is_empty()
+        let own = self.public_addr().map(|a| a.ip());
+        self.candidates.iter().any(|a| Some(a.ip()) != own)
     }
 
     pub fn is_established(&self) -> bool {

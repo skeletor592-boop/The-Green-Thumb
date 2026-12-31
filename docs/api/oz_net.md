@@ -64,6 +64,7 @@ The listening side. `In` is what clients send, `Out` is what the host sends.
 * `pub fn meet_by_code(&mut self, code: &str)` - Meets the other side under a join code through the DHT, which nobody runs (see `dht`).
 * `pub fn discover_public_address(&mut self)` - Finds out what this socket looks like from the internet, without any company's server.
 * `pub fn public_addr(&self) -> Option<SocketAddr>` - This host's address as the internet sees it, once somebody has said so.
+* `pub fn is_forwarded(&mut self, port: u16)` - The router leads `port` here for everybody: leaves that where joiners look, too.
 * `pub fn punch(&mut self, addr: SocketAddr)` - Fires packets at `addr` for a few seconds so this side's router lets it in.
 * `pub fn punch_for(&mut self, addr: SocketAddr, time: Duration)`
 * `pub fn simulate_loss(&mut self, fraction: f32)` - Test hook: drop this fraction of every outgoing datagram.
@@ -112,7 +113,9 @@ of them until one answers.
 * `pub fn flush(&mut self)`
 * `pub fn silent_for(&self) -> Duration` - How long since the host last sent anything.
 * `pub fn is_connected(&self) -> bool`
-* `pub fn has_candidates(&self) -> bool` - The host answered and the connection is up. Some address to try is known.
+* `pub fn is_forwarded(&mut self, port: u16)` - See [`Host::is_forwarded`].
+* `pub fn is_behind_strict_router(&self) -> bool` - Our router gives us another port for everybody we talk to, which makes it hard to get in.
+* `pub fn has_candidates(&self) -> bool` - Some address to try is known, and it is not one of our own: whoever looks a code up leaves their address there as well, and finds that first, also the one of an earlier try. (Somebody in the same house has our address on the internet too, but is found on the local network.)
 * `pub fn is_established(&self) -> bool`
 * `pub fn host_addr(&self) -> Option<SocketAddr>` - Where the host answered from.
 

@@ -52,6 +52,9 @@ co-op modes are planned:
 * **Guests are told where everybody is.** Their machines need it to draw them, so a
   changed program could show enemies through walls, and one that aims by itself looks
   like a good shot. Nothing here can tell.
+* **Joining was only tried on networks made up here.** `oz_net::dht` has a test with 300 nodes, a
+  third of them gone, delays and lost packets (`a_friend_who_comes_later_finds_every_host`). It is how a
+  fault was found that hid one host in ten: change nothing there without it.
 * **No relay.** Join codes punch through ordinary home routers, but two
   players both behind symmetric NAT need a forwarded UDP port or a VPN. A
   relay fallback would need a public server.
