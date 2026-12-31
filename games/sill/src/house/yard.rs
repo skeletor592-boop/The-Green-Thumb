@@ -34,7 +34,7 @@ const TREES: [(f32, f32, f32, u32); 5] = [(-4.8, 18.2, 6.0, 3), (18.4, 18.2, 6.2
 
 /// The whole of it.
 pub(super) fn lay_out() -> Yard {
-    let mut y = Yard { pile: Pile::new(), dice: Dice::new(44), lights: Vec::new(), strips: Vec::new(), solids: Vec::new() };
+    let mut y = Yard::plain(44);
     y.ground();
     y.fence();
     y.terrace();
@@ -50,6 +50,31 @@ pub(super) fn lay_out() -> Yard {
 }
 
 impl Yard {
+    /// Nothing yet, to be laid out by somebody else.
+    pub fn plain(seed: u32) -> Self {
+        Self { pile: Pile::new(), dice: Dice::new(seed), lights: Vec::new(), strips: Vec::new(), solids: Vec::new() }
+    }
+
+    /// A step of stone, from corner to corner.
+    pub fn step(&mut self, lo: Vec3, hi: Vec3) {
+        self.of(Look::Stone).block(lo, hi, hex(SLATE), 0.008, false);
+        let half = (hi.z - lo.z) * 0.5;
+        self.strips.push(Strip { what: Ground::Paved, line: vec![Vec2::new(lo.x + half, lo.z + half), Vec2::new(hi.x - half, lo.z + half)], half, high: hi.y });
+    }
+
+    /// A flat stone to walk on.
+    pub fn flagstone(&mut self, at: Vec2, r: f32, turn: f32) {
+        self.flag(at, r, turn);
+        self.strips.push(Strip { what: Ground::Paved, line: vec![at], half: r * 0.9, high: LOW + 0.035 });
+    }
+
+    /// Paving about a middle, that far out.
+    pub fn round_paving(&mut self, middle: Vec2, rings: &[f32]) {
+        self.paving(middle, rings);
+        let half = rings.last().copied().unwrap_or(0.0);
+        self.strips.push(Strip { what: Ground::Paved, line: vec![middle], half, high: PAVED });
+    }
+
     fn of(&mut self, look: Look) -> &mut Shape {
         self.pile.entry(look).or_default()
     }
@@ -230,26 +255,23 @@ impl Yard {
             }
         }
         // A step down from the deck, and stones from there in a line that swings a little.
-        self.of(Look::Stone).block(v(DOWN[0], LOW, 13.5), v(DOWN[1], LOW + 0.09, 13.88), hex(SLATE), 0.008, false);
-        self.strips.push(Strip { what: Ground::Paved, line: vec![Vec2::new(DOWN[0] + 0.19, 13.69), Vec2::new(DOWN[1] - 0.19, 13.69)], half: 0.19, high: LOW + 0.09 });
+        self.step(v(DOWN[0], LOW, 13.5), v(DOWN[1], LOW + 0.09, 13.88));
         for i in 0..5 {
             let z = 14.2 + i as f32 * 0.57;
             let at = Vec2::new(6.5 + (i as f32 * 1.3).sin() * 0.1, z);
-            self.flag(at, 0.3, i as f32);
-            self.strips.push(Strip { what: Ground::Paved, line: vec![at], half: 0.27, high: LOW + 0.035 });
+            self.flagstone(at, 0.3, i as f32);
         }
         // Lights around it.
         for a in [0.95_f32, 2.19, 3.9, 5.52] {
             let at = middle + Vec2::new(a.cos(), a.sin()) * (R + 0.42);
-            self.light(at);
+            self.lantern(at);
         }
     }
 
     /// The way from the porch to the gate, with low hedges to its sides.
     fn front(&mut self) {
         // Steps down from the porch.
-        self.of(Look::Stone).block(v(13.6, LOW, 1.4), v(14.8, LOW + 0.09, 1.86), hex(SLATE), 0.008, false);
-        self.strips.push(Strip { what: Ground::Paved, line: vec![Vec2::new(13.83, 1.63), Vec2::new(14.57, 1.63)], half: 0.23, high: LOW + 0.09 });
+        self.step(v(13.6, LOW, 1.4), v(14.8, LOW + 0.09, 1.86));
         let middle = |t: f32| Vec2::new(14.2 + (t * TAU).sin() * 0.55, 1.2 - t * 10.9);
         const ROWS: usize = 22;
         self.strips.push(Strip { what: Ground::Paved, line: (0..=ROWS).map(|i| middle(i as f32 / ROWS as f32)).collect(), half: 0.66, high: LOW + 0.04 });
@@ -273,7 +295,7 @@ impl Yard {
             }).collect();
             self.bed(&line, 0.36);
             for t in [0.06, 0.36, 0.66, 0.94] {
-                self.light(middle(t) + Vec2::new(side * 0.86, 0.0));
+                self.lantern(middle(t) + Vec2::new(side * 0.86, 0.0));
             }
         }
         for x in [12.7, 15.7] {
@@ -309,7 +331,7 @@ impl Yard {
     }
 
     /// Mulch along a line, so far to either side of it, and stones set on edge around it.
-    fn bed(&mut self, line: &[Vec2], half: f32) {
+    pub fn bed(&mut self, line: &[Vec2], half: f32) {
         self.strips.push(Strip { what: Ground::Bed, line: line.to_vec(), half, high: MULCHED });
         let side = |i: usize| {
             let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
@@ -363,7 +385,7 @@ impl Yard {
     }
 
     /// Mulch around the foot of a tree.
-    fn ring(&mut self, at: Vec2, r: f32) {
+    pub fn ring(&mut self, at: Vec2, r: f32) {
         const SIDES: usize = 24;
         self.strips.push(Strip { what: Ground::Bed, line: vec![at], half: r, high: MULCHED });
         let rim: Vec<Vec2> = (0..=SIDES).map(|i| { let (sin, cos) = (i as f32 / SIDES as f32 * TAU).sin_cos(); at + Vec2::new(cos, sin) * r }).collect();
@@ -421,7 +443,7 @@ impl Yard {
     }
 
     /// A low lantern beside a path. What shines in it is lit with the lamp of the porch.
-    fn light(&mut self, at: Vec2) {
+    pub fn lantern(&mut self, at: Vec2) {
         let foot = v(at.x, LOW, at.y);
         self.of(Look::Metal).lathe(foot, &[(0.03, 0.0), (0.016, 0.03), (0.016, 0.34), (0.045, 0.35), (0.045, 0.36), (0.0, 0.36)], hex(IRON), 12);
         self.of(Look::Metal).lathe(foot + Vec3::Y * 0.44, &[(0.0, 0.05), (0.075, 0.0), (0.07, -0.006), (0.0, 0.03)], hex(IRON), 16);

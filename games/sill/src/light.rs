@@ -3,12 +3,11 @@
 //! window reaches the far corners by way of the walls. Done for a whole day at once: it says how
 //! bright a spot is, for the plants and for the picture.
 
-use crate::house::{House, Room, cast};
+use crate::house::{House, Room, Site, cast};
 use glam::Vec3;
 
-/// Points along each axis, where the first is, and how far apart they are. No wall is nearer to one
-/// than a quarter of a metre, so that light does not leak through any.
-const MANY: [usize; 3] = [40, 6, 29];
+/// Where the first point is, seen from the corner of a house, and how far apart they are. No wall is nearer
+/// to one than a quarter of a metre, so that light does not leak through any.
 const FIRST: Vec3 = Vec3::new(-0.25, 0.225, -0.25);
 const APART: Vec3 = Vec3::new(0.5, 0.45, 0.5);
 const RAYS: usize = 80;
@@ -93,30 +92,57 @@ impl Glow {
     }
 }
 
-/// How far out in the open a place is: 0 in and by the house, 1 a few steps away from it.
-fn out(p: Vec3) -> f32 {
-    /// Metres over which the light by the house goes over into that of the yard.
-    const OVER: f32 = 1.5;
-    let last = FIRST + APART * Vec3::new(MANY[0] as f32 - 1.0, 0.0, MANY[2] as f32 - 1.0);
-    let past = |x: f32, lo: f32, hi: f32| (lo - x).max(x - hi).max(0.0);
-    crate::shape::smooth(past(p.x, FIRST.x, last.x).max(past(p.z, FIRST.z, last.z)) / OVER)
+impl Site {
+    /// Points along each axis that are needed for all of its rooms.
+    fn points(self) -> [usize; 3] {
+        match self {
+            Site::Cabin => [20, 6, 20],
+            Site::House => [40, 6, 29],
+        }
+    }
+}
+
+/// The points in one house, and the light at them on an average day.
+struct Grid {
+    first: Vec3,
+    many: [usize; 3],
+    day: Vec<Glow>,
+}
+
+impl Grid {
+    fn new(site: Site) -> Self {
+        Self { first: site.origin() + FIRST, many: site.points(), day: Vec::new() }
+    }
+
+    fn last(&self) -> Vec3 {
+        self.first + APART * Vec3::from_array(self.many.map(|m| m as f32 - 1.0))
+    }
+
+    /// How far out in the open a place is: 0 in and by the house, 1 a few steps away from it.
+    fn out(&self, p: Vec3) -> f32 {
+        /// Metres over which the light by the house goes over into that of the yard.
+        const OVER: f32 = 1.5;
+        let last = self.last();
+        let past = |x: f32, lo: f32, hi: f32| (lo - x).max(x - hi).max(0.0);
+        crate::shape::smooth(past(p.x, self.first.x, last.x).max(past(p.z, self.first.z, last.z)) / OVER)
+    }
+
+    fn index(&self, p: Vec3) -> usize {
+        let q = [0, 1, 2].map(|k| (((p[k] - self.first[k]) / APART[k]).round().max(0.0) as usize).min(self.many[k] - 1));
+        q[0] + self.many[0] * (q[1] + self.many[1] * q[2])
+    }
+
+    fn place(&self, i: usize) -> Vec3 {
+        let [wide, high, _] = self.many;
+        self.first + APART * Vec3::new((i % wide) as f32, (i / wide % high) as f32, (i / (wide * high)) as f32)
+    }
 }
 
 pub struct Light {
-    /// An average day.
-    day: Vec<Glow>,
-    /// And that under the open sky, away from the house.
+    /// In the order of [`Site::ALL`].
+    grids: Vec<Grid>,
+    /// An average day under the open sky, away from the houses.
     open: Glow,
-}
-
-fn index(p: Vec3) -> usize {
-    let q = [0, 1, 2].map(|k| (((p[k] - FIRST[k]) / APART[k]).round().max(0.0) as usize).min(MANY[k] - 1));
-    q[0] + MANY[0] * (q[1] + MANY[1] * q[2])
-}
-
-fn place(i: usize) -> Vec3 {
-    let (x, y, z) = (i % MANY[0], i / MANY[0] % MANY[1], i / (MANY[0] * MANY[1]));
-    FIRST + APART * Vec3::new(x as f32, y as f32, z as f32)
 }
 
 /// How much of the sun gets to a point, as far as walls and windows go: 0 or 1.
@@ -124,9 +150,8 @@ pub fn sunlit(h: &House, p: Vec3, sun: Vec3) -> f32 {
     if sun.y <= 0.0 {
         return 0.0;
     }
-    // The old part of the house, and the wing east of it, which is not as deep.
-    let over = |w: f32, n: f32, e: f32, s: f32| p.x > w - 0.05 && p.x < e + 0.05 && p.z > n - 0.05 && p.z < s + 0.05;
-    if p.y >= 2.85 || !(over(0.0, 0.0, 13.0, 10.0) || over(13.0, 4.0, 19.0, 10.0)) {
+    let under = Site::at(p).roofed().iter().any(|[w, n, e, s]| p.x > w - 0.05 && p.x < e + 0.05 && p.z > n - 0.05 && p.z < s + 0.05);
+    if p.y >= 2.85 || !under {
         return 1.0;
     }
     let through = h.openings.iter().any(|o| {
@@ -140,16 +165,40 @@ pub fn sunlit(h: &House, p: Vec3, sun: Vec3) -> f32 {
 
 impl Light {
     pub fn bake(h: &House) -> Self {
-        let many = MANY[0] * MANY[1] * MANY[2];
-        let walls: Vec<_> = h.solids.iter().filter(|s| s.shades).copied().collect();
         let rays: Vec<Vec3> = (0..RAYS).map(|i| {
             let y = 1.0 - 2.0 * (i as f32 + 0.5) / RAYS as f32;
             let (sin, cos) = (i as f32 * 2.399_96).sin_cos();
             Vec3::new(cos, 0.0, sin) * (1.0 - y * y).sqrt() + Vec3::Y * y
         }).collect();
+        // Each house on a thread of its own.
+        let grids = std::thread::scope(|threads| {
+            let busy = Site::ALL.map(|site| (site, threads.spawn({ let rays = &rays; move || Grid::bake(h, site, rays) })));
+            busy.into_iter().map(|(site, t)| t.join().unwrap_or_else(|_| { let g = Grid::new(site); Grid { day: vec![Glow::default(); g.many.iter().product()], ..g } })).collect()
+        });
+        let mut open = Glow::default();
+        for hour in HOURS {
+            let sky = Sky::at(hour);
+            let grass = GRASS * (sky.sunlight * sky.sun.y.max(0.0) + sky.around());
+            for way in &rays {
+                let c = if way.y < 0.0 { grass } else { sky.look(*way) } / (RAYS * HOURS.len()) as f32;
+                open.all += c;
+                for k in 0..3 {
+                    open.way[k] += c * way[k];
+                }
+            }
+        }
+        Self { grids, open }
+    }
+}
+
+impl Grid {
+    fn bake(h: &House, site: Site, rays: &[Vec3]) -> Self {
+        let grid = Self::new(site);
+        let many = grid.many.iter().product();
+        let walls: Vec<_> = h.solids.iter().filter(|s| s.shades && Site::at(s.lo) == site).copied().collect();
         // Nothing is seen from inside a wall.
         let sees: Vec<Option<Vec<Sees>>> = (0..many).map(|i| {
-            let p = place(i);
+            let p = grid.place(i);
             if walls.iter().any(|s| p.cmpgt(s.lo).all() && p.cmplt(s.hi).all()) {
                 return None;
             }
@@ -158,7 +207,7 @@ impl Light {
                     // Paler than it is: colours would else mix to brown on their way.
                     let c = walls[hit.which].colour;
                     let grey = c.dot(Vec3::new(0.3, 0.6, 0.1));
-                    Sees::Wall { at: hit.at + hit.normal * 0.02, normal: hit.normal, colour: c.lerp(Vec3::splat(grey), 0.45).min(Vec3::splat(0.88)), near: index(hit.at + hit.normal * 0.22) }
+                    Sees::Wall { at: hit.at + hit.normal * 0.02, normal: hit.normal, colour: c.lerp(Vec3::splat(grey), 0.45).min(Vec3::splat(0.88)), near: grid.index(hit.at + hit.normal * 0.22) }
                 }
                 None if way.y < -0.02 => Sees::Grass,
                 None => Sees::Sky,
@@ -190,26 +239,20 @@ impl Light {
                     }
                     g
                 }).collect();
-                settle(&mut next, &sees);
+                grid.settle(&mut next, &sees);
                 now = next;
             }
             for (d, n) in day.iter_mut().zip(&now) {
                 *d = d.plus(*n, 1.0 / HOURS.len() as f32);
             }
         }
-        let mut open = Glow::default();
-        for hour in HOURS {
-            let sky = Sky::at(hour);
-            let grass = GRASS * (sky.sunlight * sky.sun.y.max(0.0) + sky.around());
-            for way in &rays {
-                let c = if way.y < 0.0 { grass } else { sky.look(*way) } / (RAYS * HOURS.len()) as f32;
-                open.all += c;
-                for k in 0..3 {
-                    open.way[k] += c * way[k];
-                }
-            }
-        }
-        Self { day, open }
+        Self { day, ..grid }
+    }
+}
+
+impl Light {
+    fn grid(&self, p: Vec3) -> &Grid {
+        &self.grids[Site::at(p) as usize]
     }
 
     /// What falls on a surface on an average day; about 1 out of doors.
@@ -220,16 +263,17 @@ impl Light {
             let [w, north, e, s] = room.bounds();
             (p.x, p.z) = (p.x.clamp(w + 0.25, e - 0.25), p.z.clamp(north + 0.25, s - 0.25));
         }
-        let q = ((p - FIRST) / APART).clamp(Vec3::ZERO, Vec3::new(MANY[0] as f32 - 1.001, MANY[1] as f32 - 1.001, MANY[2] as f32 - 1.001));
+        let grid = self.grid(p);
+        let q = ((p - grid.first) / APART).clamp(Vec3::ZERO, Vec3::from_array(grid.many.map(|m| m as f32 - 1.001)));
         let (low, part) = (q.floor(), q - q.floor());
         let mut g = Glow::default();
         for corner in 0..8 {
             let up = Vec3::new((corner & 1) as f32, (corner >> 1 & 1) as f32, (corner >> 2) as f32);
             let share = (up * part + (Vec3::ONE - up) * (Vec3::ONE - part)).to_array().iter().product::<f32>();
             let at = low + up;
-            g = g.plus(self.day[at.x as usize + MANY[0] * (at.y as usize + MANY[1] * at.z as usize)], share);
+            g = g.plus(grid.day[at.x as usize + grid.many[0] * (at.y as usize + grid.many[1] * at.z as usize)], share);
         }
-        let out = out(p);
+        let out = grid.out(p);
         Glow::default().plus(g, 1.0 - out).plus(self.open, out).on(n)
     }
 
@@ -239,39 +283,43 @@ impl Light {
         // In the yard the house throws its shadow.
         let shone_on = |sun: Vec3| if House::indoors(p) { sunlit(h, p, sun) } else if cast(&h.solids, p + Vec3::Y * 0.1, sun, 30.0).is_none_or(|hit| !h.solids[hit.which].shades) { 1.0 } else { 0.0 };
         let sun = SUN.iter().map(|hour| shone_on(Sky::at(*hour).sun)).sum::<f32>() / SUN.len() as f32;
-        let around = self.day[index(p)].all.lerp(self.open.all, out(p)).dot(Vec3::new(0.3, 0.55, 0.15));
+        let grid = self.grid(p);
+        let around = grid.day[grid.index(p)].all.lerp(self.open.all, grid.out(p)).dot(Vec3::new(0.3, 0.55, 0.15));
         ((around * 0.62 + sun * 0.5).sqrt() * 1.05).clamp(0.0, 1.0)
     }
 
     /// Which way most of it comes from, level.
     pub fn toward(&self, p: Vec3) -> Vec3 {
-        let g = &self.day[index(p)];
+        let grid = self.grid(p);
+        let g = &grid.day[grid.index(p)];
         let sum = |k: usize| g.way[k].dot(Vec3::ONE);
         Vec3::new(sum(0), 0.0, sum(2)).normalize_or(Vec3::Z)
     }
 }
 
-/// Fills in the points inside furniture from those beside them, and evens out neighbours in one room.
-fn settle(g: &mut [Glow], sees: &[Option<Vec<Sees>>]) {
-    let steps = [1, MANY[0], MANY[0] * MANY[1]];
-    let beside = |i: usize, k: usize| {
-        let c = i / steps[k] % MANY[k];
-        [(c > 0).then(|| i - steps[k]), (c + 1 < MANY[k]).then(|| i + steps[k])]
-    };
-    let was = g.to_vec();
-    for (i, own) in sees.iter().enumerate() {
-        if own.is_none() {
-            let near: Vec<usize> = (0..3).flat_map(|k| beside(i, k)).flatten().filter(|j| sees[*j].is_some()).collect();
-            g[i] = near.iter().fold(Glow::default(), |sum, j| sum.plus(was[*j], 1.0 / near.len() as f32));
-        }
-    }
-    let rooms: Vec<Option<Room>> = (0..g.len()).map(|i| Room::at(place(i))).collect();
-    for k in [0, 2] {
+impl Grid {
+    /// Fills in the points inside furniture from those beside them, and evens out neighbours in one room.
+    fn settle(&self, g: &mut [Glow], sees: &[Option<Vec<Sees>>]) {
+        let steps = [1, self.many[0], self.many[0] * self.many[1]];
+        let beside = |i: usize, k: usize| {
+            let c = i / steps[k] % self.many[k];
+            [(c > 0).then(|| i - steps[k]), (c + 1 < self.many[k]).then(|| i + steps[k])]
+        };
         let was = g.to_vec();
-        for i in 0..g.len() {
-            let near: Vec<usize> = beside(i, k).into_iter().flatten().filter(|j| rooms[*j] == rooms[i]).collect();
-            let share = 1.0 / (2.0 + near.len() as f32);
-            g[i] = near.iter().fold(Glow::default().plus(was[i], 2.0 * share), |sum, j| sum.plus(was[*j], share));
+        for (i, own) in sees.iter().enumerate() {
+            if own.is_none() {
+                let near: Vec<usize> = (0..3).flat_map(|k| beside(i, k)).flatten().filter(|j| sees[*j].is_some()).collect();
+                g[i] = near.iter().fold(Glow::default(), |sum, j| sum.plus(was[*j], 1.0 / near.len() as f32));
+            }
+        }
+        let rooms: Vec<Option<Room>> = (0..g.len()).map(|i| Room::at(self.place(i))).collect();
+        for k in [0, 2] {
+            let was = g.to_vec();
+            for i in 0..g.len() {
+                let near: Vec<usize> = beside(i, k).into_iter().flatten().filter(|j| rooms[*j] == rooms[i]).collect();
+                let share = 1.0 / (2.0 + near.len() as f32);
+                g[i] = near.iter().fold(Glow::default().plus(was[i], 2.0 * share), |sum, j| sum.plus(was[*j], share));
+            }
         }
     }
 }
@@ -294,6 +342,11 @@ mod tests {
         let (lawn, north) = (at(12.0, 0.0, 17.0), at(9.0, 0.0, -0.6));
         println!("lawn {lawn:.2} north {north:.2}");
         assert!(lawn > 0.9 && north < lawn - 0.1 && north > 0.3);
+        // The cabin: bright by its windows, and darker where the stove is.
+        let c = |x, y, z| at(crate::house::CABIN.x + x, y, z);
+        let (chest, table, stove, nook, porch, meadow) = (c(0.4, 0.8, 3.4), c(1.4, 0.95, 5.5), c(1.0, 0.8, 1.0), c(6.5, 0.8, 1.2), c(6.0, 0.6, 7.4), c(12.0, 0.0, 12.0));
+        println!("chest {chest:.2} table {table:.2} stove {stove:.2} nook {nook:.2} porch {porch:.2} meadow {meadow:.2}");
+        assert!(porch > 0.85 && meadow > 0.9 && chest > stove && table > stove && table > 0.55 && nook > 0.1);
         // Plants by the west window lean west.
         assert!(l.toward(Vec3::new(0.6, 1.0, 7.0)).x < -0.5);
         assert!(l.falls(Vec3::new(3.0, 0.0, 9.0), Vec3::Y).min_element() > 0.0);

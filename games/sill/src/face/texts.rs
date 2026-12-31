@@ -10,7 +10,7 @@ use crate::{
     bar::BOXES,
     books::{Line, Reading, SHOWN, Tab},
     game::{Company, Game, NAME_OF_GAME},
-    house::{Room, YARD},
+    house::called,
     keys::Do,
     menu::{Page, Row, Why},
     plants::{PotKind, Species},
@@ -33,7 +33,7 @@ pub fn say(says: Says, g: &Game) -> String {
         }
         Says::Money => format!("${}", p.stock.money),
         Says::Place => {
-            let place = Room::at(p.feet).map_or(YARD, Room::name);
+            let place = called(p.feet);
             if p.still {
                 format!("{place}  TIME IS PAUSED")
             } else if p.speed == 0 { place.into() } else { format!("{place}  {}", chevrons(p.speed)) }

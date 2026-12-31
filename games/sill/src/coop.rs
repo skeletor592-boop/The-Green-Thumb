@@ -4,7 +4,7 @@
 
 use crate::{ails::Cure, foods::Food, soils::Earth};
 use crate::{
-    house::{House, Room},
+    house::{House, Room, Site},
     light::Light,
     plants::{PotKind, Species},
     play::{Body, Play, Plant, Pot},
@@ -57,6 +57,8 @@ pub enum Act {
     Open { id: u32 },
     /// The plant in a pot.
     Sell { id: u32 },
+    /// The house with the garden.
+    BuyHouse,
     SellGoods(Species),
 }
 
@@ -96,6 +98,8 @@ pub struct World {
     /// How fast the clock runs, or [`STILL`].
     pub speed: u8,
     pub lamps: Vec<Room>,
+    /// The house with the garden has been bought.
+    pub owns_house: bool,
     pub harvests: u32,
     pub pots: Vec<Pot>,
     pub shelves: Vec<Shelf>,
@@ -202,6 +206,7 @@ impl Hosting {
             time: play.time,
             speed: if play.still { STILL } else { play.speed as u8 },
             lamps: play.lamps.clone(),
+            owns_house: play.owns_house,
             harvests: play.harvests,
             pots: play.pots.clone(),
             shelves: play.shelves.clone(),
@@ -231,6 +236,8 @@ impl Visiting {
     /// Into the house they were let in to.
     pub fn enter(seat: u8, world: World, house: &House, light: &Light) -> (Self, Play) {
         let mut play = Play::bare();
+        // To whichever house the host is in.
+        play.arrive(world.people.iter().find(|p| p.seat == 0).map_or(Site::Cabin, |p| Site::at(p.body.feet)));
         play.visit(seat);
         let mut me = Self { seat, seq: 0, waiting: Vec::new(), touched: HashMap::new(), lamps_touched: 0, shelves_touched: 0, parcels_touched: 0, stock_touched: 0, carried: 0 };
         play.time = world.time;
@@ -297,7 +304,8 @@ impl Visiting {
             play.lamps = world.lamps;
         }
         if known(self.stock_touched) {
-            play.stock = world.stock;
+            // (It goes with the money that was paid for it.)
+            (play.stock, play.owns_house) = (world.stock, world.owns_house);
         }
         let mut moved = false;
         if known(self.shelves_touched) && play.shelves != world.shelves {

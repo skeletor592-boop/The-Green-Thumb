@@ -3,7 +3,7 @@
 //! as the window and show what can really be grown.
 
 use crate::{
-    house::{House, LOW, Room},
+    house::{CABIN, House, LOW, Room},
     light::Light,
     plants::{PotKind, Species},
     play::{Plant, Play, Tool},
@@ -19,6 +19,11 @@ const fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
+/// A place in the cabin, from its corner.
+const fn c(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(CABIN.x + x, y, z)
+}
+
 /// One picture: from where, of what, at which hour, and whether the lamps are on.
 struct View {
     eye: Vec3,
@@ -28,7 +33,9 @@ struct View {
 }
 
 /// What matters is on the right in each: the menu is on the left.
-const VIEWS: [View; 6] = [
+const VIEWS: [View; 8] = [
+    View { eye: c(9.6, LOW + 1.5, 14.6), at: c(5.4, 1.7, 7.0), hour: 15.2, lamps: false },
+    View { eye: c(4.4, 1.6, 2.6), at: c(1.1, 0.8, 4.9), hour: 14.2, lamps: false },
     View { eye: v(6.3, 1.55, 6.0), at: v(1.5, 0.85, 8.9), hour: 15.6, lamps: false },
     View { eye: v(12.6, 1.6, 3.6), at: v(8.9, 0.85, 0.2), hour: 10.2, lamps: false },
     View { eye: v(7.9, 1.65, 5.7), at: v(10.6, 0.95, 8.7), hour: 12.5, lamps: false },
@@ -47,7 +54,19 @@ const fn alone(at: Vec3, what: &'static [(PotKind, Species)]) -> Rows {
 const PLANTS: &[Rows] = {
     use {PotKind::*, Species::*};
     &[
-        // The living room: the cabinet under the window, tables, corners, and over the bookcase.
+        // The cabin: the chest and the table at its windows, the kitchen, and the beds before the porch.
+        Rows(c(0.455, 0.6, 2.5), c(0.455, 0.6, 4.4), &[(Blue, SnakePlant), (White, Hydrangea), (Sage, Rosemary), (Sunny, Tulip), (White, Azalea)]),
+        Rows(c(0.65, 0.8, 5.5), c(2.25, 0.8, 5.5), &[(Terracotta, Tomato), (White, Lavender), (Terracotta, Strawberry), (Copper, Daisy)]),
+        Rows(c(2.85, 0.74, 3.55), c(3.35, 0.74, 3.55), &[(Bowl, Echeveria), (White, Amaryllis)]),
+        Rows(c(1.8, 0.9, 0.42), c(2.6, 0.9, 0.42), &[(Terracotta, Basil), (Sage, Mint), (Terracotta, Chives)]),
+        alone(c(0.95, 2.04, 4.85), &[(Hanging, Pothos)]),
+        alone(c(2.3, 2.04, 5.1), &[(DarkHanging, Ivy)]),
+        Rows(c(0.9, 0.7, 6.68), c(1.8, 0.7, 6.68), &[(Terracotta, Chili), (White, Rosemary)]),
+        Rows(c(6.7, 0.45, 6.46), c(8.0, 0.45, 6.46), &[(Terracotta, Lavender), (Copper, Daisy), (Sage, Azalea)]),
+        Rows(c(5.1, LOW + 0.03, 9.15), c(8.7, LOW + 0.03, 9.15), &[(Ground, Rose), (Ground, Hydrangea), (Ground, Lavender), (Ground, Sunflower), (Ground, Rose), (Ground, Lavender), (Ground, Hydrangea)]),
+        Rows(c(5.3, LOW + 0.03, 9.5), c(8.5, LOW + 0.03, 9.5), &[(Ground, Tulip), (Ground, Daisy), (Ground, Daffodil), (Ground, Tulip), (Ground, Daisy), (Ground, Daffodil)]),
+        Rows(c(0.2, LOW + 0.03, 9.3), c(1.7, LOW + 0.03, 9.3), &[(Ground, FountainGrass), (Ground, Lavender), (Ground, Sunflower)]),
+        // The living room of the house: the cabinet under the window, tables, corners, and over the bookcase.
         Rows(v(0.455, 0.6, 5.9), v(0.455, 0.6, 8.1), &[(Blue, SnakePlant), (Sage, Rosemary), (White, Hydrangea), (Sunny, Hyacinth), (Blue, Jasmine), (White, Echeveria)]),
         Rows(v(1.85, 0.4, 7.4), v(2.65, 0.4, 7.25), &[(Bowl, Echeveria), (White, Azalea)]),
         alone(v(0.83, 0.55, 5.42), &[(Sage, Fern)]),
@@ -107,7 +126,7 @@ pub struct Gallery {
 impl Gallery {
     /// The pictures, and the house they are of, to be shown in place of `kept`.
     pub fn open(kept: Play, house: &House, light: &Light) -> (Self, Play) {
-        let mut stage = Play::new(house, light);
+        let mut stage = Play::garden_house(house, light);
         stage.pots.clear();
         stage.shelves.clear();
         let mut seed = 5;
@@ -171,7 +190,7 @@ mod tests {
     #[test]
     fn a_player_could_have_put_all_of_it_there() {
         let (house, light) = (&home().house, &home().light);
-        let mut stage = Play::new(house, light);
+        let mut stage = Play::garden_house(house, light);
         stage.pots.clear();
         let mut wrong = Vec::new();
         for Rows(from, to, all) in PLANTS {
@@ -191,7 +210,7 @@ mod tests {
     #[test]
     fn one_picture_follows_the_other_and_the_own_house_waits() {
         let (house, light) = (&home().house, &home().light);
-        let mut own = Play::new(house, light);
+        let mut own = Play::garden_house(house, light);
         own.harvests = 42;
         let (mut g, mut stage) = Gallery::open(own, house, light);
         assert!(g.dark() > 0.99 && stage.pots.iter().all(|p| p.plant.as_ref().is_some_and(|x| x.age >= 1.0)));

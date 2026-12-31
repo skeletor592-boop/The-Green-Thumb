@@ -19,7 +19,7 @@ use crate::{
     books::By,
     folk,
     game::{Game, Home, Rules},
-    house::cast,
+    house::{Site, cast},
     menu::Page,
     play::BRIMFUL,
 };
@@ -423,7 +423,7 @@ fn names(
         // Not through walls.
         let at = o.body.feet + Vec3::Y * OVER;
         let way = at - game.play.eye();
-        let seen = cast(&home.house.solids, game.play.eye(), way.normalize_or(Vec3::Y), way.length()).is_none();
+        let seen = Site::at(o.body.feet) == game.play.site() && cast(&home.house.solids, game.play.eye(), way.normalize_or(Vec3::Y), way.length()).is_none();
         match camera.world_to_viewport(from, at).ok().filter(|_| seen) {
             Some(p) => {
                 let p = p / scale.0;

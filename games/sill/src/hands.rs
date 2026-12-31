@@ -172,7 +172,7 @@ pub fn read(
         // Straight into a box: the one whose key it is, or with a controller the one that was chosen. It
         // stays open, for the next one.
         if let Some(to) = w.to_box.or((game.pad && !types && hit(Do::Harvest)).then_some(game.play.bar.at)) {
-            wish.keep = Some((to, bag.pick(&game.play))).filter(|_| !bag.things(&game.play).is_empty());
+            wish.keep = (!bag.things(&game.play).is_empty()).then(|| (to, bag.pick(&game.play)));
         } else if let Outcome::Takes(pick) = outcome {
             wish.pick = Some(pick);
         }

@@ -2,23 +2,25 @@
 
 use super::{Act, Deed, Heard, List, Parcel, Play, REACH, Thing, Wish};
 use crate::{
-    house::{House, PARCELS, Solid, enters},
+    house::{House, Site, Solid, enters},
     plants::{PotKind, Species},
     stock::{CLEARED, DELIVERY, DOORSTEP_HOLDS, MOST_ORDERED, MOST_PARCELS, cost},
 };
 use glam::Vec3;
 
+/// Seconds it takes from one house to the other.
+pub(super) const TRIP: f32 = 1.8;
 /// How long, high and deep a parcel is, by half.
 pub const PARCEL: Vec3 = Vec3::new(0.21, 0.17, 0.17);
 
 impl Parcel {
-    /// The middle of its foot, once it has come.
-    pub fn at(&self) -> Option<Vec3> {
-        self.slot.and_then(|s| PARCELS.get(s as usize)).copied()
+    /// The middle of its foot, once it has come. It stands before whichever door one is at.
+    pub fn at(&self, site: Site) -> Option<Vec3> {
+        self.slot.and_then(|s| site.parcels().get(s as usize).copied())
     }
 
-    fn reach(&self) -> Option<(Vec3, Vec3)> {
-        let at = self.at()?;
+    fn reach(&self, site: Site) -> Option<(Vec3, Vec3)> {
+        let at = self.at(site)?;
         Some((at - PARCEL.with_y(0.0), at + PARCEL + Vec3::Y * PARCEL.y))
     }
 }
@@ -26,7 +28,8 @@ impl Parcel {
 impl Play {
     pub(super) fn parcel_solids(&self) -> Vec<(u32, Solid)> {
         // An open one is on its way out, and nobody trips over it.
-        self.parcels.iter().filter(|p| p.open.is_none()).filter_map(|p| p.reach().map(|(lo, hi)| (p.id, Solid { lo, hi, colour: Vec3::ONE, flat: false, shades: false }))).collect()
+        let closed = || self.parcels.iter().filter(|p| p.open.is_none());
+        Site::ALL.into_iter().flat_map(|site| closed().filter_map(move |p| p.reach(site).map(|(lo, hi)| (p.id, Solid { lo, hi, colour: Vec3::ONE, flat: false, shades: false })))).collect()
     }
 
     /// The computer, the storage racks, or a parcel: whichever is looked at from close by.
@@ -34,14 +37,14 @@ impl Play {
         let (eye, way) = (self.eye(), self.ahead());
         let far = self.cast(house, eye, way, REACH).map_or(REACH, |h| h.far + 0.12);
         let seen = |lo: Vec3, hi: Vec3| enters(eye, way, far, lo, hi).map(|x| x.0);
-        let own = [(Thing::Computer, house.computer)].into_iter().chain(house.racks.iter().map(|r| (Thing::Storage, *r))).chain([(Thing::Bed, house.bed)]);
-        let parcels = self.parcels.iter().filter(|p| p.open.is_none()).filter_map(|p| Some((Thing::Parcel(p.id), p.reach()?)));
+        let own = house.computers.iter().map(|c| (Thing::Computer, *c)).chain(house.racks.iter().map(|r| (Thing::Storage, *r))).chain(house.beds.iter().map(|b| (Thing::Bed, *b)));
+        let parcels = self.parcels.iter().filter(|p| p.open.is_none()).filter_map(|p| Some((Thing::Parcel(p.id), p.reach(self.site())?)));
         own.chain(parcels).filter_map(|(thing, (lo, hi))| Some((seen(lo, hi)?, thing))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
     }
 
     pub(super) fn use_thing(&mut self, thing: Thing, w: &Wish) {
-        // There is one chair.
-        if thing == Thing::Computer && self.others.iter().any(|o| o.body.typing) {
+        // There is one chair in each house.
+        if thing == Thing::Computer && self.others.iter().any(|o| o.body.typing && Site::at(o.body.feet) == self.site()) {
             self.hint = "SOMEBODY IS AT THE COMPUTER".into();
             if w.used {
                 self.heard.push(Heard::Refuse);
@@ -69,7 +72,7 @@ impl Play {
             self.called = Some(thing);
             return self.heard.push(Heard::Choose);
         };
-        let at = self.parcels.iter().find(|p| p.id == id).and_then(Parcel::at).unwrap_or(self.feet);
+        let at = self.parcels.iter().find(|p| p.id == id).and_then(|p| p.at(self.site())).unwrap_or(self.feet);
         if let Some(holds) = self.open(id) {
             self.acts.push(Act::Open { id });
             self.heard.push(Heard::Open);
@@ -153,11 +156,66 @@ impl Play {
                 Some(dollars) => format!("SOLD FOR ${dollars}"),
                 None => return "NONE OF THAT IS LEFT".into(),
             },
+            Act::BuyHouse => match self.buy_house() {
+                Ok(()) => format!("THE {} IS YOURS", Site::House.name()),
+                Err(why) => {
+                    self.heard.push(Heard::Refuse);
+                    return why.into();
+                }
+            },
             _ => return String::new(),
         };
         self.acts.push(act);
         self.heard.push(Heard::Till);
         said
+    }
+
+    /// Buys the house with the garden, if there is money for it. Says why not.
+    pub(super) fn buy_house(&mut self) -> Result<(), &'static str> {
+        if self.owns_house {
+            return Err("IT IS YOURS ALREADY");
+        }
+        self.stock.money = self.stock.money.checked_sub(Site::House.price()).ok_or("THERE IS NOT ENOUGH MONEY FOR THAT")?;
+        self.owns_house = true;
+        self.spread.push(format!("THE {} IS YOURS. GO THERE BY COMPUTER", Site::House.name()));
+        Ok(())
+    }
+
+    /// The house one is in, with the land around it.
+    pub fn site(&self) -> Site {
+        Site::at(self.feet)
+    }
+
+    pub fn owns(&self, site: Site) -> bool {
+        site == Site::Cabin || self.owns_house
+    }
+
+    /// Sets out for the other house. It gets dark, and then one is there. False if it is not theirs.
+    pub fn travel(&mut self, to: Site) -> bool {
+        if !self.owns(to) || to == self.site() || self.asleep() {
+            return false;
+        }
+        self.trip = Some((to, 0.0));
+        self.heard.push(Heard::Sit);
+        true
+    }
+
+    /// Lets a little of the way go by. False if nobody is on it.
+    pub(super) fn go_on(&mut self, dt: f32) -> bool {
+        let Some((to, before)) = self.trip else { return false };
+        let now = before + dt;
+        self.trip = (now < TRIP).then_some((to, now));
+        if before < TRIP * 0.5 && now >= TRIP * 0.5 {
+            self.arrive(to);
+            self.tell(to.name());
+        }
+        true
+    }
+
+    /// Stands behind the front door of a house.
+    pub(crate) fn arrive(&mut self, site: Site) {
+        (self.feet, self.yaw, self.pitch) = site.door();
+        self.going = glam::Vec2::ZERO;
     }
 
     /// Parcels come when it is time and there is room for them, and are gone once they are empty.

@@ -14,7 +14,7 @@ use crate::{
     soils::Earth,
     game::{Game, Home, Rules},
     grain,
-    house::{Room, Tap},
+    house::{Room, Site, Tap},
     light::{Light, Sky},
     plants::{self, Pile, PotKind, Species, State},
     play::{Deed, Pot, Pours, Tool, seen},
@@ -78,6 +78,25 @@ impl Kit {
 struct Sun;
 #[derive(Component)]
 struct SunDisc;
+#[derive(Component)]
+struct SkyDome;
+/// All that is seen in one of the two places hangs from this, and is only drawn while one is there.
+#[derive(Component)]
+struct Place(Site);
+/// Those two, in the order of [`Site::ALL`].
+#[derive(Resource)]
+struct Places([Entity; 2]);
+
+impl Places {
+    /// To be the child of what is there.
+    fn at(&self, p: Vec3) -> ChildOf {
+        self.of(Site::at(p))
+    }
+
+    fn of(&self, site: Site) -> ChildOf {
+        ChildOf(self.0[site as usize])
+    }
+}
 /// A lamp's light or its bulb.
 #[derive(Component)]
 struct LampOf(Room);
@@ -156,20 +175,40 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         looks,
     };
 
-    for (look, shape) in &home.house.looks {
-        let mut shape = shape.clone();
-        shape.lit(|p, n| dimmed(&home.light, p, n));
-        commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.looks[look].clone()), Transform::default()));
-    }
-    for (look, shape) in &home.house.garden {
-        commands.spawn((Mesh3d(meshes.add(mesh(shape.clone()))), MeshMaterial3d(kit.looks[look].clone()), Transform::default()));
+    // (Hidden at first: `day` shows the one that is needed.)
+    let places = Places(Site::ALL.map(|site| commands.spawn((Place(site), Transform::default(), Visibility::Hidden)).id()));
+    let mut models = Vec::new();
+    for site in Site::ALL {
+        let h = &home.house;
+        let (looks, garden, roof) = match site {
+            Site::Cabin => (&h.cabin.looks, &h.cabin.garden, &h.cabin.roof),
+            Site::House => (&h.looks, &h.garden, &h.roof),
+        };
+        let mut model = Vec::new();
+        for (look, shape) in looks {
+            let mut shape = shape.clone();
+            shape.lit(|p, n| dimmed(&home.light, p, n));
+            let part = (Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.looks[look].clone()));
+            model.push(part.clone());
+            commands.spawn((part, Transform::default(), places.of(site)));
+        }
+        for (look, shape) in roof {
+            let part = (Mesh3d(meshes.add(mesh(shape.clone()))), MeshMaterial3d(kit.looks[look].clone()));
+            model.push(part.clone());
+            commands.spawn((part, Transform::default(), places.of(site)));
+        }
+        for (look, shape) in garden {
+            commands.spawn((Mesh3d(meshes.add(mesh(shape.clone()))), MeshMaterial3d(kit.looks[look].clone()), Transform::default(), places.of(site)));
+        }
+        models.push((site, model));
     }
     for (room, shape) in &home.house.bulbs {
-        commands.spawn((LampOf(*room), Mesh3d(meshes.add(mesh(shape.clone()))), MeshMaterial3d(kit.bulb.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, NotShadowReceiver));
+        let Some(at) = room.lamp() else { continue };
+        commands.spawn((LampOf(*room), places.at(at), Mesh3d(meshes.add(mesh(shape.clone()))), MeshMaterial3d(kit.bulb.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, NotShadowReceiver));
     }
     for room in Room::ALL {
         if let Some(at) = room.lamp() {
-            commands.spawn((LampOf(room), PointLight { color: Color::srgb(1.0, 0.82, 0.62), intensity: LAMP_LUMENS, range: 9.0, radius: 0.06, shadow_maps_enabled: true, ..default() }, Transform::from_translation(at - Vec3::Y * 0.1), Visibility::Hidden));
+            commands.spawn((LampOf(room), places.at(at), PointLight { color: Color::srgb(1.0, 0.82, 0.62), intensity: LAMP_LUMENS, range: 9.0, radius: 0.06, shadow_maps_enabled: true, ..default() }, Transform::from_translation(at - Vec3::Y * 0.1), Visibility::Hidden));
         }
     }
 
@@ -180,8 +219,7 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         let blue = grain::dome(Vec3::from_array(*p).normalize_or(Vec3::Y));
         *c = [blue.x, blue.y, blue.z, 1.0];
     }
-    let far = Vec3::new(6.5, 0.0, 6.0);
-    commands.spawn((Mesh3d(meshes.add(mesh(dome))), MeshMaterial3d(kit.sky.clone()), Transform::from_translation(far).with_scale(Vec3::splat(DOME)), NotShadowCaster, NotShadowReceiver));
+    commands.spawn((SkyDome, Mesh3d(meshes.add(mesh(dome))), MeshMaterial3d(kit.sky.clone()), Transform::from_scale(Vec3::splat(DOME)), NotShadowCaster, NotShadowReceiver));
     let mut disc = Shape::default();
     disc.ball(Vec3::ZERO, 1.3, Vec3::ONE, 20, 1.0);
     commands.spawn((SunDisc, Mesh3d(meshes.add(mesh(disc))), MeshMaterial3d(kit.sun.clone()), Transform::default(), NotShadowCaster, NotShadowReceiver));
@@ -221,11 +259,13 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         shadowless(&mut commands, &mut meshes, &kit, root, pile);
     }
     things::make(&mut commands, &mut meshes, &kit, eye);
-    stores::build(&mut commands, &mut meshes, &kit, &home);
+    things::models(&mut commands, models, eye);
+    stores::build(&mut commands, &mut meshes, &kit, &home, &places);
     commands.spawn((Stream, Mesh3d(meshes.add(mesh(running()))), MeshMaterial3d(kit.drop.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster));
     commands.spawn(oz_engine::small::words(20));
     ready::rehearse(&mut commands, &mut meshes, &kit, eye);
     commands.insert_resource(kit);
+    commands.insert_resource(places);
 }
 
 /// The water that stands in a can.
@@ -327,21 +367,27 @@ fn day(
     kit: Res<Kit>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut sun: Query<(&mut DirectionalLight, &mut Transform), With<Sun>>,
-    mut disc: Query<&mut Transform, (With<SunDisc>, Without<Sun>)>,
-    mut lamps: Query<(&LampOf, &mut Visibility)>,
+    mut disc: Query<&mut Transform, (With<SunDisc>, Without<Sun>, Without<SkyDome>)>,
+    mut dome: Query<&mut Transform, (With<SkyDome>, Without<Sun>)>,
+    mut lamps: Query<(&LampOf, &mut Visibility), Without<Place>>,
+    mut places: Query<(&Place, &mut Visibility)>,
     mut eyes: Query<(&mut EnvironmentMapLight, &mut DistanceFog), With<Eye>>,
-    mut last: Local<Option<f32>>,
+    mut last: Local<Option<(f32, Site)>>,
 ) {
+    let site = game.play.site();
+    for (place, mut shown) in &mut places {
+        shown.set_if_neq(visible(place.0 == site));
+    }
     for (lamp, mut shown) in &mut lamps {
         shown.set_if_neq(visible(game.play.lamps.contains(&lamp.0)));
     }
     // The sun moves so slowly that not every frame has to know.
     const OFTEN: f32 = 0.01;
     let hour = game.play.hour();
-    if last.is_some_and(|l| (l - hour).abs() < OFTEN) {
+    if last.is_some_and(|(l, there)| (l - hour).abs() < OFTEN && there == site) {
         return;
     }
-    *last = Some(hour);
+    *last = Some((hour, site));
     let sky = Sky::at(hour);
     let strong = sky.sunlight.max_element();
     let colour = sky.sunlight / strong.max(1e-4);
@@ -351,7 +397,10 @@ fn day(
         *at = Transform::default().looking_to(-sky.sun, Vec3::Y);
     }
     for mut at in &mut disc {
-        at.translation = Vec3::new(6.5, 0.0, 6.0) + sky.sun * DOME * 0.95;
+        at.translation = site.middle() + sky.sun * DOME * 0.95;
+    }
+    for mut at in &mut dome {
+        at.translation = site.middle();
     }
     let air = Vec3::splat(0.012).lerp(Vec3::ONE.lerp(Vec3::new(1.15, 0.62, 0.42), sky.dusk), sky.day);
     if let Some(mut m) = materials.get_mut(&kit.sky) {
@@ -417,7 +466,7 @@ fn pots(
     home: Res<Home>,
     mut game: ResMut<Game>,
     kit: Res<Kit>,
-    folk: Res<Folk>,
+    (folk, there): (Res<Folk>, Res<Places>),
     mut drawn: ResMut<Pots>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut places: Query<&mut Transform>,
@@ -452,7 +501,7 @@ fn pots(
         let held = held.iter().any(|h| h.id == pot.id);
         let light = &home.light;
         let d = drawn.0.entry(pot.id).or_insert_with(|| {
-            let root = commands.spawn((Transform::from_translation(pot.at), Visibility::Inherited)).id();
+            let root = commands.spawn((Transform::from_translation(pot.at), Visibility::Inherited, there.at(pot.at))).id();
             dress(&mut commands, &mut meshes, &kit, light, pot.at, pot.turn, root, plants::pot(pot.kind));
             Drawn { root, soil: None, plant: None, turn: pot.turn, turning: pot.turn, was_soil: (0, 0, 0), was_plant: None, at: pot.at }
         });
@@ -466,7 +515,7 @@ fn pots(
         if settled {
             (d.at, d.turn) = (pot.at, pot.turn);
             commands.entity(d.root).despawn();
-            d.root = commands.spawn((Transform::from_translation(pot.at).with_rotation(Quat::from_rotation_y(d.turning)), Visibility::Inherited)).id();
+            d.root = commands.spawn((Transform::from_translation(pot.at).with_rotation(Quat::from_rotation_y(d.turning)), Visibility::Inherited, there.at(pot.at))).id();
             dress(&mut commands, &mut meshes, &kit, light, pot.at, d.turn, d.root, plants::pot(pot.kind));
             (d.soil, d.plant, d.was_soil, d.was_plant) = (None, None, (0, 0, 0), None);
         }

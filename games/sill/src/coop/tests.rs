@@ -24,7 +24,7 @@ const AWAY: u32 = 6;
 impl Table {
     fn new(many: usize) -> Self {
         let Home { house, light } = home();
-        let host = Play::new(house, light);
+        let host = Play::garden_house(house, light);
         let mut t = Self { house, light, host, hosting: Hosting::default(), guests: Vec::new(), up: VecDeque::new(), down: VecDeque::new(), now: 0 };
         for i in 0..many {
             let seat = t.hosting.admit(VERSION, &format!("guest {i}")).expect("room");
@@ -223,7 +223,7 @@ fn nonsense_from_outside_does_no_harm() {
     let whole = Hears::World(t.hosting.world(1, "host", &t.host)).write();
     let acts = Says::Acts { seq: 1, acts: vec![Act::Put { id: 5, kind: PotKind::Blue, at: Vec3::ONE }, Act::RestorePot(t.host.pots[0].clone()), Act::Lamp(Room::Kitchen, true)] }.write();
     let (house, light) = (t.house, t.light);
-    let mut play = Play::new(house, light);
+    let mut play = Play::garden_house(house, light);
     for i in 0..60_000 {
         let mut bytes = if i % 2 == 0 { whole.clone() } else { acts.clone() };
         for _ in 0..1 + (d.roll() * 6.0) as usize {
@@ -258,4 +258,30 @@ fn while_the_host_is_in_the_menu_the_clock_stands_for_everybody() {
     t.wait(60);
     assert!(t.host.time > own && t.guests[0].1.time > theirs && !t.guests[0].1.still);
     t.same();
+}
+
+#[test]
+fn guests_come_to_whichever_house_the_host_is_in() {
+    let Home { house, light } = home();
+    for site in Site::ALL {
+        let mut play = Play::new(house, light);
+        play.owns_house = true;
+        play.arrive(site);
+        let mut host = Hosting::default();
+        let seat = host.admit(VERSION, "BEN").expect("room");
+        // By way of bytes, as over the network.
+        let told = Hears::World(host.world(seat, "ANN", &play)).write();
+        let Some(Hears::World(world)) = Hears::read(&told) else { panic!("it can be read") };
+        for (a, b) in play.pots.iter().zip(&world.pots) {
+            assert_eq!(a.at, b.at, "to the millimetre");
+        }
+        let (_, guest) = Visiting::enter(seat, world, house, light);
+        assert_eq!((guest.site(), guest.owns(Site::House)), (site, true));
+        // The guest buys nothing twice, and the host hears of what they buy.
+        play.owns_house = false;
+        play.stock.money = Site::House.price();
+        play.done_by(seat, Act::BuyHouse, house, light);
+        play.done_by(seat, Act::BuyHouse, house, light);
+        assert!(play.owns(Site::House) && play.stock.money == 0);
+    }
 }

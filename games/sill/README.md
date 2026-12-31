@@ -1,8 +1,8 @@
 # The Green Thumb
 
-A quiet house with good light, seen in first person. Stand pots on any surface, hang them from the
+A log cabin in the mountains, and later a large house with a garden, seen in first person. Stand pots on any surface, hang them from the
 ceiling, fill them with one of several soils, sow one of fifty-one kinds of seed there or in the beds of the yard, water them, and watch them grow. What is grown can be sold on the
-computer in the office, which also orders seeds, pots, soil, shelves, hooks and grow lights. They come in
+computer in the workroom, which also orders seeds, pots, soil, shelves, hooks and grow lights. They come in
 a parcel to the front door.
 
 ```bash
@@ -35,7 +35,7 @@ A minute in the house is a second for you, so a day takes 24 minutes.
 Time stands still while the menu, the bag, the computer, the storage list or the encyclopedia is open; with friends,
 while the host has the menu open. T makes it quicker. How bright a spot is counts: the card beside a pot says so. Plants in the
 dark grow long and pale, dry ones hang and die, and soaked roots suffer too. The lamp in the
-sunroom is one for plants. Cans are filled at the kitchen or the bathroom sink, or at a tap in the yard.
+sunroom is one for plants. Cans are filled at a sink, or at a tap outside.
 
 **Ten boxes** at the bottom hold what you want at hand; an empty one is your bare hands. The key of the box you
 hold puts it away and leaves your hands free; once more takes it out again. What is written over the boxes goes away
@@ -55,7 +55,7 @@ The **main menu** stands before pictures of the house full of grown plants. They
 as it goes, of a house made for them (`gallery.rs`). **EXIT GAME** in the middle of a game asks whether to save and
 quit or to go to the main menu; both save.
 
-The intro is not a video: `film.rs` plays it in the house itself. Any key ends it, and it can be turned
+The intro is not a video: `film.rs` plays it in the cabin itself. Any key ends it, and it can be turned
 off under **GRAPHICS SETTINGS**.
 
 **FIELD OF VIEW** goes from 65 to 110 degrees, counted from the lower edge of the picture to the upper, and **UI SIZE** from 70% to 130%.
@@ -100,9 +100,20 @@ All but root rot spread to plants near by, so a sick one is best carried away. A
 and can be given before anything comes. The shop sells them under **REMEDIES**, and the last page of the encyclopedia
 tells about each.
 
+## Two houses
+
+Everybody begins in the **mountain cabin**: one room with a stove and a kitchen, a place to sleep, a workroom with
+the computer and the racks, a porch towards the lake, and beds to plant in. The **garden house** is for sale on the
+computer, under **HOUSES**, for $1000. Whoever has it keeps the cabin too, and goes from one to the other
+on either computer. Plants go on growing in both; storage, money and parcels are the same in both. Saves from before
+there was a cabin have the garden house already. In co-op the house is bought for everybody, and each goes
+where they like.
+
+Both stand in one world, 100 metres apart (`house/site.rs`), and only the one somebody is in is drawn.
+
 ## Money, parcels and the storage room
 
-* The **computer** is in the office. **SELL** lists the harvest and every plant that is fully grown; the
+* The **computer** is in the workroom of the cabin, and in the office of the house. **SELL** lists the harvest and every plant that is fully grown; the
   pot and its soil stay. The other pages say how much you HAVE
   of each thing, and − and + beside it take it out of the cart or put it in; the cart orders them. You sit down
   for it, and the menu is on the monitor.
@@ -145,7 +156,7 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | `foods.rs` | the kinds of fertilizer: what each does and for how long |
 | `ails.rs` | bugs and diseases, when they come, how they look, and the remedies |
 | `books.rs`, `plants/guide.rs` | what the computer, the storage list and the encyclopedia show |
-| `plants.rs`, `house.rs` (`house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes; `plants/more.rs` and `plants/wild.rs` draw the later kinds), where, in what light, and how all of it is shaped |
+| `plants.rs`, `house.rs` (`house/site.rs`: which place is which; `house/cabin.rs`: the cabin and its mountains; `house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes; `plants/more.rs` and `plants/wild.rs` draw the later kinds), where, in what light, and how all of it is shaped |
 | `coop.rs` | several people in one house; `coop/wire.rs`: what they say to one another, as bytes |
 | `asks.rs` | the box that asks before something is removed or the game is left (`face/asks.rs` draws it) |
 | `search.rs` | the field that the bag and the books are searched by |

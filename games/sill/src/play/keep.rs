@@ -1,13 +1,14 @@
 //! The house as text, for a save file, and back again.
 
 use super::{BRIMFUL, MARGIN, MOST_POTS, Play, Plant, Pot};
-use crate::{ails::{Ail, Cure, Guard, Sick}, bar::Bar, cans::CanKind, foods::{Fed, Food}, house::{FENCE, House, Room}, light::Light, plants::{PotKind, Species}, shelves::{Shelf, ShelfKind}, soils::{Earth, Mix}, stock::{self, Item, List, MOST_KEPT, MOST_PARCELS, Parcel, Stock}};
-use glam::Vec3;
+use crate::{ails::{Ail, Cure, Guard, Sick}, bar::Bar, cans::CanKind, foods::{Fed, Food}, house::{House, Room, Site}, light::Light, plants::{PotKind, Species}, shelves::{Shelf, ShelfKind}, soils::{Earth, Mix}, stock::{self, Item, List, MOST_KEPT, MOST_PARCELS, Parcel, Stock}};
+use glam::{Vec2, Vec3};
 
 impl Play {
     /// Everything worth keeping, as text.
     pub fn save(&self) -> String {
         let mut out = format!("version=2\ntime={}\ncan={}\nharvests={}\nat={},{},{},{}\n", self.time, self.can, self.harvests, self.feet.x, self.feet.z, self.yaw, self.pitch);
+        out += &format!("owns={}\n", self.owns_house as u8);
         if !self.name.is_empty() {
             out += &format!("name={}\n", self.name);
         }
@@ -80,10 +81,12 @@ impl Play {
                 ("time", [t]) => p.time = t.max(1.0),
                 // (Of houses from before there were several.)
                 ("can", [c]) => p.can = c.clamp(0.0, 1.0),
+                // (Older ones know only the house with the garden, and it stays theirs.)
+                ("owns", [n]) => p.owns_house = *n > 0.0,
                 ("harvests", [n]) => p.harvests = *n as u32,
                 ("at", [x, z, yaw, pitch]) => {
-                    let [w, north, e, south] = FENCE;
-                    let at = Vec3::new(x.clamp(w + MARGIN, e - MARGIN), 0.0, z.clamp(north + MARGIN, south - MARGIN));
+                    let at = Site::at(Vec3::new(*x, 0.0, *z)).within(Vec2::new(*x, *z), MARGIN);
+                    let at = Vec3::new(at.x, 0.0, at.y);
                     (p.feet, p.yaw, p.pitch) = (at.with_y(house.ground(at)), *yaw, pitch.clamp(-1.5, 1.5));
                 }
                 ("lamp", [n]) => p.lamps.extend(Room::ALL.get(*n as usize).filter(|r| r.lamp().is_some())),
@@ -151,6 +154,9 @@ impl Play {
                 }
                 _ => p.recall_stock(key, value),
             }
+        }
+        if !p.owns(p.site()) {
+            p.arrive(Site::Cabin);
         }
         Some(p)
     }

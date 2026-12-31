@@ -6,15 +6,14 @@ use crate::{
     cans::CanKind,
     folk::{self, HAND, Piece},
     game::{Game, Home},
-    house::Tap,
+    house::{Site, Tap},
     play::{Body, Deed, Pours, Tool},
     shape::{Look, mix, smooth},
 };
 use bevy::{light::NotShadowCaster, platform::collections::HashMap, prelude::*};
 use std::f32::consts::{PI, TAU};
 
-/// The chair before the computer, and which way somebody on it looks.
-const CHAIR: Vec3 = Vec3::new(17.35, 0.0, 5.76);
+/// Which way somebody on the chair before a computer looks.
 const AT_SCREEN: f32 = PI;
 /// Metres from the shoulder to the hand.
 const ARM: f32 = 0.56;
@@ -65,7 +64,7 @@ impl Figure {
         let soon = part(11.0);
         // Out of reach of a walk, they are simply there.
         const LEAP: f32 = 2.5;
-        let (to, yaw) = if b.typing { (CHAIR, AT_SCREEN) } else { (b.feet, b.yaw) };
+        let (to, yaw) = if b.typing { (Site::at(b.feet).chair(), AT_SCREEN) } else { (b.feet, b.yaw) };
         let was = self.feet;
         self.feet = if was.distance(to) > LEAP { to } else { was + (to - was) * soon };
         // The short way round.
@@ -221,6 +220,10 @@ pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Re
     for o in others {
         let f = folk.0.entry(o.seat).or_insert_with(|| enters(&mut commands, &mut meshes, &kit, o.seat, &o.body));
         f.ease(&o.body, &home, dt);
+        // (Whoever is in the other house is not seen from here.)
+        if let Ok(mut root) = commands.get_entity(f.root) {
+            root.insert(super::visible(Site::at(o.body.feet) == game.play.site()));
+        }
         if let Ok(mut at) = all.p4().get_mut(f.root) {
             *at = Transform::from_translation(f.feet).with_rotation(Quat::from_rotation_y(f.yaw));
         }

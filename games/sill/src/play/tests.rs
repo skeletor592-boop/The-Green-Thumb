@@ -1,7 +1,7 @@
 //! Playing by the rules, without a picture.
 
 use super::*;
-use crate::{ails::{Ail, Free}, testing::{home, look_at}};
+use crate::{ails::{Ail, Free}, testing::{home, look_at, look_from}};
 
 fn world() -> (&'static House, &'static Light) {
     (&home().house, &home().light)
@@ -22,7 +22,7 @@ const HOLD: Wish = Wish { using: true, used: true, turn: Vec2::ZERO, walk: Vec2:
 #[test]
 fn from_an_empty_table_to_ripe_tomatoes() {
     let (h, l) = world();
-    let mut p = Play::new(h, l);
+    let mut p = Play::garden_house(h, l);
     let spot = Vec3::new(8.7, 0.86, 3.2);
     p.feet = Vec3::new(8.8, 0.0, 2.1);
     look_at(&mut p, spot);
@@ -61,7 +61,7 @@ fn from_an_empty_table_to_ripe_tomatoes() {
 #[test]
 fn a_forgotten_plant_wilts_and_dies_and_a_dark_one_is_drawn_out() {
     let (h, l) = world();
-    let mut p = Play::new(h, l);
+    let mut p = Play::garden_house(h, l);
     for (at, wet) in [(Vec3::new(10.0, 0.75, 6.6), 0.3), (Vec3::new(3.0, 0.0, 3.6), 0.9)] {
         let mut pot = p.fresh(PotKind::White, at);
         (pot.soil, pot.wet, pot.plant) = (1.0, wet, Some(Plant::new(Species::Basil, 0.2, 1)));
@@ -78,7 +78,7 @@ fn a_forgotten_plant_wilts_and_dies_and_a_dark_one_is_drawn_out() {
 #[test]
 fn pots_are_carried_with_all_that_is_in_them() {
     let (h, l) = world();
-    let mut p = Play::new(h, l);
+    let mut p = Play::garden_house(h, l);
     p.feet = Vec3::new(1.2, 0.0, 4.86);
     look_at(&mut p, Vec3::new(0.42, 0.25, 4.62));
     go(&mut p, with(Tool::Hands), 1);
@@ -101,7 +101,7 @@ fn pots_from_before_the_furniture_moved_find_a_place() {
     let p = Play::load(old, h, l).expect("a save");
     assert_eq!(p.pots.len(), 3);
     for (i, pot) in p.pots.iter().enumerate() {
-        let rest = Play { pots: p.pots.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, x)| x.clone()).collect(), ..Play::new(h, l) };
+        let rest = Play { pots: p.pots.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, x)| x.clone()).collect(), ..Play::garden_house(h, l) };
         assert!(rest.fits(pot.kind, pot.at, h).is_ok_and(|to| to.distance(pot.at) < 0.05), "{pot:?}");
     }
     assert!(p.fits(PotKind::Stone, Vec3::new(4.0, 0.0, 4.3), h).is_err_and(|why| why.contains("DOORWAY")));
@@ -110,7 +110,7 @@ fn pots_from_before_the_furniture_moved_find_a_place() {
 #[test]
 fn a_save_comes_back_as_it_was() {
     let (h, l) = world();
-    let mut p = Play::new(h, l);
+    let mut p = Play::garden_house(h, l);
     p.lamps.push(Room::Kitchen);
     p.time = 5.25;
     let q = Play::load(&p.save(), h, l).expect("a save");
@@ -123,7 +123,7 @@ fn a_save_comes_back_as_it_was() {
 #[test]
 fn nobody_walks_through_walls() {
     let (h, l) = world();
-    let mut p = Play::new(h, l);
+    let mut p = Play::garden_house(h, l);
     let mut turn = crate::shape::Dice::new(8);
     for i in 0..60 * 90 {
         let w = Wish { walk: Vec2::Y, hurry: true, turn: if i % 40 == 0 { Vec2::new(turn.roll() * 3.0 - 1.5, 0.0) } else { Vec2::ZERO }, ..Default::default() };
@@ -136,7 +136,7 @@ fn nobody_walks_through_walls() {
 #[test]
 fn pots_go_only_where_they_can_stand() {
     let (h, l) = world();
-    let p = Play::new(h, l);
+    let p = Play::garden_house(h, l);
     assert!(p.fits(PotKind::White, Vec3::new(10.0, 0.75, 6.7), h).is_ok());
     assert!(p.fits(PotKind::White, Vec3::new(10.0, 1.4, 6.7), h).is_err(), "in the air");
     assert!(p.fits(PotKind::Terracotta, Vec3::new(9.0, 0.86, 3.2), h).is_err(), "where one stands");
@@ -161,7 +161,7 @@ fn steps_sound_like_the_floor() {
 fn what_snaps_stands_in_rows() {
     let (h, l) = world();
     let whole = |x: f32| ((x / GRID).round() * GRID - x).abs() < 0.002;
-    let mut p = Play::new(h, l);
+    let mut p = Play::garden_house(h, l);
     p.pots.clear();
     p.stock = crate::stock::Stock::plenty();
     p.feet = Vec3::new(9.2, 0.0, 2.1);
@@ -181,7 +181,7 @@ fn what_snaps_stands_in_rows() {
     go(&mut p, Wish { snap: true, kind_by: 1, ..Default::default() }, 1);
     assert!((p.carried.as_ref().expect("a pot").pot.turn - std::f32::consts::FRAC_PI_4).abs() < 1e-4);
     // And two shelves on one wall hang level.
-    let mut p = Play::new(h, l);
+    let mut p = Play::garden_house(h, l);
     p.stock = crate::stock::Stock::plenty();
     p.feet = Vec3::new(2.4, 0.0, 6.0);
     for at in [Vec3::new(2.23, 1.52, 4.2), Vec3::new(3.07, 1.47, 4.2)] {
@@ -197,7 +197,7 @@ fn what_snaps_stands_in_rows() {
 #[test]
 fn a_bed_in_the_yard_is_a_garden() {
     let (h, l) = world();
-    let mut p = Play::new(h, l);
+    let mut p = Play::garden_house(h, l);
     p.pots.clear();
     (p.feet, p.yaw, p.pitch) = (Vec3::new(6.5, 0.0, 12.6), std::f32::consts::PI, -0.4);
     go(&mut p, Wish { walk: Vec2::Y, ..Default::default() }, 110);
@@ -244,7 +244,7 @@ fn a_bed_in_the_yard_is_a_garden() {
 #[test]
 fn pots_stand_on_the_lawn_but_seeds_do_not() {
     let (h, l) = world();
-    let mut p = Play::new(h, l);
+    let mut p = Play::garden_house(h, l);
     p.feet = Vec3::new(12.0, crate::house::LOW, 18.5);
     let lawn = Vec3::new(12.0, crate::house::LOW, 17.0);
     look_at(&mut p, lawn);
@@ -257,7 +257,7 @@ fn pots_stand_on_the_lawn_but_seeds_do_not() {
     for yaw in [0.0, 1.0, 2.0, 3.0].map(|quarter| quarter * std::f32::consts::FRAC_PI_2) {
         p.yaw = yaw;
         go(&mut p, Wish { walk: Vec2::Y, hurry: true, ..Default::default() }, 1200);
-        let [w, n, e, s] = FENCE;
+        let [w, n, e, s] = Site::House.fence();
         assert!(p.feet.x > w && p.feet.x < e && p.feet.z > n && p.feet.z < s, "{}", p.feet);
     }
 }
@@ -265,7 +265,7 @@ fn pots_stand_on_the_lawn_but_seeds_do_not() {
 #[test]
 fn the_wheel_goes_along_the_boxes() {
     let (h, l) = world();
-    let mut p = Play::new(h, l);
+    let mut p = Play::garden_house(h, l);
     go(&mut p, Wish { kind_by: -1, ..Default::default() }, 1);
     assert_eq!((p.bar.at, p.tool), (BOXES - 1, Tool::Hands), "round from the first to the last, which is empty");
     go(&mut p, Wish { to_box: Some(4), ..Default::default() }, 1);
@@ -285,7 +285,7 @@ fn the_wheel_goes_along_the_boxes() {
 #[test]
 fn how_fast_time_goes_is_told_in_chevrons() {
     let (h, l) = world();
-    let mut p = Play::new(h, l);
+    let mut p = Play::garden_house(h, l);
     for sign in [">>", ">>>", ">"] {
         go(&mut p, Wish { faster: true, ..Default::default() }, 1);
         assert_eq!(p.news.0, sign);
@@ -296,7 +296,7 @@ fn how_fast_time_goes_is_told_in_chevrons() {
 #[test]
 fn soils_differ() {
     let (h, l) = world();
-    let mut p = Play::new(h, l);
+    let mut p = Play::garden_house(h, l);
     p.stock = Stock::plenty();
     let empty = p.pots.iter().position(|x| x.soil == 0.0).expect("an empty one");
     let at = p.pots[empty].at;
@@ -340,7 +340,7 @@ fn soils_differ() {
 #[test]
 fn every_can_keeps_its_own_water() {
     let (h, l) = world();
-    let mut p = Play::new(h, l);
+    let mut p = Play::garden_house(h, l);
     let can = |k: usize| Wish { pick: Some(Pick { tool: Tool::Water, kind: Some(k) }), ..Default::default() };
     p.stock.cans = [1; CanKind::ALL.len()];
     go(&mut p, can(0), 1);
@@ -547,4 +547,69 @@ fn the_bed_is_for_sleeping_till_morning() {
     ahead(&mut p);
     go(&mut p, HOLD, 1);
     assert!(!p.asleep());
+}
+
+#[test]
+fn everybody_begins_in_the_cabin_and_buys_the_house() {
+    let (h, l) = world();
+    let mut p = Play::new(h, l);
+    assert_eq!((p.site(), p.owns(Site::Cabin), p.owns(Site::House), p.pots.len()), (Site::Cabin, true, false, 3));
+    for pot in &p.pots {
+        assert_eq!(Site::at(pot.at), Site::Cabin);
+    }
+    // Not without the money, and nobody goes to what is not theirs.
+    p.trade(Act::BuyHouse);
+    assert!(!p.owns(Site::House) && !p.travel(Site::House) && !p.asleep() && p.acts.is_empty());
+    p.stock.money = Site::House.price() + 25;
+    p.trade(Act::BuyHouse);
+    assert_eq!((p.owns(Site::House), p.stock.money, p.acts.clone()), (true, 25, vec![Act::BuyHouse]));
+    // It is paid for once.
+    p.stock.money = 5000;
+    p.trade(Act::BuyHouse);
+    assert_eq!(p.stock.money, 5000);
+    // There and back: it is dark when one is suddenly somewhere else.
+    for to in [Site::House, Site::Cabin] {
+        assert!(p.travel(to));
+        let mut darkest = 0.0_f32;
+        for _ in 0..200 {
+            let was = p.site();
+            go(&mut p, Wish::default(), 1);
+            darkest = darkest.max(p.dark());
+            assert!(p.site() == was || p.dark() > 0.95, "{}", p.dark());
+        }
+        assert!(p.site() == to && !p.asleep() && darkest > 0.99 && p.dark() == 0.0);
+        assert!(!h.solids.iter().any(|s| s.hi.y > 0.2 && p.feet.with_y(1.0).cmpgt(s.lo).all() && p.feet.with_y(1.0).cmplt(s.hi).all()), "in a wall");
+    }
+}
+
+#[test]
+fn a_save_remembers_which_houses_there_are() {
+    let (h, l) = world();
+    let p = Play::new(h, l);
+    let back = Play::load(&p.save(), h, l).expect("a save");
+    assert!(!back.owns(Site::House) && back.site() == Site::Cabin && back.pots.len() == 3);
+    for (a, b) in p.pots.iter().zip(&back.pots) {
+        assert!(a.at.distance(b.at) < 0.01 && a.kind == b.kind, "{} {}", a.at, b.at);
+    }
+    let old = Play::garden_house(h, l);
+    assert!(Play::load(&old.save(), h, l).is_some_and(|b| b.owns(Site::House) && b.site() == Site::House));
+    // Saves from before there was a cabin say nothing of it: that house stays theirs.
+    let before: String = old.save().lines().filter(|l| !l.starts_with("owns=")).map(|l| format!("{l}\n")).collect();
+    assert!(Play::load(&before, h, l).is_some_and(|b| b.owns(Site::House) && b.site() == Site::House && b.pots.len() == 3));
+    // Nobody wakes up in a house that is not theirs.
+    let odd = old.save().replace("owns=1", "owns=0");
+    assert!(Play::load(&odd, h, l).is_some_and(|b| b.site() == Site::Cabin));
+}
+
+#[test]
+fn a_parcel_stands_before_the_door_one_is_at() {
+    let (h, l) = world();
+    let mut p = Play::new(h, l);
+    p.order(vec![(Item::Seeds(Species::Basil), 2)]).expect("two dollars are there");
+    p.time += 1.0;
+    go(&mut p, Wish::default(), 2);
+    let at = p.parcels[0].at(Site::Cabin).expect("it has come");
+    look_from(&mut p, at + Vec3::new(0.0, 0.0, 1.0), at + Vec3::Y * 0.2);
+    go(&mut p, Wish { used: true, ..Default::default() }, 1);
+    assert!(p.parcels[0].open.is_some(), "{}", p.hint);
 }

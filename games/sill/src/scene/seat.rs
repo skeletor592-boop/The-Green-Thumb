@@ -5,7 +5,7 @@ use super::{Eye, Idle, InUse};
 use crate::{
     books::Book,
     game::{Game, Home},
-    house::House,
+    house::{House, Site},
     shape::smooth,
 };
 use bevy::{prelude::*, window::PrimaryWindow};
@@ -15,14 +15,13 @@ use oz_shell::fit::DRAWN_FOR;
 const TAKES: f32 = 0.8;
 /// The part of that in which one sits down; then one leans in.
 const DOWN: f32 = 0.62;
-/// The eyes of somebody who sits on the chair.
-const SEATED: Vec3 = Vec3::new(17.38, 1.19, 5.88);
 /// How much of the height of the picture the screen takes: a little frame is left about it.
 const FILLS: f32 = 0.94;
 
-/// The middle of the computer's screen, and how large it is.
-fn screen(house: &House) -> (Vec3, Vec3) {
-    let (lo, hi) = house.screen.pos.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(Vec3::from_array(*p)), hi.max(Vec3::from_array(*p))));
+/// The middle of a computer's screen, and how large it is.
+fn screen(house: &House, site: Site) -> (Vec3, Vec3) {
+    let points = house.screens.iter().flat_map(|s| &s.pos).filter(|p| Site::at(Vec3::from_array(**p)) == site);
+    let (lo, hi) = points.fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(Vec3::from_array(*p)), hi.max(Vec3::from_array(*p))));
     (Vec3::new((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5, lo.z), hi - lo)
 }
 
@@ -32,11 +31,11 @@ fn before(high: f32, view: f32, fills: f32) -> f32 {
 }
 
 /// Where the eye is when it is `seat` of the way from standing at `from` to reading.
-fn on_the_way(seat: f32, from: Transform, screen: Vec3, reading: Vec3) -> Transform {
+fn on_the_way(seat: f32, from: Transform, chair: Vec3, screen: Vec3, reading: Vec3) -> Transform {
     let (down, in_) = (smooth(seat / DOWN), smooth((seat - DOWN) / (1.0 - DOWN)));
-    let seated = Transform::from_translation(SEATED).looking_at(screen, Vec3::Y);
+    let seated = Transform::from_translation(chair).looking_at(screen, Vec3::Y);
     let read = Transform::from_translation(reading).looking_to(Vec3::Z, Vec3::Y);
-    let (at, turned) = (from.translation.lerp(SEATED, down), from.rotation.slerp(seated.rotation, down));
+    let (at, turned) = (from.translation.lerp(chair, down), from.rotation.slerp(seated.rotation, down));
     Transform::from_translation(at.lerp(reading, in_)).with_rotation(turned.slerp(read.rotation, in_))
 }
 
@@ -72,10 +71,10 @@ pub fn sit(
         return;
     }
     // (In a window of another shape the page is smaller than the window, and so has the screen to be.)
-    let (middle, size) = screen(&home.house);
+    let (middle, size) = screen(&home.house, game.play.site());
     let fills = FILLS * DRAWN_FOR.y * scale.0 / window.height().max(1.0);
     let reading = middle - Vec3::Z * before(size.y, game.view.to_radians(), fills);
-    *eye = on_the_way(seat, *eye, middle, reading);
+    *eye = on_the_way(seat, *eye, game.play.site().seated(), middle, reading);
 }
 
 #[cfg(test)]
@@ -85,7 +84,8 @@ mod tests {
 
     #[test]
     fn the_page_fits_on_the_screen() {
-        let (_, size) = screen(&home().house);
+        let size = screen(&home().house, Site::House).1;
+        assert!(size.distance(screen(&home().house, Site::Cabin).1) < 1e-4, "both are alike");
         // The screen in pixels of the size the page is drawn for.
         let high = FILLS * DRAWN_FOR.y;
         let wide = high * size.x / size.y;
@@ -99,12 +99,18 @@ mod tests {
 
     #[test]
     fn one_sits_down_first_and_ends_straight_before_the_screen() {
-        let (middle, _) = screen(&home().house);
-        let from = Transform::from_xyz(16.6, 1.62, 5.4).looking_at(middle, Vec3::Y);
+        for site in Site::ALL {
+            sits_down(site);
+        }
+    }
+
+    fn sits_down(site: Site) {
+        let (middle, _) = screen(&home().house, site);
+        let from = Transform::from_translation(site.desk() + Vec3::new(16.6, 1.62, 5.4)).looking_at(middle, Vec3::Y);
         let reading = middle - Vec3::Z * 0.35;
-        let at = |seat| on_the_way(seat, from, middle, reading);
+        let at = |seat| on_the_way(seat, from, site.seated(), middle, reading);
         assert!(at(0.0).translation.distance(from.translation) < 1e-4);
-        assert!(at(DOWN).translation.distance(SEATED) < 1e-3);
+        assert!(at(DOWN).translation.distance(site.seated()) < 1e-3);
         assert!(at(1.0).translation.distance(reading) < 1e-4 && at(1.0).forward().dot(Vec3::Z) > 0.9999);
         // Never a leap.
         for i in 0..100 {

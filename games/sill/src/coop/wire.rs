@@ -4,7 +4,7 @@ use super::{Act, Hears, Person, Says, World};
 use crate::{
     ails::{self, Ail, Cure, Guard, Sick},
     foods::{Fed, Food, MOST_DAYS},
-    house::Room,
+    house::{Room, Site},
     plants::{PotKind, Species},
     play::{BRIMFUL, Body, Deed, Plant, Pot, Pours, Tool},
     shelves::{Shelf, ShelfKind},
@@ -19,10 +19,11 @@ const FINE: f32 = 1000.0;
 /// In place of a fertilizer.
 const NONE: u8 = 255;
 
-/// Rounds a place the way it will be written.
+/// Rounds a place the way it will be written: seen from the corner of the house it is by, for two bytes do
+/// not reach from one house to the other.
 pub fn rounded(at: Vec3) -> Vec3 {
-    let r = |x: f32| (x * FINE).round() / FINE;
-    Vec3::new(r(at.x), r(at.y), r(at.z))
+    let corner = Site::at(at).origin();
+    ((at - corner) * FINE).round() / FINE + corner
 }
 
 #[derive(Default)]
@@ -50,7 +51,9 @@ impl Pen {
         self.u8((x / most * 255.0).round().clamp(0.0, 255.0) as u8)
     }
     fn at(&mut self, p: Vec3) -> &mut Self {
-        for x in p.to_array() {
+        let site = Site::at(p);
+        self.u8(place(&Site::ALL, &site));
+        for x in (p - site.origin()).to_array() {
             self.u16((x * FINE).round().clamp(-32_768.0, 32_767.0) as i16 as u16);
         }
         self
@@ -116,7 +119,7 @@ impl Pen {
         self
     }
     fn world(&mut self, w: &World) -> &mut Self {
-        self.u32(w.ack).f32(w.time).u8(w.speed).u32(w.harvests).u16(w.lamps.iter().fold(0, |bits, r| bits | 1 << place(&Room::ALL, r)));
+        self.u32(w.ack).f32(w.time).u8(w.speed).u32(w.harvests).u8(w.owns_house as u8).u16(w.lamps.iter().fold(0, |bits, r| bits | 1 << place(&Room::ALL, r)));
         self.u8(w.pots.len() as u8);
         for p in &w.pots {
             self.pot(p);
@@ -173,8 +176,9 @@ impl Reader<'_> {
         self.u8().map(|x| x as f32 / 255.0 * most)
     }
     fn at(&mut self) -> Option<Vec3> {
+        let corner = self.one(&Site::ALL)?.origin();
         let mut x = || self.u16().map(|x| x as i16 as f32 / FINE);
-        Some(Vec3::new(x()?, x()?, x()?))
+        Some(Vec3::new(x()?, x()?, x()?) + corner)
     }
     fn text(&mut self) -> Option<String> {
         let n = self.u8()? as usize;
@@ -238,7 +242,7 @@ impl Reader<'_> {
         Some(s.sane())
     }
     fn world(&mut self) -> Option<World> {
-        let (ack, time, speed, harvests, bits) = (self.u32()?, self.f32()?, self.u8()?, self.u32()?, self.u16()?);
+        let (ack, time, speed, harvests, owns_house, bits) = (self.u32()?, self.f32()?, self.u8()?, self.u32()?, self.yes()?, self.u16()?);
         let lamps = Room::ALL.into_iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, r)| r).collect();
         let pots = (0..self.u8()?).map(|_| self.pot()).collect::<Option<_>>()?;
         let shelves = (0..self.u8()?).map(|_| self.shelf()).collect::<Option<_>>()?;
@@ -248,7 +252,7 @@ impl Reader<'_> {
             let (seat, name, body) = (self.u8()?, self.text()?, self.body()?);
             Some(Person { seat, name, body, holds: if self.yes()? { Some(self.pot()?) } else { None } })
         }).collect::<Option<_>>()?;
-        Some(World { ack, time, speed, lamps, harvests, pots, shelves, parcels, stock, people })
+        Some(World { ack, time, speed, lamps, owns_house, harvests, pots, shelves, parcels, stock, people })
     }
     fn act(&mut self) -> Option<Act> {
         Some(match self.u8()? {
@@ -272,6 +276,7 @@ impl Reader<'_> {
             17 => Act::Feed { id: self.u32()?, food: self.one(&Food::ALL)? },
             18 => Act::Treat { id: self.u32()?, cure: self.one(&Cure::ALL)? },
             19 => Act::Prune { id: self.u32()? },
+            20 => Act::BuyHouse,
             _ => return None,
         })
     }
@@ -306,6 +311,7 @@ impl Says {
                         Act::Feed { id, food } => p.u8(17).u32(*id).u8(place(&Food::ALL, food)),
                         Act::Treat { id, cure } => p.u8(18).u32(*id).u8(place(&Cure::ALL, cure)),
                         Act::Prune { id } => p.u8(19).u32(*id),
+                        Act::BuyHouse => p.u8(20),
                         Act::SellGoods(species) => p.u8(16).u8(place(&Species::ALL, species)),
                     };
                 }

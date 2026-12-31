@@ -8,6 +8,7 @@ use crate::{
     foods::Food,
     soils::Earth,
     coop::Act,
+    house::Site,
     plants::{Chapter, PotKind, Species},
     play::{Pick, Play, Tool, bright},
     shelves::{Family, ShelfKind},
@@ -27,6 +28,8 @@ pub enum Book {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
     Sell,
+    /// The houses: to buy, and to go to.
+    Homes,
     Shop(Goods),
     Cart,
     Have(Goods),
@@ -178,7 +181,7 @@ impl Book {
     pub fn tabs(self) -> &'static [Tab] {
         match self {
             Book::Computer => &[
-                Tab::Sell, Tab::Shop(Goods::Seeds), Tab::Shop(Goods::Pots), Tab::Shop(Goods::Soils), Tab::Shop(Goods::Foods), Tab::Shop(Goods::Cures), Tab::Shop(Goods::Cans), Tab::Shop(Goods::Shelves), Tab::Shop(Goods::Hooks), Tab::Shop(Goods::Lights), Tab::Cart,
+                Tab::Sell, Tab::Shop(Goods::Seeds), Tab::Shop(Goods::Pots), Tab::Shop(Goods::Soils), Tab::Shop(Goods::Foods), Tab::Shop(Goods::Cures), Tab::Shop(Goods::Cans), Tab::Shop(Goods::Shelves), Tab::Shop(Goods::Hooks), Tab::Shop(Goods::Lights), Tab::Homes, Tab::Cart,
             ],
             Book::Storage => &[
                 Tab::Have(Goods::Seeds), Tab::Have(Goods::Pots), Tab::Have(Goods::Soils), Tab::Have(Goods::Foods), Tab::Have(Goods::Cures), Tab::Have(Goods::Cans), Tab::Have(Goods::Shelves), Tab::Have(Goods::Hooks), Tab::Have(Goods::Lights), Tab::Harvest, Tab::Parcels,
@@ -202,6 +205,7 @@ impl Tab {
     pub fn name(self, cart: &List) -> String {
         match self {
             Tab::Sell => "SELL".into(),
+            Tab::Homes => "HOUSES".into(),
             Tab::Shop(goods) => goods.name().into(),
             Tab::Have(goods) => goods.name().into(),
             Tab::Cart if cart.is_empty() => "CART".into(),
@@ -226,6 +230,7 @@ pub enum Line {
     Parcel(u32),
     Species(Species),
     Ail(Ail),
+    Home(Site),
     /// There is nothing here, and what to do about it.
     Empty(&'static str),
 }
@@ -306,7 +311,8 @@ impl Reading {
                 Book::Computer => {
                     let mut items: Vec<Item> = stock().collect();
                     self.sort.order(&mut items, p);
-                    items.into_iter().map(Line::Item).collect()
+                    let homes = Site::ALL.into_iter().filter(|s| self.search.fits(&[s.name(), "HOUSES"])).map(Line::Home);
+                    items.into_iter().map(Line::Item).chain(homes).collect()
                 }
                 Book::Storage => {
                     let picked = Species::ALL.into_iter().zip(p.stock.goods).filter(|(s, n)| *n > 0 && self.search.fits(&[s.def().harvest.map_or("", |h| h.0), s.def().name, "HARVEST"]));
@@ -345,6 +351,7 @@ impl Reading {
             Tab::Harvest => or(Species::ALL.into_iter().zip(p.stock.goods).filter(|x| x.1 > 0).map(|x| Line::Harvest(x.0)).collect(), "NOTHING PICKED YET"),
             Tab::Parcels => or(p.parcels.iter().filter(|x| x.open.is_none()).map(|x| Line::Parcel(x.id)).collect(), "NO PARCELS ON THE WAY"),
             Tab::Plants(chapter) => chapter.plants().into_iter().map(Line::Species).collect(),
+            Tab::Homes => Site::ALL.into_iter().map(Line::Home).collect(),
             Tab::Ails => Ail::ALL.into_iter().map(Line::Ail).collect(),
         }
     }
@@ -359,7 +366,7 @@ impl Reading {
         match line {
             Line::Plant(id) => p.pot(id).map_or_else(Default::default, |pot| {
                 let name = pot.plant.as_ref().map_or("", |x| x.species.def().name);
-                let place = crate::house::Room::at(pot.at).map_or(crate::house::YARD, |r| r.name());
+                let place = crate::house::called(pot.at);
                 (format!("{name}, {place}"), format!("${}", Play::worth(pot).unwrap_or(0)))
             }),
             Line::Harvest(s) => {
@@ -381,6 +388,7 @@ impl Reading {
             }),
             Line::Species(s) => (s.def().name.into(), String::new()),
             Line::Ail(a) => (a.def().name.into(), if a.def().bug { "BUG" } else { "DISEASE" }.into()),
+            Line::Home(site) => (site.name().into(), if site == p.site() { "YOU ARE HERE".into() } else if p.owns(site) { "YOURS".into() } else { format!("${}", site.price()) }),
             Line::Empty(why) => (why.into(), String::new()),
         }
     }
@@ -440,13 +448,26 @@ impl Reading {
                 let cures: Vec<&str> = a.cures().map(|c| c.def().name).collect();
                 card(d.name, if d.bug { "A BUG" } else { "A DISEASE" }.into(), format!("{}\n\nWHY: {}\n\nREMEDIES: {}\n\nFOR FREE: {}\n\n{}", d.looks, d.from, cures.join(", "), a.for_free(), if d.spreads > 0.0 { "KEEP IT AWAY FROM OTHER PLANTS: IT SPREADS." } else { "IT DOES NOT SPREAD." }), "")
             }
+            Line::Home(site) => {
+                let (price, money) = (site.price(), p.stock.money);
+                let (under, more, does) = if site == p.site() {
+                    ("YOU ARE HERE".into(), String::new(), "")
+                } else if p.owns(site) {
+                    ("YOURS".into(), "\n\nWHAT GROWS HERE GOES ON GROWING WHILE YOU ARE THERE. STORAGE AND PARCELS ARE THE SAME IN BOTH.".into(), "GO THERE")
+                } else if price > money {
+                    (format!("${price}"), format!("\n\nTHAT IS ${} MORE THAN THERE IS. SELL WHAT YOU GROW TO SAVE FOR IT.", price - money), "")
+                } else {
+                    (format!("${price}"), format!("\n\nYOU KEEP THE CABIN, AND CAN GO FROM ONE TO THE OTHER ON THE COMPUTER. ${} WILL BE LEFT.", money - price), "BUY THIS HOUSE")
+                };
+                card(site.name(), under, format!("{}{more}", site.about()), does)
+            }
             Line::Empty(why) => {
                 let what = match self.now() {
                     _ if self.search.on() => "TRY FEWER LETTERS, OR A SORT OF THING: HERBS, POTS, LIGHTS.",
                     Tab::Sell => "PLANTS CAN BE SOLD ONCE THEY ARE FULLY GROWN, AND SO CAN WHATEVER IS HARVESTED.",
                     Tab::Cart => "CHOOSE SEEDS, POTS OR SHELVES IN THE OTHER TABS.",
                     Tab::Harvest => "WHAT IS PICKED FROM GROWN PLANTS IS KEPT HERE UNTIL IT IS SOLD.",
-                    _ => "ORDER SOME ON THE COMPUTER IN THE OFFICE. PARCELS COME TO THE FRONT DOOR.",
+                    _ => "ORDER SOME ON THE COMPUTER. PARCELS COME TO THE FRONT DOOR.",
                 };
                 card(why, String::new(), what.into(), "")
             }
@@ -462,6 +483,11 @@ impl Reading {
             Line::Plant(id) => p.pot(id)?.plant.as_ref().map(|x| Item::Seeds(x.species)),
             _ => None,
         }
+    }
+
+    /// The house that is chosen, to be looked at.
+    pub fn shows_home(&self, p: &Play, cart: &List) -> Option<Site> {
+        if let Line::Home(site) = self.chosen(p, cart) { Some(site) } else { None }
     }
 
     /// Whether it can be said how many are wanted of what is chosen.
@@ -580,6 +606,9 @@ impl Reading {
                 }
                 said
             }
+            Line::Home(site) if !p.owns(site) => p.trade(Act::BuyHouse),
+            // On the way there the book is closed.
+            Line::Home(site) => return !p.travel(site),
             Line::Item(item) if self.book == Book::Computer => {
                 self.put(item, 1, p, cart);
                 return true;
@@ -648,7 +677,7 @@ mod tests {
     #[test]
     fn a_grown_plant_becomes_seeds_at_the_door() {
         let Home { house, light } = home();
-        let (mut p, mut cart) = (Play::new(house, light), List::new());
+        let (mut p, mut cart) = (Play::garden_house(house, light), List::new());
         let mut r = Reading::open(Book::Computer);
         assert!(matches!(r.chosen(&p, &cart), Line::Empty(_)));
         let pot = p.pots[0].id;
@@ -674,7 +703,7 @@ mod tests {
         for _ in 0..31 * 20 {
             p.step(&Wish::default(), house, light, 0.05);
         }
-        let at = p.parcels[0].at().expect("it has come");
+        let at = p.parcels[0].at(Site::House).expect("it has come");
         assert_eq!(p.stock.count(Item::Seeds(Species::Basil)), had);
         crate::testing::look_from(&mut p, at - glam::Vec3::new(0.9, 0.0, 0.0), at + glam::Vec3::Y * 0.17);
         p.step(&Wish { using: true, used: true, ..Default::default() }, house, light, 0.05);
@@ -684,7 +713,7 @@ mod tests {
     #[test]
     fn one_can_is_enough_and_the_shop_says_what_there_is() {
         let Home { house, light } = home();
-        let (mut p, mut cart) = (Play::new(house, light), List::new());
+        let (mut p, mut cart) = (Play::garden_house(house, light), List::new());
         let mut r = Reading::open(Book::Computer);
         let show = |r: &mut Reading, item: Item| {
             r.go(r.book.tabs().iter().position(|t| *t == Tab::Shop(Goods::of(item))).expect("a page for it"));
@@ -774,7 +803,7 @@ mod tests {
     #[test]
     fn what_cannot_be_paid_is_not_ordered() {
         let Home { house, light } = home();
-        let (mut p, mut cart) = (Play::new(house, light), vec![(Item::Shelf(ShelfKind::LampBar), 20)]);
+        let (mut p, mut cart) = (Play::garden_house(house, light), vec![(Item::Shelf(ShelfKind::LampBar), 20)]);
         let mut r = Reading { tab: Book::Computer.tabs().len() - 1, ..Reading::open(Book::Computer) };
         r.turn(&accept(), &mut p, &mut cart);
         assert!(p.parcels.is_empty() && cart.len() == 1 && r.said.contains("NOT ENOUGH"));
@@ -783,7 +812,7 @@ mod tests {
     #[test]
     fn every_line_says_something_and_can_be_left() {
         let Home { house, light } = home();
-        let mut p = Play::new(house, light);
+        let mut p = Play::garden_house(house, light);
         p.stock = crate::stock::Stock::plenty();
         p.stock.goods = Species::ALL.map(|s| if s.def().harvest.is_some() { 2 } else { 0 });
         for book in [Book::Computer, Book::Storage, Book::Guide] {

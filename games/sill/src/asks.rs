@@ -144,7 +144,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{play::Wish, testing::{game, home, look_from}};
+    use crate::{house::CABIN, play::Wish, testing::{game, home, look_from}};
     use glam::Vec3;
 
     #[test]
@@ -154,11 +154,11 @@ mod tests {
         g.paused = false;
         let step = |g: &mut Game, remove: bool| g.play.step(&Wish { remove, ..Default::default() }, &home.house, &home.light, 0.02);
         // Nothing is looked at: nothing to ask.
-        look_from(&mut g.play, Vec3::new(8.6, 0.0, 1.9), Vec3::new(8.6, 3.0, 2.0));
+        look_from(&mut g.play, CABIN + Vec3::new(3.9, 0.0, 4.9), CABIN + Vec3::new(3.9, 3.0, 4.8));
         step(&mut g, false);
         assert!(g.ask_to_remove() && g.asks.is_none());
-        // The snake plant in the living room.
-        look_from(&mut g.play, Vec3::new(1.2, 0.0, 4.86), Vec3::new(0.42, 0.25, 4.62));
+        // The snake plant beside the stove.
+        look_from(&mut g.play, CABIN + Vec3::new(1.5, 0.0, 1.5), CABIN + Vec3::new(0.5, 0.25, 1.85));
         step(&mut g, false);
         let id = g.play.aim.expect("it is looked at");
         let still = |g: &Game| g.play.pot(id).expect("the pot").plant.is_some();

@@ -5,7 +5,7 @@ use crate::{ails::{self, Cure, Guard, Sick}, cans::CanKind, foods::{Fed, Food}, 
 use crate::{
     bar::{BOXES, Bar},
     coop::{Act, Person, rounded},
-    house::{FENCE, HIGH, Hit, House, Room, Solid, Tap, YARD, cast, enters},
+    house::{CABIN, HIGH, Hit, House, Room, Site, Solid, Tap, called, cast, enters},
     light::Light,
     plants::{PotKind, Species},
     shape::{mix, smooth},
@@ -406,6 +406,10 @@ pub struct Play {
     guest: bool,
     /// Seconds since they went to bed, until they are up again.
     night: Option<f32>,
+    /// The house with the garden has been bought.
+    pub owns_house: bool,
+    /// Where they are going, and for how many seconds.
+    trip: Option<(Site, f32)>,
 }
 
 fn wrap(i: usize, by: i32, many: usize) -> usize {
@@ -545,7 +549,7 @@ fn snapped(x: f32) -> f32 {
 const TOUGH: f32 = 0.5;
 
 impl Play {
-    /// A house that nothing stands in.
+    /// The house with the garden, where nothing stands.
     pub fn bare() -> Self {
         Self {
             name: String::new(),
@@ -553,29 +557,45 @@ impl Play {
             feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, going: Vec2::ZERO, paces: 0.0,
             bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
             stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, aim_shelf: None, thing: None, called: None, typing: false,
-            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None,
+            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, owns_house: true, trip: None,
         }
     }
 
-    /// A house as it is found by whoever moves in.
+    /// The cabin, as it is found by whoever begins.
     pub fn new(house: &House, light: &Light) -> Self {
+        let mut p = Self { owns_house: false, ..Self::bare() };
+        p.arrive(Site::Cabin);
+        p.move_in(house, light, [
+            (PotKind::Hanging, CABIN + Vec3::new(1.0, HIGH - PotKind::ROPE, 4.95), Some(Species::Pothos), 0.7, 4),
+            (PotKind::Stone, CABIN + Vec3::new(0.5, 0.0, 1.85), Some(Species::SnakePlant), 0.85, 9),
+            (PotKind::Terracotta, CABIN + Vec3::new(1.45, 0.8, 5.5), None, 0.0, 0),
+        ]);
+        p
+    }
+
+    /// The house with the garden, for whoever has bought it.
+    pub fn garden_house(house: &House, light: &Light) -> Self {
         let mut p = Self::bare();
-        // Somebody lived here before: two plants that are used to being forgotten, and an empty pot.
-        for (kind, at, species, age, seed) in [
+        p.move_in(house, light, [
             (PotKind::Hanging, Vec3::new(5.35, HIGH - PotKind::ROPE, 8.9), Some(Species::Pothos), 0.7, 4),
             (PotKind::Stone, Vec3::new(0.42, 0.0, 4.62), Some(Species::SnakePlant), 0.85, 9),
             (PotKind::Terracotta, Vec3::new(9.0, 0.86, 3.2), None, 0.0, 0),
-        ] {
+        ]);
+        p
+    }
+
+    /// Somebody lived here before: two plants that are used to being forgotten, and an empty pot.
+    fn move_in(&mut self, house: &House, light: &Light, left: [(PotKind, Vec3, Option<Species>, f32, u32); 3]) {
+        for (kind, at, species, age, seed) in left {
             if kind.hangs() {
-                p.hook_for(at, house);
+                self.hook_for(at, house);
             }
-            let mut pot = p.fresh(kind, at);
+            let mut pot = self.fresh(kind, at);
             if let Some(species) = species {
                 (pot.soil, pot.wet, pot.plant) = (1.0, 0.8, Some(Plant::new(species, age, seed)));
             }
-            p.stand(pot, house, light);
+            self.stand(pot, house, light);
         }
-        p
     }
 
     pub(crate) fn fresh(&mut self, kind: PotKind, at: Vec3) -> Pot {
@@ -688,7 +708,7 @@ impl Play {
             let place = ails::Place { wet, light, health: p.health, airy };
             if let Some(ail) = near.or_else(|| ails::comes(p.species.def(), &place, p.guard, seed, look)) {
                 p.sick = Some(Sick::new(ail));
-                told.push((true, format!("{} ON THE {} IN THE {}. LOOK AT IT TO SEE WHAT HELPS", ail.def().name, p.species.def().name, Room::at(at).map_or(YARD, Room::name))));
+                told.push((true, format!("{} ON THE {} IN THE {}. LOOK AT IT TO SEE WHAT HELPS", ail.def().name, p.species.def().name, called(at))));
             }
         }
     }
@@ -709,7 +729,7 @@ impl Play {
             if pot.wet > 1.0 {
                 pot.wet -= (pot.wet - 1.0) * (days * 0.9 * (1.0 + 2.0 * pot.mix.airy())).min(1.0);
             }
-            let (wet, mix_of, place) = (pot.wet, pot.mix, Room::at(pot.at).map_or(YARD, Room::name));
+            let (wet, mix_of, place) = (pot.wet, pot.mix, called(pot.at));
             let Some(p) = pot.plant.as_mut().filter(|p| !p.dead) else { continue };
             let s = p.species.def();
             let tough = s.drinks < TOUGH;
@@ -766,14 +786,18 @@ impl Play {
         self.night = Some(0.0);
     }
 
+    /// Nothing is seen of what is around: they sleep, or are on the way.
     pub fn asleep(&self) -> bool {
-        self.night.is_some()
+        self.night.is_some() || self.trip.is_some()
     }
 
     /// How dark it is before the eyes of somebody who goes to sleep, 0 to 1.
     pub fn dark(&self) -> f32 {
         const FALLS: f32 = NIGHT * 0.36;
-        self.night.map_or(0.0, |t| smooth((t / FALLS).min((NIGHT - t) / FALLS)))
+        /// It is as dark for a while on the way to the other house.
+        const LEAVES: f32 = trade::TRIP * 0.4;
+        let trip = self.trip.map_or(0.0, |(_, t)| smooth((t / LEAVES).min((trade::TRIP - t) / LEAVES)));
+        self.night.map_or(0.0, |t| smooth((t / FALLS).min((NIGHT - t) / FALLS))).max(trip)
     }
 
     /// Lets a little of the night go by. False if nobody sleeps.
@@ -828,8 +852,7 @@ impl Play {
                 at = from + off.normalize_or(Vec2::X) * least;
             }
         }
-        let [w, n, e, s] = FENCE;
-        at = at.clamp(Vec2::new(w, n) + MARGIN, Vec2::new(e, s) - MARGIN);
+        at = self.site().within(at, MARGIN);
         let gone = at.distance(Vec2::new(self.feet.x, self.feet.z));
         let before = (self.paces * 2.4).floor();
         self.paces += gone * 0.55;
@@ -977,7 +1000,7 @@ impl Play {
         self.spread.clear();
         self.news.1 = (self.news.1 - dt).max(0.0);
         let nothing = Wish::default();
-        let w = if self.dream(dt) { &nothing } else { w };
+        let w = if self.dream(dt) || self.go_on(dt) { &nothing } else { w };
         self.walk(w, house, dt);
         self.pass(dt);
         self.deliver(dt);

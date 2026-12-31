@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn it_opens_on_what_the_pot_needs() {
         let (house, light) = (&home().house, &home().light);
-        let mut p = Play::new(house, light);
+        let mut p = Play::garden_house(house, light);
         look_from(&mut p, Vec3::new(9.0, 0.0, 1.9), Vec3::new(9.0, 0.92, 3.2));
         p.step(&crate::play::Wish { pick: Some(Pick { tool: Tool::Hands, kind: None }), ..Default::default() }, house, light, 0.01);
         let id = p.aimed().expect("the empty pot").id;

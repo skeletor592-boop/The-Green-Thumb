@@ -386,7 +386,7 @@ fn search(game: &mut Game, net: &mut Net, dt: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{play::{Pick, Tool, Wish}, testing::{home, look_from}};
+    use crate::{house::CABIN, play::{Pick, Tool, Wish}, testing::{home, look_from}};
 
     /// Two games on one machine, over a real socket.
     #[test]
@@ -419,11 +419,11 @@ mod tests {
         play(&mut a, &mut an, &mut b, &mut bn, Wish::default(), 200);
         assert_eq!((b.coop.state, a.play.others.len(), b.play.others.len()), (Company::Visiting, 1, 1), "{}", b.coop.says);
         assert_eq!((a.play.others[0].name.as_str(), b.play.others[0].name.as_str()), ("BEN", "ANN"));
-        // The snake plant in the living room.
+        // The snake plant beside the stove.
         let id = b.play.pots.iter().find(|p| p.at.y == 0.0).expect("it").id;
         let wet = |g: &Game| g.play.pots.iter().find(|p| p.id == id).expect("it").wet;
         let before = wet(&a);
-        look_from(&mut b.play, Vec3::new(1.2, 0.0, 4.86), Vec3::new(0.42, 0.25, 4.62));
+        look_from(&mut b.play, CABIN + Vec3::new(1.5, 0.0, 1.5), CABIN + Vec3::new(0.5, 0.25, 1.85));
         play(&mut a, &mut an, &mut b, &mut bn, Wish { pick: Some(Pick { tool: Tool::Water, kind: None }), using: true, used: true, ..Wish::default() }, 60);
         play(&mut a, &mut an, &mut b, &mut bn, Wish::default(), 60);
         assert!(wet(&a) > before + 0.05 && (wet(&a) - wet(&b)).abs() < 0.03, "{before} {} {}", wet(&a), wet(&b));

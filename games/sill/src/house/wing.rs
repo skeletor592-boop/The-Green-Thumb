@@ -4,7 +4,7 @@
 use super::*;
 
 /// Where parcels stand before the front door: the middles of their feet.
-pub const PARCELS: [Vec3; 3] = [Vec3::new(15.1, 0.0, 3.62), Vec3::new(15.1, 0.0, 3.16), Vec3::new(15.1, 0.0, 2.7)];
+pub(super) const PARCELS: [Vec3; 3] = [Vec3::new(15.1, 0.0, 3.62), Vec3::new(15.1, 0.0, 3.16), Vec3::new(15.1, 0.0, 2.7)];
 
 const FRONT_DOOR: u32 = 0x2f5a45;
 const IRON: u32 = 0x35383a;
@@ -69,6 +69,19 @@ impl House {
 
     fn office(&mut self) {
         self.put(v(16.0, 0.0, 4.75), v(18.2, 0.013, 6.15), 0xffffff, Look::Rug, Is::Flat);
+        self.desk();
+        // A low cabinet under the window: there is room for plants here, too.
+        self.put(v(16.3, 0.08, 4.14), v(18.1, 0.6, 4.52), OAK, Look::Wood, Is::Solid);
+        for i in 0..3 {
+            let x = 16.33 + i as f32 * 0.585;
+            self.put(v(x, 0.11, 4.515), v(x + 0.565, 0.57, 4.535), OAK, Look::Wood, Is::Slight);
+        }
+        self.picture(v(17.4, 1.72, 6.9), PI, 0.7, 0.45, 0x5d7b86, 0xc98a4b);
+        self.picture(v(15.6, 1.55, 6.45), FRAC_PI_2, 0.45, 0.6, 0xb08a4a, 0x2f4a3a);
+    }
+
+    /// The desk with the computer, and the chair before it.
+    pub(super) fn desk(&mut self) {
         const TOP: f32 = 0.74;
         self.table(16.45, 6.22, 18.35, 6.88, TOP, WALNUT, 0.035, 0.05);
         // Drawers under one end.
@@ -82,7 +95,9 @@ impl House {
         self.put(v(17.06, 0.87, 6.62), v(17.76, 1.28, 6.65), BLACK, Look::Paint, Is::Slight);
         self.put(v(17.38, TOP, 6.65), v(17.44, 1.05, 6.675), IRON, Look::Metal, Is::Air);
         self.put(v(17.27, TOP, 6.55), v(17.55, TOP + 0.012, 6.75), IRON, Look::Metal, Is::Slight);
-        self.screen.block(v(17.075, 0.89, 6.614), v(17.745, 1.265, 6.6195), Vec3::ONE, 0.0, false);
+        let mut screen = Shape::default();
+        screen.block(v(17.075, 0.89, 6.614), v(17.745, 1.265, 6.6195), Vec3::ONE, 0.0, false);
+        self.screens.push(screen);
         self.put(v(17.16, TOP, 6.31), v(17.62, TOP + 0.018, 6.45), 0xd9d6ce, Look::Paint, Is::Air);
         for row in 0..4 {
             for key in 0..14 {
@@ -95,7 +110,7 @@ impl House {
         self.put(v(16.5, TOP, 6.42), v(16.7, TOP + 0.42, 6.84), 0xd9d6ce, Look::Paint, Is::Slight);
         self.put(v(16.53, TOP + 0.32, 6.415), v(16.67, TOP + 0.35, 6.421), IRON, Look::Paint, Is::Air);
         self.of(Look::Glaze).lathe(v(17.98, TOP, 6.4), &[(0.0, 0.006), (0.03, 0.006), (0.036, 0.09), (0.04, 0.09), (0.035, 0.0), (0.0, 0.0)], hex(CUSHION), 24);
-        self.computer = (v(16.95, TOP - 0.06, 6.26), v(17.8, 1.3, 6.7));
+        self.computers.push((v(16.95, TOP - 0.06, 6.26), v(17.8, 1.3, 6.7)));
         // A chair on five feet, pushed back.
         let seat = v(17.35, 0.0, 5.72);
         for i in 0..5 {
@@ -107,37 +122,34 @@ impl House {
         self.cushion(v(17.12, 0.41, 5.5), v(17.58, 0.49, 5.94), SOFA, Look::Cloth, 0.035, Is::Slight);
         self.cushion(v(17.14, 0.58, 5.45), v(17.56, 0.98, 5.51), SOFA, Look::Cloth, 0.028, Is::Slight);
         self.put(v(17.33, 0.44, 5.455), v(17.37, 0.62, 5.475), IRON, Look::Metal, Is::Air);
-        // A low cabinet under the window: there is room for plants here, too.
-        self.put(v(16.3, 0.08, 4.14), v(18.1, 0.6, 4.52), OAK, Look::Wood, Is::Solid);
-        for i in 0..3 {
-            let x = 16.33 + i as f32 * 0.585;
-            self.put(v(x, 0.11, 4.515), v(x + 0.565, 0.57, 4.535), OAK, Look::Wood, Is::Slight);
-        }
-        self.picture(v(17.4, 1.72, 6.9), PI, 0.7, 0.45, 0x5d7b86, 0xc98a4b);
-        self.picture(v(15.6, 1.55, 6.45), FRAC_PI_2, 0.45, 0.6, 0xb08a4a, 0x2f4a3a);
     }
 
-    /// The racks and the pallet. What lies on them is drawn by how much there is (`scene/stores.rs`).
     fn storage(&mut self) {
-        for (w, n, e, s, high, many) in [(16.5, 7.12, 18.4, 7.52, 1.95, 4), (18.46, 7.7, 18.88, 9.7, 1.4, 3)] {
+        self.racks([[16.5, 7.12, 18.4, 7.52], [18.46, 7.7, 18.88, 9.7]], [16.5, 9.2]);
+        // A broom in the corner.
+        let wood = self.of(Look::Wood);
+        wood.tube(&[v(15.72, 0.12, 9.72), v(15.68, 1.42, 9.84)], 10, None, |_| 0.012, |_| hex(OAK));
+        wood.block(v(15.62, 0.09, 9.66), v(15.84, 0.13, 9.75), hex(OAK), 0.01, false);
+        self.of(Look::Cloth).block(v(15.63, 0.0, 9.665), v(15.83, 0.09, 9.745), hex(0xb39a5c), 0.01, false);
+    }
+
+    /// A high rack along x, a lower one along z, and the pallet, by its corner. What lies on them is drawn by
+    /// how much there is (`scene/stores.rs`).
+    pub(super) fn racks(&mut self, [first, second]: [[f32; 4]; 2], [x, z]: [f32; 2]) {
+        for ([w, n, e, s], high, many) in [(first, 1.95, 4), (second, 1.4, 3)] {
             self.shelves(w, n, e, s, high, many, PINE);
             // Full, so that nothing can be put in between.
             self.solid(v(w, 0.05, n), v(e, high, s), PINE, Is::Slight);
             self.racks.push((v(w, 0.0, n), v(e, high, s)));
         }
         for i in 0..5 {
-            let z = 9.22 + i as f32 * 0.132;
-            self.put(v(16.5, 0.09, z), v(17.9, 0.11, z + 0.1), PINE, Look::Wood, Is::Slight);
+            let z = z + 0.02 + i as f32 * 0.132;
+            self.put(v(x, 0.09, z), v(x + 1.4, 0.11, z + 0.1), PINE, Look::Wood, Is::Slight);
         }
-        for x in [16.5, 17.15, 17.8] {
-            self.put(v(x, 0.0, 9.22), v(x + 0.1, 0.09, 9.85), PINE, Look::Wood, Is::Slight);
+        for x in [x, x + 0.65, x + 1.3] {
+            self.put(v(x, 0.0, z + 0.02), v(x + 0.1, 0.09, z + 0.65), PINE, Look::Wood, Is::Slight);
         }
-        self.racks.push((v(16.5, 0.0, 9.2), v(17.9, 0.6, 9.87)));
-        // A broom in the corner.
-        let wood = self.of(Look::Wood);
-        wood.tube(&[v(15.72, 0.12, 9.72), v(15.68, 1.42, 9.84)], 10, None, |_| 0.012, |_| hex(OAK));
-        wood.block(v(15.62, 0.09, 9.66), v(15.84, 0.13, 9.75), hex(OAK), 0.01, false);
-        self.of(Look::Cloth).block(v(15.63, 0.0, 9.665), v(15.83, 0.09, 9.745), hex(0xb39a5c), 0.01, false);
+        self.racks.push((v(x, 0.0, z), v(x + 1.4, 0.6, z + 0.67)));
     }
 
     fn porch(&mut self) {

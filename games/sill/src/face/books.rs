@@ -10,7 +10,7 @@ use bevy::{prelude::*, ui::FocusPolicy};
 use oz_shell::fit::DRAWN_FOR;
 
 /// Tabs there may be.
-pub const MOST_TABS: usize = 11;
+pub const MOST_TABS: usize = 12;
 /// Where the page is, in pixels of a window of the size it is drawn for.
 const LEFT: f32 = 140.0;
 const TOP: f32 = 40.0;

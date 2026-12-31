@@ -13,7 +13,7 @@ use crate::{
     bag::Bag,
     coop::Person,
     game::{Click, Game, Home},
-    house::{LOW, Room},
+    house::{CABIN, LOW, Room, Site},
     menu::{Page, Row, Why},
     plants::{PotKind, Species},
     play::{Body, Pick, Plant, Play, Pot, Pours, Tool, Wish, chevrons},
@@ -63,13 +63,45 @@ fn from_outside(g: &mut Game, eye: Vec3, at: Vec3) {
     g.play.tool = Tool::Hands;
 }
 
+/// Somewhere in or about the cabin, from its own corner, at an hour.
+fn at_cabin(g: &mut Game, hour: f32, eye: Vec3, at: Vec3) {
+    g.play.arrive(Site::Cabin);
+    from_outside(g, CABIN + eye, CABIN + at);
+    g.play.time = 2.0 + hour / 24.0;
+    if !(6.0..18.0).contains(&hour) {
+        g.play.lamps = Room::ALL.to_vec();
+    }
+}
+
 const SCENES: &[Scene] = &[
+    ("film3", |_| {}, false),
+    ("film10", |_| {}, false),
+    ("film26", |_| {}, false),
+    ("film31", |_| {}, false),
+    ("c_front", |g| at_cabin(g, 15.0, v(8.5, 1.5, 15.5), v(3.5, 1.4, 6.0)), false),
+    ("c_far", |g| at_cabin(g, 10.0, v(-5.0, 2.2, 15.5), v(5.0, 2.0, 3.0)), false),
+    ("c_lake", |g| at_cabin(g, 11.0, v(3.4, 1.6, 7.3), v(5.0, 1.0, 20.0)), false),
+    ("c_north", |g| at_cabin(g, 13.0, v(4.0, 1.5, 16.0), v(4.5, 7.0, -20.0)), false),
+    ("c_dusk", |g| at_cabin(g, 18.4, v(9.5, 1.5, 15.0), v(3.5, 1.6, 5.0)), false),
+    ("c_above", |g| at_cabin(g, 12.0, v(14.0, 13.0, 20.0), v(4.5, 0.0, 6.0)), false),
+    ("c_room", |g| at_cabin(g, 14.0, v(4.6, 1.6, 5.6), v(1.0, 1.0, 1.2)), false),
+    ("c_window", |g| at_cabin(g, 14.0, v(4.0, 1.6, 1.4), v(0.6, 1.0, 4.8)), false),
+    ("c_night", |g| at_cabin(g, 21.0, v(4.6, 1.6, 5.6), v(1.0, 1.0, 1.2)), false),
+    ("c_nook", |g| at_cabin(g, 10.0, v(5.4, 1.6, 2.5), v(8.2, 0.7, 1.2)), false),
+    ("c_work", |g| at_cabin(g, 13.0, v(5.4, 1.6, 4.3), v(8.2, 0.9, 4.9)), false),
+    ("c_desk", |g| at_cabin(g, 13.0, v(8.0, 1.6, 3.8), v(6.0, 0.9, 5.7)), false),
+    ("c_porch", |g| at_cabin(g, 9.0, v(8.6, 1.6, 8.0), v(1.0, 0.9, 6.6)), false),
+    ("c_begin", |_| {}, false),
+    ("c_homes", |g| reads(g, Book::Computer, 10, 1), false),
+    ("c_homes_rich", |g| { reads(g, Book::Computer, 10, 0); g.play.arrive(Site::Cabin); g.play.owns_house = false; g.play.stock.money = 1300; if let Some(b) = &mut g.book { b.choose(1) } }, false),
     ("menu", |g| g.paused = true, false),
     ("title0", |g| g.saves = some_saves(), false),
     ("title1", |g| g.saves = some_saves(), false),
     ("title2", |g| g.saves = some_saves(), false),
     ("title3", |g| g.saves = some_saves(), false),
     ("title4", |g| g.saves = some_saves(), false),
+    ("title6", |g| g.saves = some_saves(), false),
+    ("title7", |g| g.saves = some_saves(), false),
     ("title5", |g| g.saves = some_saves(), false),
     ("leave", |g| { g.saves = some_saves(); g.pause(); g.row = 7; g.ask_to_leave() }, false),
     ("two_kinds", |g| lined_up(g, &[Species::Pine, Species::Boxwood, Species::Echeveria, Species::Cactus]), false),
@@ -301,10 +333,18 @@ pub fn direct(mut commands: Commands, home: Res<Home>, curtain: Res<Curtain>, mu
     if since == 0 {
         game.leave_stage();
         game.pause();
-        (game.play, game.fresh, game.paused) = (Play::new(&home.house, &home.light), true, false);
+        (game.play, game.fresh, game.paused) = (if name == "c_begin" { Play::new(&home.house, &home.light) } else { Play::garden_house(&home.house, &home.light) }, true, false);
         game.cart.clear();
         (game.settings.ui_size, game.settings.picture.view) = (1.0, Game::NARROW);
         set(&mut game);
+        // The intro, so many seconds after it began.
+        if let Some(at) = name.strip_prefix("film").and_then(|n| n.parse().ok()) {
+            game.show_film(&home);
+            let game = &mut *game;
+            if let Some(film) = &mut game.film {
+                film.go(at, &mut game.play, &home.house, &home.light);
+            }
+        }
         // The main menu, before the picture with that number.
         if let Some(view) = name.strip_prefix("title").and_then(|n| n.parse().ok()) {
             game.show_title(&home);

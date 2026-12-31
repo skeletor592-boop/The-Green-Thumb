@@ -6,12 +6,13 @@ use crate::{
     bag::Held,
     face::PICTURE,
     game::Game,
+    house::{HIGH, Site},
     plants::{self, Pile, PotKind, Species},
     shape::{Look, Shape},
     soils::Mix,
     stock::Item,
 };
-use bevy::{light::NotShadowCaster, prelude::*, window::PrimaryWindow};
+use bevy::{light::{NotShadowCaster, NotShadowReceiver}, prelude::*, window::PrimaryWindow};
 
 /// How large a thing is in a book, in pixels of the page.
 const IN_BOOK: f32 = 100.0;
@@ -28,6 +29,12 @@ const GLEAM: f32 = 264.0;
 pub struct InBook(Item);
 #[derive(Component)]
 pub struct Behind;
+/// A small model of a house that is for sale.
+#[derive(Component)]
+pub struct Model(Site);
+
+/// Parts of the houses as they are drawn.
+type Parts = Vec<(Mesh3d, MeshMaterial3d<StandardMaterial>)>;
 
 /// A thing about its own middle, `to` metres large.
 struct Sized {
@@ -130,6 +137,20 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, eye: 
     }
 }
 
+/// The houses, small, for the pages where they are for sale. They are the very same meshes.
+pub fn models(commands: &mut Commands, houses: Vec<(Site, Parts)>, eye: Entity) {
+    for (site, parts) in houses {
+        let root = commands.spawn((Model(site), Transform::default(), Visibility::Hidden, ChildOf(eye))).id();
+        let [w, n, e, s] = site.roofed().iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
+        let middle = Vec3::new((w + e) * 0.5, HIGH * 0.85, (n + s) * 0.5);
+        let by = 1.0 / (e - w);
+        for part in parts {
+            commands.spawn((part, Transform::from_translation(-middle * by).with_scale(Vec3::splat(by)), NotShadowCaster, NotShadowReceiver, ChildOf(root)));
+        }
+        commands.spawn((PointLight { color: Color::srgb(1.0, 0.95, 0.88), intensity: GLEAM, range: 0.8, radius: 0.03, shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.6, 1.2, 1.9), ChildOf(root)));
+    }
+}
+
 /// What the open book is about, in the window it leaves for it.
 pub fn show(
     time: Res<Time>,
@@ -137,6 +158,7 @@ pub fn show(
     windows: Query<&Window, With<PrimaryWindow>>,
     scale: Res<UiScale>,
     mut all: Query<(&InBook, &mut Transform, &mut Visibility), Without<Behind>>,
+    mut models: Query<(&Model, &mut Transform, &mut Visibility), (Without<Behind>, Without<InBook>)>,
     mut behind: Query<(&mut Transform, &mut Visibility), With<Behind>>,
 ) {
     let book = game.reads();
@@ -150,6 +172,16 @@ pub fn show(
         // Further away it has to be larger, to be as large.
         const BACK: f32 = BEHIND / BEFORE;
         *place = Transform::from_translation((middle - Vec3::Z * BEFORE) * BACK).with_scale((PICTURE.size() * per * BACK).extend(1.0));
+    }
+    let home = book.and_then(|b| b.shows_home(&game.play, &game.cart));
+    for (of, mut place, mut seen) in &mut models {
+        let mine = home == Some(of.0);
+        seen.set_if_neq(super::visible(mine));
+        if mine {
+            // Wider than it is high, and seen a little from above.
+            const LARGER: f32 = 1.6;
+            *place = Transform::from_translation(middle - Vec3::Z * BEFORE).with_rotation(Quat::from_rotation_x(0.42) * Quat::from_rotation_y(time.elapsed_secs() * TURNS * 0.25)).with_scale(Vec3::splat(IN_BOOK * LARGER * per));
+        }
     }
     for (of, mut place, mut seen) in &mut all {
         if shown != Some(of.0) {

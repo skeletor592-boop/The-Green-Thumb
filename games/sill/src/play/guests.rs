@@ -9,7 +9,8 @@ impl Play {
     pub fn visit(&mut self, seat: u8) {
         (self.guest, self.next_id) = (true, (seat as u32) << SEAT_SHIFT);
         // Not all in one spot.
-        self.feet.x += seat as f32 * 0.7;
+        const APART: f32 = 0.6;
+        self.feet.z -= seat as f32 * APART * self.yaw.cos().signum();
     }
 
     pub fn body(&self) -> Body {
@@ -139,6 +140,7 @@ impl Play {
             Act::TakeDown { id } => drop(self.take_down_one(id, house)),
             Act::Buy(list) => drop(self.order(list)),
             Act::Open { id } => drop(self.open(id)),
+            Act::BuyHouse => drop(self.buy_house()),
             Act::Sell { id } => drop(self.sell(id)),
             Act::SellGoods(species) => drop(self.sell_goods(species)),
             Act::Lamp(room, on) => {

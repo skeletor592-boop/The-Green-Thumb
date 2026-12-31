@@ -94,7 +94,7 @@ fn a_visit_leaves_the_own_house_alone() {
     let mut g = game();
     let home = home();
     (g.begun, g.play.time) = (true, 7.5);
-    let world = World { ack: 0, time: 3.25, speed: 0, lamps: Vec::new(), harvests: 2, pots: Vec::new(), people: Vec::new(), parcels: Vec::new(), shelves: Vec::new(), stock: crate::stock::Stock::starter() };
+    let world = World { ack: 0, time: 3.25, speed: 0, lamps: Vec::new(), owns_house: false, harvests: 2, pots: Vec::new(), people: Vec::new(), parcels: Vec::new(), shelves: Vec::new(), stock: crate::stock::Stock::starter() };
     g.visit(1, world, home);
     assert!(!g.paused && g.play.time == 3.25 && g.play.pots.is_empty());
     g.go_home(home);

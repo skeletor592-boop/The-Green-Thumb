@@ -1,13 +1,14 @@
 //! What the player puts up and what is ordered, as it is seen: shelves, hooks and grow lights with
 //! their shine, parcels before the door, what lies in the storage room, and the computer's screen.
 
-use super::{Kit, dimmed, dress, mesh};
+use super::{Kit, Places, dimmed, dress, mesh};
 use crate::{
     cans::CanKind,
     ails::Cure,
     foods::Food,
     soils::Earth,
     game::{Game, Home},
+    house::Site,
     plants::{self, Pile, PotKind, Species},
     play::PARCEL,
     shape::{Look, Shape, hex, mix, smooth},
@@ -39,9 +40,9 @@ pub struct GrowSpot(usize);
 /// Where a shelf would go.
 #[derive(Component)]
 pub struct ShelfGhostOf(ShelfKind);
-/// A parcel, by its number, and one of its flaps: which side it is on.
+/// A parcel, by its number and before which door, and one of its flaps: which side it is on.
 #[derive(Component)]
-pub struct Parcelled(u32);
+pub struct Parcelled(u32, Site);
 #[derive(Component)]
 pub struct Flap(u32, f32);
 /// What lies on the racks.
@@ -64,7 +65,7 @@ pub fn bag(earth: Earth) -> Pile {
     Pile::from([(Look::Paint, bag)])
 }
 
-pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home: &Home) {
+pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home: &Home, places: &Places) {
     for kind in ShelfKind::ALL {
         let root = commands.spawn((ShelfGhostOf(kind), Transform::default(), Visibility::Hidden)).id();
         super::outline(commands, meshes, kit, root, kind.pile(0));
@@ -73,8 +74,13 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home
         let light = SpotLight { color: Color::srgb(1.0, 0.78, 0.95), intensity: GROW_LUMENS, range: 3.2, radius: 0.1, inner_angle: 0.5, outer_angle: 1.25, shadow_maps_enabled: false, ..default() };
         commands.spawn((GrowSpot(i), light, Transform::default(), Visibility::Hidden));
     }
-    // A shop window on the screen, seen from across the room.
-    let mut screen = home.house.screen.clone();
+    for screen in &home.house.screens {
+        shop_window(commands, meshes, kit, screen.clone(), places);
+    }
+}
+
+/// A shop window on a computer's screen, seen from across the room.
+fn shop_window(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, mut screen: Shape, places: &Places) {
     let (lo, hi) = screen.pos.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(Vec3::from_array(*p)), hi.max(Vec3::from_array(*p))));
     screen.col.fill([0.16, 0.30, 0.22, 1.0]);
     // Each layer a little before the one behind it: in one plane they would flicker through each other.
@@ -94,7 +100,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home
         tile(2, [x + 0.05, x + 0.15], [y + 0.05, y + 0.2], Species::ALL[i * 2].def().packet);
         tile(2, [x + 0.03, x + 0.13], [y + 0.25, y + 0.29], 0x8a8270);
     }
-    let mut lit = |shape: Shape| (Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.screen.clone()), Transform::default(), NotShadowCaster, NotShadowReceiver);
+    let mut lit = |shape: Shape| (Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.screen.clone()), Transform::default(), NotShadowCaster, NotShadowReceiver, places.at(lo));
     commands.spawn(lit(screen));
     commands.spawn((Idle, lit(idle)));
     // What is behind the page while somebody sits before it: darker, not to dazzle.
@@ -104,7 +110,7 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home
 }
 
 /// Shelves, hooks and lights that have been put up.
-pub fn shelves(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, mut fitted: ResMut<Fitted>, mut meshes: ResMut<Assets<Mesh>>) {
+pub fn shelves(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, places: Res<Places>, mut fitted: ResMut<Fitted>, mut meshes: ResMut<Assets<Mesh>>) {
     fitted.0.retain(|id, root| {
         let there = !game.fresh && game.play.shelves.iter().any(|s| s.id == *id);
         if !there {
@@ -114,7 +120,7 @@ pub fn shelves(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Re
     });
     for s in &game.play.shelves {
         fitted.0.entry(s.id).or_insert_with(|| {
-            let root = commands.spawn((Transform::from_translation(s.at), Visibility::Inherited)).id();
+            let root = commands.spawn((Transform::from_translation(s.at), Visibility::Inherited, places.at(s.at))).id();
             dress(&mut commands, &mut meshes, &kit, &home.light, s.at, 0.0, root, s.kind.pile(s.turn));
             if let Some(shine) = s.kind.shine(s.turn) {
                 commands.spawn((Shine, Mesh3d(meshes.add(mesh(shine))), MeshMaterial3d(kit.grow_off.clone()), Transform::default(), NotShadowCaster, NotShadowReceiver, ChildOf(root)));
@@ -197,14 +203,15 @@ pub fn parcels(
     home: Res<Home>,
     game: Res<Game>,
     kit: Res<Kit>,
+    places: Res<Places>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut boxes: Query<(Entity, &Parcelled, &mut Transform), Without<Flap>>,
     mut flaps: Query<(&Flap, &mut Transform)>,
 ) {
-    let all = &game.play.parcels;
+    let (all, site) = (&game.play.parcels, game.play.site());
     for (e, of, mut at) in &mut boxes {
         match all.iter().find(|p| p.id == of.0) {
-            Some(p) if !game.fresh => {
+            Some(p) if !game.fresh && of.1 == site => {
                 const FOLDS: f32 = 0.35;
                 let left = p.open.map_or(1.0, |t| ((CLEARED - t) / FOLDS).clamp(0.0, 1.0));
                 at.scale = Vec3::splat(smooth(left).max(0.001));
@@ -217,8 +224,8 @@ pub fn parcels(
         at.rotation = Quat::from_rotation_x(side * open * 2.35);
     }
     for p in all {
-        let Some(at) = p.at().filter(|_| game.fresh || !boxes.iter().any(|b| b.1.0 == p.id)) else { continue };
-        let root = commands.spawn((Parcelled(p.id), Transform::from_translation(at), Visibility::Inherited)).id();
+        let Some(at) = p.at(site).filter(|_| game.fresh || !boxes.iter().any(|b| b.1.0 == p.id && b.1.1 == site)) else { continue };
+        let root = commands.spawn((Parcelled(p.id, site), Transform::from_translation(at), Visibility::Inherited, places.at(at))).id();
         dress(&mut commands, &mut meshes, &kit, &home.light, at, 0.0, root, cardboard());
         for side in [-1.0_f32, 1.0] {
             // Turned about the edge that it hangs on.
@@ -240,6 +247,8 @@ const FLAT_PACKS: u32 = 3;
 const BAGS: u32 = 8;
 const PACKAGES: u32 = 2;
 const PICKED: u32 = 6;
+/// Two racks and a pallet in each house.
+const RACKS: usize = 3;
 
 #[derive(PartialEq, Clone)]
 pub struct Seen(Vec<u32>);
@@ -379,7 +388,7 @@ fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
 }
 
 /// The racks as full as they are.
-pub fn storage(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, mut meshes: ResMut<Assets<Mesh>>, old: Query<Entity, With<Lying>>, mut was: Local<Option<Seen>>) {
+pub fn storage(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, places: Res<Places>, mut meshes: ResMut<Assets<Mesh>>, old: Query<Entity, With<Lying>>, mut was: Local<Option<Seen>>) {
     let now = seen(&game.play.stock);
     if was.as_ref() == Some(&now) {
         return;
@@ -388,8 +397,11 @@ pub fn storage(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Re
     for e in &old {
         commands.entity(e).despawn();
     }
-    let root = commands.spawn((Lying, Transform::default(), Visibility::Inherited)).id();
-    dress(&mut commands, &mut meshes, &kit, &home.light, Vec3::ZERO, 0.0, root, laid_out(&game.play.stock, &home.house.racks));
+    // The same in both houses.
+    for racks in home.house.racks.chunks(RACKS) {
+        let root = commands.spawn((Lying, Transform::default(), Visibility::Inherited, places.at(racks[0].0))).id();
+        dress(&mut commands, &mut meshes, &kit, &home.light, Vec3::ZERO, 0.0, root, laid_out(&game.play.stock, racks));
+    }
 }
 
 #[cfg(test)]
@@ -399,8 +411,13 @@ mod tests {
 
     #[test]
     fn what_there_is_lies_on_the_racks() {
-        let racks = &home().house.racks;
-        assert_eq!(racks.len(), 3);
+        assert_eq!(home().house.racks.len(), RACKS * Site::ALL.len());
+        for racks in home().house.racks.chunks(RACKS) {
+            lies_on(racks);
+        }
+    }
+
+    fn lies_on(racks: &[(Vec3, Vec3)]) {
         let empty = laid_out(&Stock::EMPTY, racks);
         let mut full = Stock::plenty();
         full.goods = [9; Species::ALL.len()];
