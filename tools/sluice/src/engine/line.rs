@@ -163,7 +163,7 @@ impl UdpPoller for Both {
 pub struct Open {
     pub quic: quinn::Endpoint,
     pub v4: UdpSocket,
-    v6: Option<UdpSocket>,
+    pub v6: Option<UdpSocket>,
     pub v6_addr: Option<SocketAddr>,
     pub port: u16,
 }

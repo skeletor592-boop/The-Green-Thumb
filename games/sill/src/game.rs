@@ -451,6 +451,11 @@ impl Game {
         me
     }
 
+    /// Back in the house that is visited, after the line broke.
+    pub fn visit_again(&mut self, me: &mut Visiting, seat: u8, world: World, home: &Home) {
+        me.again(seat, world, &mut self.play, &home.house, &home.light);
+    }
+
     /// Whatever was open belongs to the house that is left.
     fn close(&mut self) {
         (self.book, self.bag, self.asks) = (None, None, None);

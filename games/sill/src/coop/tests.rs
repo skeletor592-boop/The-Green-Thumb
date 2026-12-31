@@ -27,7 +27,7 @@ impl Table {
         let host = Play::garden_house(house, light);
         let mut t = Self { house, light, host, hosting: Hosting::default(), guests: Vec::new(), up: VecDeque::new(), down: VecDeque::new(), now: 0 };
         for i in 0..many {
-            let seat = t.hosting.admit(VERSION, &format!("guest {i}")).expect("room");
+            let seat = t.hosting.admit(VERSION, &format!("guest {i}"), 0).expect("room");
             let world = t.hosting.world(seat, "host", &t.host);
             let said = Hears::read(&Hears::Welcome { seat, host: "HOST".into(), world }.write()).expect("readable");
             let Hears::Welcome { seat, world, .. } = said else { panic!() };
@@ -210,9 +210,9 @@ fn four_people_making_a_mess_still_agree() {
 #[test]
 fn the_house_has_four_seats_and_one_version() {
     let mut h = Hosting::default();
-    assert!(h.admit(VERSION + 1, "x").is_err());
-    assert_eq!([0; 3].map(|_| h.admit(VERSION, " ").ok()), [Some(1), Some(2), Some(3)]);
-    assert!(h.admit(VERSION, "one too many").is_err());
+    assert!(h.admit(VERSION + 1, "x", 0).is_err());
+    assert_eq!([0; 3].map(|_| h.admit(VERSION, " ", 0).ok()), [Some(1), Some(2), Some(3)]);
+    assert!(h.admit(VERSION, "one too many", 0).is_err());
     assert_eq!(h.name(2), "GARDENER");
 }
 
@@ -268,7 +268,7 @@ fn guests_come_to_whichever_house_the_host_is_in() {
         play.owns_house = true;
         play.arrive(site);
         let mut host = Hosting::default();
-        let seat = host.admit(VERSION, "BEN").expect("room");
+        let seat = host.admit(VERSION, "BEN", 0).expect("room");
         // By way of bytes, as over the network.
         let told = Hears::World(host.world(seat, "ANN", &play)).write();
         let Some(Hears::World(world)) = Hears::read(&told) else { panic!("it can be read") };

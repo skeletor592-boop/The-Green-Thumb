@@ -21,7 +21,7 @@ mod wire;
 pub use wire::rounded;
 
 /// Both sides must speak the same. Raise it whenever a message changes.
-pub const VERSION: u16 = 4;
+pub const VERSION: u16 = 5;
 /// With the host.
 pub const MOST_PEOPLE: usize = 4;
 /// Letters of a name.
@@ -111,7 +111,8 @@ pub struct World {
 /// What a guest says.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Says {
-    Hello { version: u16, name: String },
+    /// The token is a number of their own, to be known by when their line broke and they are back. 0: none.
+    Hello { version: u16, name: String, token: u64 },
     Body(Body),
     Acts { seq: u32, acts: Vec<Act> },
 }
@@ -122,6 +123,8 @@ pub enum Hears {
     Welcome { seat: u8, host: String, world: World },
     No(String),
     World(World),
+    /// Only the people, which is said much more often: they move.
+    People(Vec<Person>),
     News(String),
 }
 
@@ -134,6 +137,7 @@ pub fn name_of(text: &str) -> String {
 struct Guest {
     seat: u8,
     name: String,
+    token: u64,
     body: Option<Body>,
     ack: u32,
 }
@@ -157,13 +161,18 @@ impl Hosting {
     }
 
     /// Lets somebody in, if there is room, and says which seat is theirs.
-    pub fn admit(&mut self, version: u16, name: &str) -> Result<u8, &'static str> {
+    pub fn admit(&mut self, version: u16, name: &str, token: u64) -> Result<u8, &'static str> {
         if version != VERSION {
             return Err("YOUR TWO GAMES ARE NOT THE SAME VERSION");
         }
         let seat = (1..MOST_PEOPLE as u8).find(|s| self.guests.iter().all(|g| g.seat != *s)).ok_or("THE HOUSE IS FULL: FOUR PEOPLE IS THE MOST")?;
-        self.guests.push(Guest { seat, name: name_of(name), body: None, ack: 0 });
+        self.guests.push(Guest { seat, name: name_of(name), token, body: None, ack: 0 });
         Ok(seat)
+    }
+
+    /// The seat of somebody who is back before they were missed.
+    pub fn known(&self, version: u16, token: u64) -> Option<u8> {
+        self.guests.iter().find(|g| version == VERSION && token != 0 && g.token == token).map(|g| g.seat)
     }
 
     /// They have gone. What they carried goes back to where it stood.
@@ -198,9 +207,14 @@ impl Hosting {
         play.others = self.guests.iter().filter_map(|g| person(g, play)).collect();
     }
 
+    /// Everybody in the house, the host first. With the guests: what they hold, as far as the house knows.
+    pub fn people(&self, own_name: &str, play: &Play) -> Vec<Person> {
+        let host = Person { seat: 0, name: name_of(own_name), body: play.body(), holds: play.carried.as_ref().map(|c| c.pot.clone()) };
+        std::iter::once(host).chain(self.guests.iter().filter_map(|g| person(g, play))).collect()
+    }
+
     /// The house, as one guest should hear of it.
     pub fn world(&self, seat: u8, own_name: &str, play: &Play) -> World {
-        let host = Person { seat: 0, name: name_of(own_name), body: play.body(), holds: play.carried.as_ref().map(|c| c.pot.clone()) };
         World {
             ack: self.guests.iter().find(|g| g.seat == seat).map_or(0, |g| g.ack),
             time: play.time,
@@ -212,8 +226,7 @@ impl Hosting {
             shelves: play.shelves.clone(),
             parcels: play.parcels.clone(),
             stock: play.stock.clone(),
-            // With the guest: what they hold, as far as the house knows.
-            people: std::iter::once(host).chain(self.guests.iter().filter_map(|g| person(g, play))).collect(),
+            people: self.people(own_name, play),
         }
     }
 }
@@ -243,6 +256,30 @@ impl Visiting {
         play.time = world.time;
         me.hear(world, &mut play, house, light);
         (me, play)
+    }
+
+    /// Let in again after the line broke. What was said last may never have arrived, so all of it is taken as
+    /// the host tells it; what was not said yet will be.
+    pub fn again(&mut self, seat: u8, world: World, play: &mut Play, house: &House, light: &Light) {
+        if seat != self.seat {
+            // (What is put up or set out is numbered by the seat.)
+            self.waiting.clear();
+            play.sit(seat);
+            self.seat = seat;
+        }
+        let said = if self.waiting.is_empty() { u32::MAX } else { self.seq };
+        self.touched.retain(|_, seq| *seq > said);
+        for touched in [&mut self.lamps_touched, &mut self.shelves_touched, &mut self.parcels_touched, &mut self.stock_touched, &mut self.carried] {
+            if *touched <= said {
+                *touched = 0;
+            }
+        }
+        self.hear(world, play, house, light);
+    }
+
+    /// Where the others are now.
+    pub fn see(&self, people: Vec<Person>, play: &mut Play) {
+        play.others = people.into_iter().filter(|p| p.seat != self.seat).collect();
     }
 
     /// Remembers what the player did in this step.
@@ -341,6 +378,6 @@ impl Visiting {
                 play.tell("SOMEBODY ELSE HAS THAT ONE");
             }
         }
-        play.others = world.people.into_iter().filter(|p| p.seat != self.seat).collect();
+        self.see(world.people, play);
     }
 }

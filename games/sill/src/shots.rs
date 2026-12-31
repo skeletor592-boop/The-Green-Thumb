@@ -118,6 +118,11 @@ const SCENES: &[Scene] = &[
     ("asks", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(1.2, 0.0, 4.86), v(0.42, 0.25, 4.62)); g.asks = Some(Asks { about: Target::Pot(0), title: "REMOVE THE SNAKE PLANT?".into(), text: "THE PLANT IS THROWN AWAY. THE POT AND ITS SOIL STAY.", chosen: Button::Yes }) }, false),
     ("put_away", |g| { g.play.press_box(0); look_from(&mut g.play, v(6.0, 0.0, 6.0), v(6.0, 0.2, 7.6)) }, false),
     ("coop", |g| (g.paused, g.page, g.row) = (true, Page::Coop, 4), false),
+    ("coop_strict", |g| {
+        (g.paused, g.page, g.row) = (true, Page::Coop, 0);
+        (g.coop.state, g.coop.code) = (crate::game::Company::HostingOnline, Some("K7Q-4MZ".into()));
+        g.coop.says = crate::net::STRICT.into();
+    }, false),
     ("saves", |g| { g.saves = some_saves(); (g.begun, g.paused, g.page) = (true, true, Page::Files(Why::Save)) }, false),
     ("replace", |g| { g.saves = some_saves(); (g.begun, g.paused, g.page, g.row) = (true, true, Page::Files(Why::Save), 3); g.ask_to_replace(3, Why::Save) }, false),
     ("naming", |g| { g.saves = some_saves(); (g.paused, g.page, g.row, g.typing, g.text) = (true, Page::Names(Why::Load), 1, Some(Row::File(2)), "MY JUNG".into()) }, false),

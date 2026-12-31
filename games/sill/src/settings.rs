@@ -57,6 +57,8 @@ pub struct Look {
 pub struct Settings {
     /// The save file that is played.
     pub slot: usize,
+    /// The code friends came in with last: it stays the same, so that they find the way back.
+    pub room: String,
     pub picture: Look,
     /// The film plays whenever the game is started.
     pub intro: bool,
@@ -78,7 +80,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         let picture = Look { size: None, smooth: true, shadows: Shadows::Medium, corners: true, edges: true, glow: true, view: VIEW[0], brightness: 0.0 };
-        Self { slot: 1, picture, ui_size: 1.0, intro: true, effects: 1.0, nature: 1.0, music: 0.6, song: String::new(), look_speed: 1.0, upside: false, snap: false, binds: ActionMap::default() }
+        Self { slot: 1, room: String::new(), picture, ui_size: 1.0, intro: true, effects: 1.0, nature: 1.0, music: 0.6, song: String::new(), look_speed: 1.0, upside: false, snap: false, binds: ActionMap::default() }
     }
 }
 
@@ -105,6 +107,7 @@ impl Settings {
                 "view" => p.view = number(VIEW[0], VIEW[1], p.view).round(),
                 "brightness" => p.brightness = number(-1.5, 1.5, p.brightness),
                 "ui_size" => s.ui_size = number(UI_SIZE[0], UI_SIZE[1], s.ui_size),
+                "room" => s.room = value.into(),
                 "slot" => s.slot = value.parse().ok().filter(|n| (1..=MOST_SAVES).contains(n)).unwrap_or(s.slot),
                 "intro" => s.intro = yes,
                 "effects" => s.effects = number(0.0, 1.0, s.effects),
@@ -131,8 +134,8 @@ impl Settings {
     fn text(&self) -> String {
         let p = &self.picture;
         format!(
-            "slot={}\nui_size={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nmusic={}\nsong={}\nlook_speed={}\nupside={}\nsnap={}\ncontrols={CONTROLS}\n{}",
-            self.slot, self.ui_size, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners, p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.music, self.song, self.look_speed, self.upside, self.snap, self.binds.save_lines(),
+            "slot={}\nroom={}\nui_size={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nmusic={}\nsong={}\nlook_speed={}\nupside={}\nsnap={}\ncontrols={CONTROLS}\n{}",
+            self.slot, self.room, self.ui_size, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners, p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.music, self.song, self.look_speed, self.upside, self.snap, self.binds.save_lines(),
         )
     }
 

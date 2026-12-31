@@ -5,8 +5,9 @@
 //! all at once and all peer to peer. No server belongs to the game.
 
 use crate::{
-    Client, ClientEvent, Host, HostEvent, TRY_FOR,
-    lan::{PortStatus, local_ip, open_port},
+    Client, ClientEvent, Host, HostEvent,
+    doorway::Reach,
+    lan::{PortStatus, is_internet, local_ip, open_port},
     rendezvous::{Boards, Rendezvous, new_code, normalize_code},
 };
 use serde::{Serialize, de::DeserializeOwned};
@@ -23,6 +24,8 @@ pub fn candidates(port: u16, public: Option<SocketAddr>, v6: Option<SocketAddr>,
     out.extend(local_ip().map(|ip| SocketAddr::new(ip, port)));
     out.extend(v6);
     out.extend(public);
+    // (The router may show another port than one that was opened by hand.)
+    out.extend(public.map(|a| SocketAddr::new(a.ip(), port)));
     if let Some(PortStatus::Open(ip)) = router {
         out.push(SocketAddr::new(*ip, port));
     }
@@ -97,6 +100,7 @@ pub struct Lobby<In, Out> {
     router: Router,
     rendezvous: Option<Rendezvous>,
     port: u16,
+    opened: Instant,
 }
 
 impl<In: DeserializeOwned, Out: Serialize> Lobby<In, Out> {
@@ -111,19 +115,27 @@ impl<In: DeserializeOwned, Out: Serialize> Lobby<In, Out> {
         let Some(boards) = boards else {
             let host = Host::bind(("127.0.0.1", port)).or_else(|_| Host::bind("127.0.0.1:0"))?;
             let port = host.local_addr()?.port();
-            return Ok(Self { host, router: None, rendezvous: None, port });
+            return Ok(Self { host, router: None, rendezvous: None, port, opened: Instant::now() });
         };
         let mut host = Host::bind(("0.0.0.0", port)).or_else(|_| Host::bind("0.0.0.0:0"))?;
         host.discover_public_address();
         let port = host.local_addr()?.port();
         let code = code.and_then(normalize_code).unwrap_or_else(new_code);
         host.meet_by_code(&code);
-        Ok(Self { host, router: Some(open_port(port)), rendezvous: Some(Rendezvous::host(boards, code)), port })
+        Ok(Self { host, router: Some(open_port(port)), rendezvous: Some(Rendezvous::host(boards, code)), port, opened: Instant::now() })
     }
 
     /// The code friends type.
     pub fn code(&self) -> Option<&str> {
         self.rendezvous.as_ref().map(|r| r.code.as_str())
+    }
+
+    /// Whether friends elsewhere who type the code would find us now. Say it on the screen: a code
+    /// nobody can find looks like any other.
+    pub fn reach(&self) -> Reach {
+        let Some(rendezvous) = &self.rendezvous else { return Reach::Near };
+        let forwarded = matches!(router_status(&self.router), Some(PortStatus::Open(ip)) if is_internet(ip));
+        self.host.reach(rendezvous.is_listed(), forwarded || self.host.v6_addr().is_some(), self.opened.elapsed())
     }
 
     pub fn port(&self) -> u16 {
@@ -152,10 +164,9 @@ impl<In: DeserializeOwned, Out: Serialize> Lobby<In, Out> {
     pub fn poll(&mut self) -> Vec<HostEvent<In>> {
         if let Some(rendezvous) = &self.rendezvous {
             let router = router_status(&self.router);
-            if matches!(router, Some(PortStatus::Open(_))) {
-                self.host.is_forwarded(self.port);
-            }
-            rendezvous.set_ours(candidates(self.port, self.host.public_addr(), self.host.v6_addr(), router.as_ref()));
+            let ours = candidates(self.port, self.host.public_addr(), self.host.v6_addr(), router.as_ref());
+            self.host.tell(&ours);
+            rendezvous.set_ours(ours);
             for addr in rendezvous.take_joiners().into_iter().flatten() {
                 self.host.punch(addr);
             }
@@ -219,11 +230,7 @@ impl<In: DeserializeOwned, Out: Serialize> Attempt<In, Out> {
             None if self.invited => Progress::Connecting,
             None if waited > Duration::from_secs(8) => Progress::Failed("THE HOST DID NOT ANSWER"),
             // (The DHT can take a while to search.)
-            Some(_) if waited > TRY_FOR => Progress::Failed(match (self.client.has_candidates(), self.client.is_behind_strict_router()) {
-                (false, _) => "NOBODY FOUND UNDER THAT CODE. IS IT RIGHT, AND IS THE HOST'S GAME OPEN?",
-                (true, true) => "FOUND THE HOST, BUT YOUR ROUTER LETS NOBODY THROUGH. TRY ANOTHER NETWORK",
-                (true, false) => "FOUND THE HOST, BUT THEIR ROUTER LETS NOBODY IN. TRY HOSTING YOURSELF",
-            }),
+            Some(_) if waited > Duration::from_secs(60) => Progress::Failed(if self.client.has_candidates() { "FOUND THE HOST, BUT THE ROUTERS BLOCK IT. LET THE OTHER ONE OPEN THE ROOM, OR TRY A PHONE'S HOTSPOT" } else { "NOBODY FOUND WITH THAT CODE. IS THE ROOM STILL OPEN, AND THE CODE RIGHT?" }),
             Some(_) if !self.client.has_candidates() => Progress::LookingUp,
             _ => Progress::Connecting,
         }
@@ -234,13 +241,12 @@ impl<In: DeserializeOwned, Out: Serialize> Attempt<In, Out> {
         if let Some(rendezvous) = &self.rendezvous
             && !self.client.is_established()
         {
-            if matches!(router_status(&self.router), Some(PortStatus::Open(_))) {
-                self.client.is_forwarded(self.client.local_port());
-            }
             // Give STUN a moment, so the first post already carries the public address.
             if self.client.public_addr().is_some() || self.started.elapsed() > Duration::from_secs(2) {
                 let router = router_status(&self.router);
-                rendezvous.set_ours(candidates(self.client.local_port(), self.client.public_addr(), self.client.v6_addr(), router.as_ref()));
+                let ours = candidates(self.client.local_port(), self.client.public_addr(), self.client.v6_addr(), router.as_ref());
+                self.client.tell(&ours);
+                rendezvous.set_ours(ours);
             }
             self.client.add_candidates(&rendezvous.host_addrs());
         } else {
@@ -299,15 +305,29 @@ mod tests {
         assert_eq!(guest.progress(), Progress::Connected);
     }
 
-    /// Whoever looks a code up leaves their address under it too, and reads it there first.
+    /// One player of `tools/nat_test.sh`, in a house of their own: hosts, or joins.
     #[test]
-    fn finding_oneself_is_not_finding_the_host() {
-        let (own, earlier, host) = ("203.0.113.9:5000".parse().unwrap(), "203.0.113.9:4000".parse().unwrap(), "198.51.100.4:27650".parse().unwrap());
-        let mut guest: Attempt<u32, u32> = Attempt { client: Client::open().unwrap(), router: None, rendezvous: Some(Rendezvous::join(Boards(Vec::new()), new_code())), invited: false, started: Instant::now() };
-        guest.client.knows_itself_as(own);
-        guest.client.add_candidates(&[own, earlier]);
-        assert_eq!(guest.progress(), Progress::LookingUp);
-        guest.client.add_candidates(&[host]);
-        assert_eq!(guest.progress(), Progress::Connecting);
+    #[ignore = "a part of tools/nat_test.sh"]
+    fn one_side_of_two_houses() {
+        const CODE: &str = "K7Q4MZ";
+        let start = Instant::now();
+        if std::env::var("OZ_SIDE").unwrap() == "host" {
+            let mut lobby: Lobby<u32, u32> = Lobby::open_as(27_681, Some(Boards::chosen()), Some(CODE)).unwrap();
+            while start.elapsed() < Duration::from_secs(40) {
+                if lobby.poll().into_iter().any(|e| matches!(e, HostEvent::Message(_, 5))) {
+                    println!("HOST: SOMEBODY IS IN");
+                }
+                std::thread::sleep(Duration::from_millis(16));
+            }
+            return;
+        }
+        let mut guest: Attempt<u32, u32> = Attempt::join(CODE, Boards::chosen()).unwrap();
+        guest.client.send(&5);
+        while guest.progress() != Progress::Connected {
+            guest.poll();
+            assert!(start.elapsed() < Duration::from_secs(25), "NOT THROUGH: {:?}", guest.progress());
+            std::thread::sleep(Duration::from_millis(16));
+        }
+        println!("GUEST: IN AFTER {:.1} s, AT {:?}", start.elapsed().as_secs_f32(), guest.client.host_addr());
     }
 }

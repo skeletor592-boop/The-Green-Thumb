@@ -86,25 +86,23 @@ and enter the code. Horde currently starts when the host opens the match, and
 players can join it in progress.
 
 * **Over the internet:** the code is all anyone needs, and it does not depend
-  on any company's service. The games look the code up in the BitTorrent
+  on any one service. The games look the code up in the BitTorrent
   "mainline" DHT, a phone book shared by millions of ordinary computers that
   nobody owns, and leave their address there for each other. Then they send
   packets straight at each other. That "hole punching" opens both home
   routers, so no ports have to be forwarded and nobody needs Hamachi or
   another VPN. Game traffic goes directly between players. Both sides also ask
   their own router for a UPnP port, and use IPv6 when they have it.
-* **No company in between, free for good:** no game server, message board, address
-  service or account is involved, so there is nothing that can close, cost money
-  or run into anybody's limit. Meeting takes a few tiny packets; it can take some
-  seconds. If you run a board or a STUN server of your own, `OPNIX_BOARD`
-  (for example `OPNIX_BOARD=https://ntfy.example.org`) and `OPNIX_STUN`
-  (`host:port`) add it.
+* **No server of ours, no account:** beside the DHT, sealed posts on public message boards and
+  public STUN servers are a second way to meet, for networks that block the first. Either alone
+  is enough. `OPNIX_BOARD` (for example `OPNIX_BOARD=https://ntfy.example.org`) and `OPNIX_STUN`
+  (`host:port`) name others, and `none` leaves them out.
 * **Same network (LAN):** the code works here too, even without internet: computers in
   one house answer each other directly. A direct address works as well.
 * **By address:** the Join field also takes an IP (or `ip:port`).
 
-Hole punching works with almost every home router. It cannot get through
-"symmetric" NATs (some mobile hotspots and office networks); if both players
+Hole punching works with almost every home router, and through one
+"symmetric" NAT (some mobile hotspots and office networks). If both players
 are on one of those, someone needs a forwarded UDP port or a VPN.
 
 What makes it play well online:

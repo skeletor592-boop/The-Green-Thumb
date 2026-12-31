@@ -7,10 +7,15 @@ use glam::Vec3;
 impl Play {
     /// Becomes somebody at a seat of another house.
     pub fn visit(&mut self, seat: u8) {
-        (self.guest, self.next_id) = (true, (seat as u32) << SEAT_SHIFT);
+        self.sit(seat);
         // Not all in one spot.
         const APART: f32 = 0.6;
         self.feet.z -= seat as f32 * APART * self.yaw.cos().signum();
+    }
+
+    /// What they make from now on is numbered by this seat.
+    pub fn sit(&mut self, seat: u8) {
+        (self.guest, self.next_id) = (true, (seat as u32) << SEAT_SHIFT);
     }
 
     pub fn body(&self) -> Body {

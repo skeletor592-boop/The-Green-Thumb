@@ -3,29 +3,40 @@
 //! No server and no account: `oz_net` finds the way from one machine to the other.
 
 use crate::{
-    coop::{Hears, Hosting, MOST_PEOPLE, Says, VERSION, Visiting},
+    coop::{Hears, Hosting, MOST_PEOPLE, Says, VERSION, Visiting, World},
     game::{Ask, Company, Game, Home, Near},
     menu::Page,
 };
 use bevy::{platform::cell::SyncCell, prelude::*};
 use oz_net::{
     Client, ClientEvent, DEFAULT_PORT, Host, HostEvent, PeerId,
+    doorway::Reach,
     lan::{Beacon, Finder, local_ip},
     meet::{Attempt, Lobby, Progress, read_invite},
     normalize_address,
     rendezvous::{Boards, normalize_code, pretty_code},
 };
-use std::time::{Duration, Instant};
+use std::{
+    net::SocketAddr,
+    time::{Duration, Instant},
+};
 
 /// What it is called when one asks on the local network who is hosting.
 const GAME: &str = "greenthumb";
-/// Seconds between two words of the house, of oneself, and between two looks for games nearby.
+/// Said to a host whose router is hard to get through.
+pub const STRICT: &str = "THE CODE WORKS, BUT YOUR ROUTER IS STRICT. IF A FRIEND CANNOT COME IN, LET THEM HOST";
+/// Seconds between two words of the house, of who is where in it, of oneself, and between two looks for games nearby.
 const HOUSE_EVERY: f32 = 0.12;
-const SELF_EVERY: f32 = 0.06;
+const PEOPLE_EVERY: f32 = 1.0 / 30.0;
+const SELF_EVERY: f32 = 1.0 / 30.0;
 const LOOK_EVERY: f32 = 3.0;
-/// Nothing heard for so long: they are said to be slow, and then to be gone.
+/// Nothing heard for so long: they are said to be slow, a guest tries to get back in, and the host gives up their seat.
 const QUIET: Duration = Duration::from_secs(2);
-const GONE: Duration = Duration::from_secs(12);
+const LOST: Duration = Duration::from_secs(8);
+const GONE: Duration = Duration::from_secs(20);
+/// Seconds a guest keeps trying after the line broke, and between two tries.
+const MENDING: f32 = 45.0;
+const TRY_EVERY: f32 = 10.0;
 /// How long somebody may take to say who they are, and how long a refusal has to arrive.
 const MANNERS: Duration = Duration::from_secs(10);
 const LAST_WORD: Duration = Duration::from_secs(1);
@@ -63,34 +74,58 @@ struct Hosted {
     seats: Vec<(PeerId, u8)>,
     door_step: Vec<(PeerId, Instant)>,
     clock: f32,
-    /// How many there were when it was last said.
-    said: usize,
+    people_clock: f32,
+    /// How many there were, and who could find the house, when it was last said.
+    said: (usize, Reach),
+}
+
+type Way = Box<Attempt<Words, Words>>;
+
+/// Knocking at a house.
+struct Knock {
+    way: Way,
+    asked: Option<Instant>,
+}
+
+/// In a house whose line broke. Two ways lead back: the old line if the network was only away for a while, and a new one.
+struct Mending {
+    me: Box<Visiting>,
+    old: Option<Way>,
+    new: Option<Knock>,
+    /// Where the host was last: tried before anybody is asked.
+    seen: Option<SocketAddr>,
+    left: f32,
+    retry: f32,
 }
 
 enum Line {
     Alone,
     Host(Box<Hosted>),
-    Joining { way: Box<Attempt<Words, Words>>, asked: Option<Instant> },
-    Guest { way: Box<Attempt<Words, Words>>, me: Box<Visiting>, clock: f32 },
+    Joining(Knock),
+    Guest { way: Way, me: Box<Visiting>, clock: f32 },
+    Mending(Mending),
 }
 
 #[derive(Resource)]
 pub struct Net {
     line: SyncCell<Line>,
+    /// What a host knows this player by, and where they went.
+    token: u64,
+    to: String,
     finder: SyncCell<Option<Finder>>,
     look: f32,
 }
 
 impl Default for Net {
     fn default() -> Self {
-        Self { line: SyncCell::new(Line::Alone), finder: SyncCell::new(None), look: 0.0 }
+        Self { line: SyncCell::new(Line::Alone), token: oz_net::random_u64(), to: String::new(), finder: SyncCell::new(None), look: 0.0 }
     }
 }
 
-/// Opens the house to others.
-fn open(online: bool) -> std::io::Result<Hosted> {
+/// Opens the house to others, under the code of last time if there was one.
+fn open(online: bool, code: &str) -> std::io::Result<Hosted> {
     let (door, port) = if online {
-        let lobby = Lobby::open(DEFAULT_PORT, Some(Boards::chosen()))?;
+        let lobby = Lobby::open_as(DEFAULT_PORT, Some(Boards::chosen()), Some(code).filter(|c| !c.is_empty()))?;
         let port = lobby.port();
         (Door::Online(Box::new(lobby)), port)
     } else {
@@ -99,7 +134,7 @@ fn open(online: bool) -> std::io::Result<Hosted> {
         let port = host.local_addr()?.port();
         (Door::Local(Box::new(host)), port)
     };
-    Ok(Hosted { door, port, beacon: Beacon::bind_for(GAME), hosting: Hosting::default(), seats: Vec::new(), door_step: Vec::new(), clock: 0.0, said: 0 })
+    Ok(Hosted { door, port, beacon: Beacon::bind_for(GAME), hosting: Hosting::default(), seats: Vec::new(), door_step: Vec::new(), clock: 0.0, people_clock: 0.0, said: (0, Reach::Near) })
 }
 
 /// Whether what was typed can lead anywhere: a code, an invitation, or an address.
@@ -119,6 +154,7 @@ fn frame(game: &mut Game, net: &mut Net, home: &Home, dt: f32) {
     if let Some(ask) = game.coop.ask.take() {
         asked(ask, game, net, home);
     }
+    let token = net.token;
     let line = net.line.get();
     let next = match line {
         Line::Alone => None,
@@ -126,15 +162,29 @@ fn frame(game: &mut Game, net: &mut Net, home: &Home, dt: f32) {
             host(hosted, game, home, dt);
             None
         }
-        Line::Joining { way, asked } => joining(way, asked, game, home),
+        Line::Joining(knock) => joining(knock, token, game, home),
         Line::Guest { way, me, clock } => guest(way, me, clock, game, home, dt),
+        Line::Mending(m) => mend(m, token, &net.to, game, home, dt),
     };
     match next {
         None => {}
         Some(Next::Enter(me)) => {
-            if let Line::Joining { way, .. } = std::mem::replace(line, Line::Alone) {
-                *line = Line::Guest { way, me, clock: 0.0 };
+            if let Line::Joining(knock) = std::mem::replace(line, Line::Alone) {
+                *line = Line::Guest { way: knock.way, me, clock: 0.0 };
                 (game.coop.state, game.coop.says) = (Company::Visiting, String::new());
+            }
+        }
+        Some(Next::Break) => {
+            if let Line::Guest { way, me, .. } = std::mem::replace(line, Line::Alone) {
+                let seen = way.client.host_addr();
+                let old = way.client.is_connected().then_some(way);
+                *line = Line::Mending(Mending { me, old, new: None, seen, left: MENDING, retry: 0.5 });
+            }
+        }
+        Some(Next::Back(way)) => {
+            if let Line::Mending(m) = std::mem::replace(line, Line::Alone) {
+                *line = Line::Guest { way, me: m.me, clock: 0.0 };
+                game.play.tell("THE LINE HOLDS AGAIN");
             }
         }
         Some(Next::Leave(why)) => {
@@ -147,6 +197,10 @@ fn frame(game: &mut Game, net: &mut Net, home: &Home, dt: f32) {
 
 enum Next {
     Enter(Box<Visiting>),
+    /// The line broke.
+    Break,
+    /// And holds again, this way.
+    Back(Way),
     Leave(String),
 }
 
@@ -165,11 +219,17 @@ fn home_again(game: &mut Game, home: &Home, why: String) {
 fn asked(ask: Ask, game: &mut Game, net: &mut Net, home: &Home) {
     let line = net.line.get();
     match ask {
-        Ask::Host { online } if matches!(line, Line::Alone) => match open(online) {
+        Ask::Host { online } if matches!(line, Line::Alone) => match open(online, &game.settings.room) {
             Ok(mut hosted) => {
                 let own = |port: u16| local_ip().map(|ip| if port == DEFAULT_PORT { ip.to_string() } else { format!("{ip}:{port}") });
                 game.coop.code = match &mut hosted.door {
-                    Door::Online(lobby) => lobby.code().map(pretty_code),
+                    Door::Online(lobby) => {
+                        if let Some(code) = lobby.code().filter(|c| *c != game.settings.room) {
+                            game.settings.room = code.into();
+                            game.keep_settings();
+                        }
+                        lobby.code().map(pretty_code)
+                    }
                     Door::Local(_) => own(hosted.port),
                 };
                 (game.coop.state, game.coop.says, game.row) = (if online { Company::HostingOnline } else { Company::HostingLocal }, String::new(), 1);
@@ -187,7 +247,8 @@ fn asked(ask: Ask, game: &mut Game, net: &mut Net, home: &Home) {
             }
             match Attempt::join(&text, Boards::chosen()) {
                 Ok(way) => {
-                    *line = Line::Joining { way: Box::new(way), asked: None };
+                    *line = Line::Joining(Knock { way: Box::new(way), asked: None });
+                    net.to = text;
                     (game.coop.state, game.coop.says, game.row) = (Company::Joining, String::new(), 0);
                 }
                 Err(e) => {
@@ -224,14 +285,21 @@ fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
                 let Some(says) = Says::read(&words) else { continue };
                 if let Some((_, seat)) = h.seats.iter().find(|s| s.0 == peer) {
                     h.hosting.hear(*seat, says, &mut game.play, house, light);
-                } else if let Says::Hello { version, name } = says {
-                    match h.hosting.admit(version, &name) {
+                } else if let Says::Hello { version, name, token } = says {
+                    let back = h.hosting.known(version, token);
+                    if let Some(i) = h.seats.iter().position(|s| Some(s.1) == back) {
+                        // (Their old line, if it is still there, is not to hear a word more.)
+                        let (old, _) = h.seats.remove(i);
+                        h.door.host().kick(old);
+                        gone.retain(|p| *p != old);
+                    }
+                    match back.map_or_else(|| h.hosting.admit(version, &name, token), Ok) {
                         Ok(seat) => {
                             h.door_step.retain(|d| d.0 != peer);
                             h.seats.push((peer, seat));
                             let world = h.hosting.world(seat, &game.shared.name, &game.play);
                             h.door.host().send(peer, &Hears::Welcome { seat, host: game.name(), world }.write());
-                            news.push(format!("{} CAME IN", h.hosting.name(seat)));
+                            news.push(format!("{} {}", h.hosting.name(seat), if back.is_some() { "IS BACK" } else { "CAME IN" }));
                         }
                         Err(why) => {
                             h.door.host().send(peer, &Hears::No(why.into()).write());
@@ -269,72 +337,154 @@ fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
             h.door.host().send_latest(*peer, &world.write());
         }
     }
+    h.people_clock += dt;
+    if h.people_clock > PEOPLE_EVERY {
+        // (What is over counts for the next, or it would be as often as frames happen to fall.)
+        h.people_clock = (h.people_clock - PEOPLE_EVERY).min(PEOPLE_EVERY);
+        let people = Hears::People(h.hosting.people(&game.shared.name, &game.play)).write();
+        for (peer, _) in &h.seats {
+            h.door.host().send_latest(*peer, &people);
+        }
+    }
     h.door.host().flush();
     if let Some(beacon) = &h.beacon {
         beacon.poll(h.port, &game.name(), "", h.hosting.many() as u8);
     }
-    let many = h.hosting.many();
-    if h.said != many {
-        h.said = many;
-        game.coop.says = if many == 1 { "WAITING FOR FRIENDS. YOU CAN GO ON PLAYING".into() } else { format!("{many} OF {MOST_PEOPLE} PEOPLE IN THE HOUSE") };
+    let reach = if let Door::Online(lobby) = &h.door { lobby.reach() } else { Reach::Near };
+    let now = (h.hosting.many(), reach);
+    if h.said != now {
+        h.said = now;
+        game.coop.says = match now {
+            (1, Reach::Asking) => "MAKING THE CODE KNOWN. THIS CAN TAKE A MOMENT".into(),
+            (1, Reach::Unanswered) => "NOBODY OUT THERE ANSWERS. ONLY FRIENDS ON YOUR OWN NETWORK CAN COME IN".into(),
+            (1, Reach::Strict) => STRICT.into(),
+            (1, Reach::Anywhere) => "THE CODE WORKS NOW. YOU CAN GO ON PLAYING WHILE YOU WAIT".into(),
+            (1, Reach::Near) => "WAITING FOR FRIENDS. YOU CAN GO ON PLAYING".into(),
+            (many, _) => format!("{many} OF {MOST_PEOPLE} PEOPLE IN THE HOUSE"),
+        };
     }
 }
 
-fn joining(way: &mut Attempt<Words, Words>, asked: &mut Option<Instant>, game: &mut Game, home: &Home) -> Option<Next> {
+/// What came of knocking so far.
+enum Answer {
+    Not(&'static str),
+    Welcome { seat: u8, host: String, world: World },
+    No(String),
+}
+
+fn knocks(knock: &mut Knock, token: u64, game: &Game) -> Answer {
+    let way = &mut knock.way;
     for event in way.poll() {
         match event {
             ClientEvent::Message(words) => match Hears::read(&words) {
-                Some(Hears::Welcome { seat, host, world }) => {
-                    let me = game.visit(seat, world, home);
-                    game.play.tell(format!("WELCOME TO THE HOUSE OF {host}"));
-                    return Some(Next::Enter(Box::new(me)));
-                }
-                Some(Hears::No(why)) => return Some(Next::Leave(why)),
+                Some(Hears::Welcome { seat, host, world }) => return Answer::Welcome { seat, host, world },
+                Some(Hears::No(why)) => return Answer::No(why),
                 _ => {}
             },
-            ClientEvent::Disconnected => return Some(Next::Leave("THE HOST CLOSED THE DOOR".into())),
+            ClientEvent::Disconnected => return Answer::No("THE HOST CLOSED THE DOOR".into()),
         }
     }
-    game.coop.says = match way.progress() {
-        Progress::LookingUp => "LOOKING FOR THE HOUSE. THIS CAN TAKE A MINUTE".into(),
-        Progress::Connecting => "FOUND IT. KNOCKING".into(),
-        Progress::Failed(why) => return Some(Next::Leave(why.into())),
+    match way.progress() {
+        Progress::LookingUp => Answer::Not("LOOKING FOR THE HOUSE. THIS CAN TAKE A MINUTE"),
+        Progress::Connecting => Answer::Not("FOUND IT. KNOCKING"),
+        Progress::Failed(why) => Answer::No(why.into()),
         Progress::Connected => {
-            let since = *asked.get_or_insert_with(|| {
-                way.client.send(&Says::Hello { version: VERSION, name: game.name() }.write());
+            let since = *knock.asked.get_or_insert_with(|| {
+                way.client.send(&Says::Hello { version: VERSION, name: game.name(), token }.write());
+                way.client.flush();
                 Instant::now()
             });
-            if since.elapsed() > MANNERS {
-                return Some(Next::Leave("THE HOST DID NOT ANSWER".into()));
-            }
-            "GOING IN".into()
+            if since.elapsed() > MANNERS { Answer::No("THE HOST DID NOT ANSWER".into()) } else { Answer::Not("GOING IN") }
         }
-    };
-    None
+    }
 }
 
-fn guest(way: &mut Attempt<Words, Words>, me: &mut Visiting, clock: &mut f32, game: &mut Game, home: &Home, dt: f32) -> Option<Next> {
-    me.did(&mut game.play);
+fn joining(knock: &mut Knock, token: u64, game: &mut Game, home: &Home) -> Option<Next> {
+    match knocks(knock, token, game) {
+        Answer::Not(yet) => {
+            game.coop.says = yet.into();
+            None
+        }
+        Answer::Welcome { seat, host, world } => {
+            let me = game.visit(seat, world, home);
+            game.play.tell(format!("WELCOME TO THE HOUSE OF {host}"));
+            Some(Next::Enter(Box::new(me)))
+        }
+        Answer::No(why) => Some(Next::Leave(why)),
+    }
+}
+
+/// The line broke in the middle of things. The guest stays where they are, and goes on as soon as there is a way again.
+fn mend(m: &mut Mending, token: u64, to: &str, game: &mut Game, home: &Home, dt: f32) -> Option<Next> {
+    m.me.did(&mut game.play);
+    m.left -= dt;
+    m.retry -= dt;
+    game.coop.says = "THE LINE BROKE. MENDING IT".into();
+    game.play.tell("THE LINE BROKE. MENDING IT");
+    if !m.new.as_ref().is_some_and(|new| new.way.client.is_established()) && let Some(mut old) = m.old.take() {
+        // (Once a new one is through, the host has given it the seat.)
+        let holds = hears(&mut old, &mut m.me, game, home) && old.client.is_connected();
+        if holds && old.client.silent_for() < LOST {
+            return Some(Next::Back(old));
+        }
+        m.old = holds.then_some(old);
+    }
+    if let Some(new) = &mut m.new {
+        match knocks(new, token, game) {
+            Answer::Not(_) => {}
+            Answer::Welcome { seat, world, .. } => {
+                game.visit_again(&mut m.me, seat, world, home);
+                return m.new.take().map(|new| Next::Back(new.way));
+            }
+            Answer::No(why) => {
+                debug!("not back in yet: {why}");
+                m.new = None;
+            }
+        }
+    } else if m.retry <= 0.0 && m.left > 0.0 {
+        m.retry = TRY_EVERY;
+        if let Ok(mut way) = Attempt::join(to, Boards::chosen()) {
+            way.client.add_candidates(m.seen.as_slice());
+            m.new = Some(Knock { way: Box::new(way), asked: None });
+        }
+    }
+    (m.left <= 0.0).then(|| Next::Leave("THE CONNECTION WAS LOST".into()))
+}
+
+/// Takes in what the host said. False if they said goodbye.
+fn hears(way: &mut Way, me: &mut Visiting, game: &mut Game, home: &Home) -> bool {
+    let mut stays = true;
     for event in way.poll() {
         match event {
             ClientEvent::Message(words) => match Hears::read(&words) {
                 Some(Hears::World(world)) => me.hear(world, &mut game.play, &home.house, &home.light),
+                Some(Hears::People(people)) => me.see(people, &mut game.play),
                 Some(Hears::News(news)) => game.play.tell(news),
                 _ => {}
             },
-            ClientEvent::Disconnected => return Some(Next::Leave("THE HOST HAS CLOSED THE HOUSE".into())),
+            ClientEvent::Disconnected => stays = false,
         }
     }
+    stays
+}
+
+fn guest(way: &mut Way, me: &mut Visiting, clock: &mut f32, game: &mut Game, home: &Home, dt: f32) -> Option<Next> {
+    me.did(&mut game.play);
+    let before = way.client.silent_for();
+    if !hears(way, me, game, home) {
+        // Whoever closes the house says so. If nothing was heard for a while, they only gave this line up.
+        return Some(if before > QUIET { Next::Break } else { Next::Leave("THE HOST HAS CLOSED THE HOUSE".into()) });
+    }
     let quiet = way.client.silent_for();
-    if quiet > GONE {
-        return Some(Next::Leave("THE CONNECTION WAS LOST".into()));
+    if quiet > LOST {
+        return Some(Next::Break);
     }
     if quiet > QUIET {
         game.play.tell("WAITING FOR THE HOST");
     }
     *clock += dt;
     if *clock > SELF_EVERY {
-        *clock = 0.0;
+        *clock = (*clock - SELF_EVERY).min(SELF_EVERY);
         say(&mut way.client, me, game);
     }
     let many = game.play.others.len() + 1;
@@ -432,6 +582,102 @@ mod tests {
         play(&mut a, &mut an, &mut b, &mut bn, Wish::default(), 100);
         assert_eq!((a.coop.state, b.coop.state, a.play.others.len()), (Company::Alone, Company::Alone, 0));
         assert!(b.paused && b.coop.says.contains("CLOSED") && b.own().pots.len() == 3);
+    }
+
+    /// The guest's line is dead for a while, and then they are back in the same seat with what they did meanwhile.
+    #[test]
+    fn a_line_that_broke_is_mended() {
+        const FRAME: f32 = 1.0 / 60.0;
+        let home = home();
+        let start = |name: &str| {
+            let mut g = Game::open(home);
+            g.leave_stage();
+            (g.begun, g.shared.name) = (true, name.into());
+            (g, Net::default())
+        };
+        let ((mut a, mut an), (mut b, mut bn)) = (start("ANN"), start("BEN"));
+        a.coop.ask = Some(Ask::Host { online: false });
+        frame(&mut a, &mut an, home, FRAME);
+        let Line::Host(hosted) = an.line.get() else { panic!("no house is open") };
+        b.coop.ask = Some(Ask::Join(format!("127.0.0.1:{}", hosted.port)));
+        let both = |a: &mut Game, an: &mut Net, b: &mut Game, bn: &mut Net, until: &dyn Fn(&Game, &mut Net) -> bool| {
+            for _ in 0..1500 {
+                for (g, n) in [(&mut *a, &mut *an), (&mut *b, &mut *bn)] {
+                    g.play.step(&Wish::default(), &home.house, &home.light, FRAME);
+                    frame(g, n, home, FRAME);
+                }
+                if until(b, bn) {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            panic!("it never came to that: {}", b.coop.says);
+        };
+        both(&mut a, &mut an, &mut b, &mut bn, &|b, _| b.coop.state == Company::Visiting && b.play.others.len() == 1);
+        // The old line never comes back.
+        let line = std::mem::replace(bn.line.get(), Line::Alone);
+        let Line::Guest { mut me, .. } = line else { panic!("not a guest") };
+        let id = b.play.pots.iter().find(|p| p.at.y == 0.0).expect("the snake plant").id;
+        b.play.acts.push(crate::coop::Act::Water { id, by: 0.3 });
+        me.did(&mut b.play);
+        *bn.line.get() = Line::Mending(Mending { me, old: None, new: None, seen: None, left: MENDING, retry: 0.0 });
+        let before = a.play.pots.iter().find(|p| p.id == id).expect("it").wet;
+        both(&mut a, &mut an, &mut b, &mut bn, &|_, bn| matches!(bn.line.get(), Line::Guest { .. }));
+        // (And time for the words of it to go there.)
+        for _ in 0..30 {
+            both(&mut a, &mut an, &mut b, &mut bn, &|b, _| b.play.others.len() == 1);
+        }
+        let Line::Host(h) = an.line.get() else { panic!("the house is closed") };
+        assert_eq!((h.seats.len(), h.seats[0].1, h.hosting.many()), (1, 1, 2), "in their own seat");
+        let wet = |g: &Game| g.play.pots.iter().find(|p| p.id == id).expect("it").wet;
+        assert!(wet(&a) > before + 0.05, "what they did meanwhile counts: {before} {} {}", wet(&a), wet(&b));
+        assert_eq!(b.coop.state, Company::Visiting);
+    }
+
+    /// One player of `NAT_PLAYERS=(this program) tools/nat_test.sh`, in a house of their own behind a router: hosts, or
+    /// joins with the code and waters a plant, while one packet in twenty gets lost.
+    #[test]
+    #[ignore = "a part of tools/nat_test.sh"]
+    fn one_side_of_two_houses() {
+        const FRAME: Duration = Duration::from_millis(16);
+        const LOSS: f32 = 0.05;
+        const CODE: &str = "K7Q4MZ";
+        let (home, began) = (home(), Instant::now());
+        let hosts = std::env::var("OZ_SIDE").is_ok_and(|side| side == "host");
+        let (mut g, mut net) = (Game::open(home), Net::default());
+        g.leave_stage();
+        (g.begun, g.settings.room, g.shared.name) = (true, CODE.into(), if hosts { "ANN" } else { "BEN" }.into());
+        g.coop.ask = Some(if hosts { Ask::Host { online: true } } else { Ask::Join(CODE.into()) });
+        let (mut said, mut entered, mut seen, mut moves) = (String::new(), None, Vec3::ZERO, 0);
+        while began.elapsed() < Duration::from_secs(if hosts { 40 } else { 32 }) {
+            // The host walks to and fro, and the guest counts how often they are seen to move.
+            let along = if (began.elapsed().as_secs() / 2).is_multiple_of(2) { 1.0 } else { -1.0 };
+            let wish = if hosts { Wish { walk: Vec2::new(along, 0.0), ..Wish::default() } } else { Wish::default() };
+            g.play.step(&wish, &home.house, &home.light, FRAME.as_secs_f32());
+            frame(&mut g, &mut net, home, FRAME.as_secs_f32());
+            if said != g.coop.says {
+                said.clone_from(&g.coop.says);
+                println!("{:.1} s: {said}", began.elapsed().as_secs_f32());
+            }
+            match net.line.get() {
+                Line::Host(h) => h.door.host().simulate_loss(LOSS),
+                Line::Guest { way, .. } => way.client.simulate_loss(LOSS),
+                Line::Alone if !hosts => panic!("NOT THROUGH: {said}"),
+                _ => {}
+            }
+            if g.coop.state == Company::Visiting && !hosts {
+                let since = *entered.get_or_insert_with(Instant::now);
+                if let Some(host) = g.play.others.first().filter(|o| o.body.feet != seen) {
+                    (seen, moves) = (host.body.feet, moves + 1);
+                }
+                if since.elapsed() > Duration::from_secs(8) {
+                    println!("GUEST: IN AFTER {:.1} s, SAW THE HOST MOVE {:.0} TIMES A SECOND", (since - began).as_secs_f32(), moves as f32 / 8.0);
+                    return;
+                }
+            }
+            std::thread::sleep(FRAME);
+        }
+        assert!(hosts, "NOT THROUGH: {said}");
     }
 
     #[test]

@@ -132,9 +132,11 @@ impl Pen {
         for p in &w.parcels {
             self.parcel(p);
         }
-        self.stock(&w.stock);
-        self.u8(w.people.len() as u8);
-        for p in &w.people {
+        self.stock(&w.stock).people(&w.people)
+    }
+    fn people(&mut self, all: &[Person]) -> &mut Self {
+        self.u8(all.len() as u8);
+        for p in all {
             self.u8(p.seat).text(&p.name).body(&p.body).u8(p.holds.is_some() as u8);
             if let Some(pot) = &p.holds {
                 self.pot(pot);
@@ -248,11 +250,14 @@ impl Reader<'_> {
         let shelves = (0..self.u8()?).map(|_| self.shelf()).collect::<Option<_>>()?;
         let parcels = (0..self.u8()?).map(|_| self.parcel()).collect::<Option<_>>()?;
         let stock = self.stock()?;
-        let people = (0..self.u8()?).map(|_| {
+        let people = self.people()?;
+        Some(World { ack, time, speed, lamps, owns_house, harvests, pots, shelves, parcels, stock, people })
+    }
+    fn people(&mut self) -> Option<Vec<Person>> {
+        (0..self.u8()?).map(|_| {
             let (seat, name, body) = (self.u8()?, self.text()?, self.body()?);
             Some(Person { seat, name, body, holds: if self.yes()? { Some(self.pot()?) } else { None } })
-        }).collect::<Option<_>>()?;
-        Some(World { ack, time, speed, lamps, owns_house, harvests, pots, shelves, parcels, stock, people })
+        }).collect()
     }
     fn act(&mut self) -> Option<Act> {
         Some(match self.u8()? {
@@ -286,7 +291,7 @@ impl Says {
     pub fn write(&self) -> Vec<u8> {
         let mut p = Pen::default();
         match self {
-            Says::Hello { version, name } => p.u8(0).u16(*version).text(name),
+            Says::Hello { version, name, token } => p.u8(0).u16(*version).text(name).u32(*token as u32).u32((*token >> 32) as u32),
             Says::Body(body) => p.u8(1).body(body),
             Says::Acts { seq, acts } => {
                 p.u8(2).u32(*seq).u16(acts.len() as u16);
@@ -325,7 +330,8 @@ impl Says {
         let mut r = Reader(bytes);
         Some(match r.u8()? {
             // The version comes first and is never moved, so that two builds can tell each other apart.
-            0 => Says::Hello { version: r.u16()?, name: r.text()? },
+            // (Older ones have no token.)
+            0 => Says::Hello { version: r.u16()?, name: r.text()?, token: r.u32().unwrap_or(0) as u64 | (r.u32().unwrap_or(0) as u64) << 32 },
             1 => Says::Body(r.body()?),
             2 => Says::Acts { seq: r.u32()?, acts: (0..r.u16()?).map(|_| r.act()).collect::<Option<_>>()? },
             _ => return None,
@@ -341,6 +347,7 @@ impl Hears {
             Hears::No(why) => p.u8(1).text(why),
             Hears::World(world) => p.u8(2).world(world),
             Hears::News(news) => p.u8(3).text(news),
+            Hears::People(people) => p.u8(4).people(people),
         };
         p.0
     }
@@ -352,6 +359,7 @@ impl Hears {
             1 => Hears::No(r.text()?),
             2 => Hears::World(r.world()?),
             3 => Hears::News(r.text()?),
+            4 => Hears::People(r.people()?),
             _ => return None,
         })
     }

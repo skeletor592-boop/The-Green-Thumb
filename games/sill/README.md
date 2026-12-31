@@ -130,9 +130,12 @@ Both stand in one world, 100 metres apart (`house/site.rs`), and only the one so
 A guest's own house waits for them untouched.
 
 * **HOST ONLINE** gives a code like `K7Q-4MZ`. Friends type it under **JOIN WITH A CODE**, or copy it
-  and press **PASTE CODE AND JOIN**. There is no
-  server of ours: the games find each other through the public BitTorrent address book (`oz_net::dht`).
-  A few strict routers do not let that through.
+  and press **PASTE CODE AND JOIN**. The code stays the same the next time. There is no
+  server of ours: the games find each other through the public BitTorrent address book (`oz_net::dht`), and
+  public message boards that see only sealed posts. The page says when the code can be found.
+  One strict router (a phone's hotspot, some providers) is got through; two of them are not, and then one
+  side has to forward UDP port 27650.
+* A line that breaks mends itself: the guest stays in the house, keeps their seat and what they did meanwhile.
 * **HOST ON LOCAL NETWORK** asks nobody outside. Others on the network see the game listed on the page.
 * Everybody sees what the others do: pouring, filling the can, sowing, carrying, typing. Money and storage are shared.
 * Everybody needs the same version. Only the host can speed up time or sleep.
