@@ -1,6 +1,6 @@
 //! How the box looks that asks before something is taken away, or the game is left. What it asks is in `crate::asks`.
 
-use super::{CLAY, CREAM, QUIET, Says, Shows, TROUGH, column, words};
+use super::{CLAY, CREAM, Says, Shows, TROUGH, column, words};
 pub use crate::asks::Button as Which;
 use crate::game::Game;
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*, ui::FocusPolicy};
@@ -28,7 +28,6 @@ pub fn build(commands: &mut Commands) {
                     c.spawn((Shows::Answer(which), Answer(which), Interaction::None, FocusPolicy::Block, button, BackgroundColor(TROUGH))).with_children(|c| words(c, Says::Answer(which), 18.0, CREAM));
                 }
             });
-            words(c, Says::AsksHelp, 14.0, QUIET);
         });
     });
 }

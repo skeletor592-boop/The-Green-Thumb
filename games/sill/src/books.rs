@@ -261,7 +261,7 @@ pub struct Reading {
 }
 
 /// Lines that fit under one another.
-pub const SHOWN: usize = 11;
+pub const SHOWN: usize = 12;
 
 /// Changes how many of a thing are wanted.
 fn want(cart: &mut List, p: &Play, item: Item, by: i32) {
@@ -488,11 +488,6 @@ impl Reading {
     /// The house that is chosen, to be looked at.
     pub fn shows_home(&self, p: &Play, cart: &List) -> Option<Site> {
         if let Line::Home(site) = self.chosen(p, cart) { Some(site) } else { None }
-    }
-
-    /// Whether it can be said how many are wanted of what is chosen.
-    pub fn can_count(&self, p: &Play, cart: &List) -> bool {
-        self.book == Book::Computer && matches!(self.chosen(p, cart), Line::Item(_))
     }
 
     pub fn go(&mut self, tab: usize) {

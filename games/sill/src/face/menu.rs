@@ -57,7 +57,10 @@ pub struct Full(usize);
 #[derive(Component)]
 pub struct Knob(usize);
 
-/// The page over the house: a title, a note, the rows, and what the keys do.
+/// How high the line is that says a new key is waited for.
+const LISTENS: f32 = 18.0;
+
+/// The page over the house: a title, a note, and the rows.
 pub fn build(commands: &mut Commands, whole: Node) {
     let page = Node { padding: UiRect::axes(px(64.0), px(30.0)), row_gap: px(6.0), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::FlexStart, ..whole };
     // The main menu has its rows on a plate of their own, and the pictures are clear beside it.
@@ -90,7 +93,8 @@ pub fn build(commands: &mut Commands, whole: Node) {
                 }
             });
         });
-        words(c, Says::MenuHelp, 14.0, QUIET);
+        // (Its place is kept, so that nothing moves when it appears.)
+        c.spawn(Node { height: px(LISTENS), ..default() }).with_children(|c| words(c, Says::MenuListens, 14.0, QUIET));
     });
 }
 

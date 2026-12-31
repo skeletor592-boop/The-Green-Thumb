@@ -88,6 +88,8 @@ They share what is generic. Anything else that a second one could use belongs th
 * The mouse chooses by hovering, and the pointer hides while a controller is used. A list must not
   scroll by itself under a pointer that is standing still.
 * Something to click is at least 34 high, with a gap to the next.
+* No line of tips at the bottom of a menu (LEFT RIGHT CHOOSE, ENTER PRESS, ESC CLOSE): the owner wants none in
+  The Green Thumb. Menus work as everybody expects; words are for what cannot be guessed.
 * Prompts come from the binding, never from a string: people rebind, and SOUTH is A, CROSS or B.
 * Text without a keyboard: every field needs letters to pick with the stick. Try to type a name
   with a controller only.

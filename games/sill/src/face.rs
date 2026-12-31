@@ -66,7 +66,6 @@ enum Says {
     BagSort,
     BagLeft,
     BagAbout,
-    BagHelp,
     MenuTitle,
     MenuRow(usize),
     MenuValue(usize),
@@ -76,7 +75,8 @@ enum Says {
     MenuArrow(usize),
     Pick(usize),
     MenuNote,
-    MenuHelp,
+    /// That a new key is waited for.
+    MenuListens,
     FilmTitle,
     FilmSays,
     LessonStep,
@@ -102,14 +102,12 @@ enum Says {
     /// How many of a line are in the cart.
     BookWant(usize),
     BookSaid,
-    BookHelp,
     /// What puts the shop in order, and its buttons.
     BookSorts,
     BookSort(By),
     /// The box that asks, and its two buttons.
     AsksTitle,
     AsksText,
-    AsksHelp,
     Answer(asks::Which),
 }
 
@@ -117,10 +115,10 @@ impl Says {
     /// Whether it is on something that is shut: the menu, or a book.
     fn is_hidden(self, g: &Game) -> bool {
         match self {
-            Says::MenuTitle | Says::MenuRow(_) | Says::MenuValue(_) | Says::MenuArrow(_) | Says::MenuNote | Says::MenuHelp => !g.paused,
+            Says::MenuTitle | Says::MenuRow(_) | Says::MenuValue(_) | Says::MenuArrow(_) | Says::MenuNote | Says::MenuListens => !g.paused,
             Says::BoardName(_) | Says::BoardKey(_) => !(g.paused && g.page.pictured()),
             Says::Pick(_) => g.drop.is_none(),
-            Says::BagTab(_) | Says::BagMany(_) | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagMore | Says::BagHelp | Says::BagTitle | Says::BagMoney | Says::BagFind => g.bag.is_none(),
+            Says::BagTab(_) | Says::BagMany(_) | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagMore | Says::BagTitle | Says::BagMoney | Says::BagFind => g.bag.is_none(),
             Says::BookFind | Says::BookTab(_) | Says::BookLine(_) | Says::BookPrice(_) | Says::BookWant(_) | Says::BookName | Says::BookUnder | Says::BookText => g.book.is_none(),
             _ => false,
         }

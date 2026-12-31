@@ -85,7 +85,6 @@ pub fn build(commands: &mut Commands) {
             words(c, Says::BagSort, 14.0, QUIET);
             words(c, Says::BagLeft, 15.0, LEAF);
             words(c, Says::BagAbout, 15.0, CREAM);
-            c.spawn(Node { position_type: PositionType::Absolute, left: px(16.0), bottom: px(PAD), ..default() }).with_children(|c| words(c, Says::BagHelp, 13.0, QUIET));
         });
     });
 }

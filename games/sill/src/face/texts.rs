@@ -7,7 +7,6 @@ use crate::{
     ails::Cure,
     foods::Food,
     soils::Earth,
-    bar::BOXES,
     books::{Line, Reading, SHOWN, Tab},
     game::{Company, Game, NAME_OF_GAME},
     house::called,
@@ -103,7 +102,6 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::AsksTitle => g.asks.as_ref().map_or(String::new(), |a| a.title.clone()),
         Says::AsksText => g.asks.as_ref().map_or("", |a| a.text).into(),
         Says::Answer(which) => g.asks.as_ref().map_or("", |a| a.label(which)).into(),
-        Says::AsksHelp => if g.pad { format!("LEFT RIGHT CHOOSE   {} PRESS   {} CLOSE", g.family.label(GamepadButton::South), g.family.label(GamepadButton::East)) } else { "LEFT RIGHT CHOOSE   ENTER PRESS   ESC CLOSE".into() },
         Says::FilmTitle => if g.film.as_ref().is_some_and(|f| f.title()) { NAME_OF_GAME } else { "" }.into(),
         Says::LessonStep => g.lesson.as_ref().map_or(String::new(), |l| format!("TUTORIAL  {} OF {}", l.number().0, l.number().1)),
         Says::LessonTitle => g.lesson.as_ref().map_or("", |l| if l.praised() { "WELL DONE" } else { l.step().title() }).into(),
@@ -117,17 +115,7 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::BoardKey(i) => g.rows().get(i).map_or(String::new(), |r| super::board::value(*r, g)),
         Says::MenuArrow(i) => if g.rows().get(i).is_some_and(|r| g.picks(*r).is_some()) { "v" } else { "" }.into(),
         Says::Pick(i) => g.drop.and_then(|(row, _)| g.picks(row)?.0.get(i).cloned()).unwrap_or_default(),
-        Says::MenuHelp if g.typing.is_some() => if g.pad { "D-PAD UP DOWN TO CHOOSE A LETTER, RIGHT FOR THE NEXT, LEFT TO TAKE ONE BACK" } else { "TYPE IT, OR CTRL V TO PASTE. ENTER WHEN DONE, ESC TO LEAVE IT" }.into(),
-        Says::MenuHelp if g.drop.is_some() => "UP DOWN TO CHOOSE, ENTER OR CLICK TO TAKE IT, ESC TO CLOSE".into(),
-        Says::MenuHelp => match (g.listening, g.page) {
-            (Some(what), _) => format!("PRESS THE NEW KEY OR BUTTON FOR {}, OR ESC TO LEAVE IT", what.title()),
-            (None, Page::Controls | Page::Pad) => format!("PRESS A LABEL, THEN ITS NEW KEY OR BUTTON. ONE IN USE SWAPS PLACES.   {} OTHER PAGE", if g.pad { format!("{} {}", g.family.label(GamepadButton::LeftTrigger), g.family.label(GamepadButton::RightTrigger)) } else { "Q E".into() }),
-            (None, Page::Main) => "UP DOWN TO CHOOSE, ENTER TO PRESS, OR USE THE MOUSE".into(),
-            (None, Page::Graphics) => "ENTER OR CLICK OPENS A LIST. DRAG A SLIDER, OR LEFT RIGHT. ESC TO GO BACK".into(),
-            (None, Page::Sound) => "DRAG A SLIDER, OR LEFT RIGHT. ESC TO GO BACK".into(),
-            (None, Page::Names(_)) => "ENTER OR CLICK, THEN TYPE THE NAME. ESC TO GO BACK".into(),
-            (None, Page::Coop | Page::Files(_)) => "ENTER OR CLICK TO CHOOSE. ESC TO GO BACK".into(),
-        },
+        Says::MenuListens => g.listening.map_or(String::new(), |what| format!("PRESS THE NEW KEY OR BUTTON FOR {}, OR ESC TO LEAVE IT", what.title())),
         Says::MenuNote if g.page.pictured() => String::new(),
         Says::MenuNote if !g.said.is_empty() => g.said.clone(),
         Says::MenuNote if g.page != Page::Main => match g.page {
@@ -169,7 +157,7 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::BagTitle => "BAG".into(),
         Says::BagMoney => format!("{}   ${}", say(Says::Clock, g), p.stock.money),
         Says::BagTab(i) => bag::TABS[i].map_or("ALL", |t| t.name()).into(),
-        Says::BagFind | Says::BagMany(_) | Says::BagMore | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagHelp => g.bag.as_ref().map_or(String::new(), |b| of_bag(says, g, b)),
+        Says::BagFind | Says::BagMany(_) | Says::BagMore | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout => g.bag.as_ref().map_or(String::new(), |b| of_bag(says, g, b)),
         _ => g.book.as_ref().map_or(String::new(), |b| of_book(says, g, b)),
     }
 }
@@ -183,23 +171,18 @@ fn search_key(g: &Game) -> &'static str {
 fn of_bag(says: Says, g: &Game, b: &Bag) -> String {
     let p = &g.play;
     let about = |i: usize| b.says(p)[i].clone();
-    let closes = if b.search.on() { "STOP SEARCHING" } else { "CLOSE" };
     match says {
         Says::BagFind => b.search.says(search_key(g)),
-        Says::BagHelp if b.search.typing && g.pad => format!("D-PAD UP DOWN A LETTER\nRIGHT NEXT, LEFT BACK\n{} DONE\n{} STOP SEARCHING", g.family.label(GamepadButton::South), g.family.label(GamepadButton::East)),
-        Says::BagHelp if b.search.typing => "TYPE WHAT YOU LOOK FOR\nARROWS CHOOSE, ENTER TAKES\nESC STOP SEARCHING".into(),
         Says::BagMany(i) => b.things(p).get(b.top * bag::ACROSS + i).copied().flatten().map_or(String::new(), |item| if p.stock.count(item) == 0 { "NONE".into() } else { super::bar::many(g, item) }),
         Says::BagMore => {
             let (many, first) = (b.things(p).len(), b.top * bag::ACROSS);
             let seen = bag::ACROSS * bag::ROWS;
-            if b.search.on() && many <= seen { format!("{many} FOUND") } else if many <= seen { String::new() } else { format!("{} TO {} OF {many}{}", first + 1, (first + seen).min(many), if g.pad { "" } else { "   WHEEL FOR MORE" }) }
+            if b.search.on() && many <= seen { format!("{many} FOUND") } else if many <= seen { String::new() } else { format!("{} TO {} OF {many}", first + 1, (first + seen).min(many)) }
         }
         Says::BagName => about(0),
         Says::BagSort => about(1),
         Says::BagLeft => about(2),
         Says::BagAbout => about(3),
-        Says::BagHelp if g.pad => format!("{} TAKE\n{} PUT IN THE BOX BELOW\n{} PLANT GUIDE\n{} {}", g.family.label(GamepadButton::South), g.prompt(Do::Harvest), g.prompt(Do::Guide), g.family.label(GamepadButton::East), closes).replace(&format!("{} PLANT GUIDE\n", g.family.label(GamepadButton::RightTrigger)), ""),
-        Says::BagHelp => format!("CLICK TAKE\n{} TO {} PUT IN A BOX BELOW\n{} PLANT GUIDE\nRIGHT CLICK {closes}", g.prompt(Do::Box(0)), g.prompt(Do::Box(BOXES as u8 - 1)), g.prompt(Do::Guide)),
         _ => String::new(),
     }
 }
@@ -229,23 +212,13 @@ fn of_book(says: Says, g: &Game, b: &Reading) -> String {
         Says::BookName => b.card(p, cart).title,
         Says::BookUnder => b.card(p, cart).under,
         Says::BookText => b.card(p, cart).text,
-        Says::BookDoes => {
-            let does = b.card(p, cart).does;
-            if does.is_empty() { does } else { format!("[{}]  {does}", if g.pad { label(GamepadButton::South) } else { "ENTER" }) }
-        }
+        Says::BookDoes => b.card(p, cart).does,
         Says::BookLess => "-".into(),
         Says::BookMoreOf => "+".into(),
         Says::BookWant(i) => line_at(i).and_then(|l| b.steps(l, cart)).map_or(String::new(), |n| n.to_string()),
         Says::BookSaid => b.said.clone(),
         Says::BookSorts => format!("[{}]  SORT BY", if g.pad { label(GamepadButton::West) } else { "R" }),
         Says::BookSort(by) => b.sort.says(by).into(),
-        Says::BookHelp if b.search.typing && g.pad => format!("D-PAD UP DOWN A LETTER, RIGHT NEXT, LEFT BACK   {} DONE   {} STOP SEARCHING", label(GamepadButton::South), label(GamepadButton::East)),
-        Says::BookHelp if b.search.typing => "TYPE WHAT YOU LOOK FOR   ARROWS CHOOSE   ENTER DONE   ESC STOP SEARCHING".into(),
-        Says::BookHelp => {
-            let count = if b.can_count(p, cart) { "LEFT RIGHT HOW MANY   " } else { "" };
-            let back = if g.pad { label(GamepadButton::East) } else { "ESC OR RIGHT CLICK" };
-            format!("UP DOWN CHOOSE   {count}{back} {}", if b.search.on() { "STOP SEARCHING" } else { "CLOSE" })
-        }
         _ => String::new(),
     }
 }

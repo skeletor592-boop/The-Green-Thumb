@@ -21,7 +21,6 @@ const HIGH: f32 = 640.0;
 pub const PAGE: Vec2 = Vec2::new(WIDE, HIGH);
 const GAP: f32 = 8.0;
 const HEAD: f32 = 96.0;
-const FOOT: f32 = 48.0;
 const LIST: f32 = 540.0;
 const WINDOW: f32 = 156.0;
 const LINE: f32 = 36.0;
@@ -75,7 +74,7 @@ pub fn build(commands: &mut Commands) {
                 words(c, Says::BookNext, 14.0, QUIET);
             });
         });
-        let body = HIGH - HEAD - FOOT - GAP * 2.0;
+        let body = HIGH - HEAD - GAP;
         c.spawn((Node { padding: UiRect::axes(px(10.0), px(10.0)), ..plate(LEFT, BODY, LIST, body) }, BackgroundColor(PAPER))).with_children(|c| {
             c.spawn(Node { width: Val::Percent(100.0), ..column(0.0) }).with_children(|c| {
                 c.spawn((Shows::BookSort, Node { height: px(SORTS), padding: UiRect { left: px(10.0), bottom: px(4.0), ..default() }, column_gap: px(5.0), align_items: AlignItems::Center, ..default() })).with_children(|c| {
@@ -107,13 +106,10 @@ pub fn build(commands: &mut Commands) {
             words(c, Says::BookName, 22.0, CREAM);
             words(c, Says::BookUnder, 15.0, LEAF);
             words(c, Says::BookText, 15.0, CREAM);
-            c.spawn(Node { position_type: PositionType::Absolute, left: px(18.0), bottom: px(14.0), column_gap: px(10.0), ..default() }).with_children(|c| {
+            c.spawn(Node { position_type: PositionType::Absolute, left: px(18.0), right: px(18.0), bottom: px(14.0), align_items: AlignItems::FlexStart, ..column(10.0) }).with_children(|c| {
+                words(c, Says::BookSaid, 15.0, LEAF);
                 button(c, Click::Does, Shows::BookDoes, Says::BookDoes);
             });
-        });
-        c.spawn((between(plate(LEFT, TOP + HIGH - FOOT, WIDE, FOOT)), BackgroundColor(PAPER))).with_children(|c| {
-            words(c, Says::BookSaid, 16.0, LEAF);
-            words(c, Says::BookHelp, 14.0, QUIET);
         });
     });
 }
@@ -175,7 +171,7 @@ mod tests {
 
     #[test]
     fn everything_has_its_place_on_the_page() {
-        let body = HIGH - HEAD - FOOT - GAP * 2.0;
+        let body = HIGH - HEAD - GAP;
         assert!(SORTS + SHOWN as f32 * LINE + 20.0 + 24.0 <= body, "their order, the lines, and that there are more");
         assert!(PICTURE.max.x <= DRAWN_FOR.x / 2.0 && PICTURE.width() > 300.0);
         assert!([Book::Computer, Book::Storage, Book::Guide].iter().all(|b| b.tabs().len() <= MOST_TABS));
