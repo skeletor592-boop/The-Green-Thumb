@@ -186,6 +186,7 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | `scene.rs`, `grain.rs`, `folk.rs` | the picture, textures, and other people (`scene/people.rs` moves them); `scene/stores.rs`: shelves, parcels, storage and grow lights; `scene/things.rs`: everything one can own, as the books and the bag show it |
 | `face.rs` | everything written; `face/menu.rs`: how the menu looks; `face/books.rs`: the computer and the encyclopedia; `face/fades.rs`: what goes away once it was read; `face/texts.rs`: the words |
 | `sound.rs` | everything heard, from the recordings in `sounds/` (all CC0, see `sounds/SOURCES.md`) |
+| `trailer.rs`, `trailer/` | the trailer: the game films its shots itself, `music.py` makes its music, `cut.py` puts both together with words |
 | `music.rs` | the music, made in code, and the player's own |
 
 `SILL_SHOTS=folder` takes pictures of the scenes in `shots.rs` and closes the game; pushed to a branch that

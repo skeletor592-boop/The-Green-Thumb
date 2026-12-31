@@ -193,7 +193,7 @@ const SHOTS: [Shot; 20] = [
     Shot { name: "day", beats: 8, set: |g, home| { jungle(g, home); spring(g, 9.0, 1.0); g.play.arrive(Site::Cabin); }, goes: |g, _, k| {
         fly(g, [c(12.5, 2.4, 16.5), c(9.6, 1.6, 14.8)], [c(4.4, 1.7, 5.0), c(4.2, 1.8, 5.0)], k);
         hour(g, mix(13.0, 21.0, k));
-        g.play.lamps = if g.play.hour() > 18.3 { Room::ALL.to_vec() } else { Vec::new() };
+        g.play.lamps = if g.play.hour() > 17.4 { Room::ALL.to_vec() } else { Vec::new() };
     } },
     Shot { name: "house", beats: 8, set: |g, home| { jungle(g, home); spring(g, 9.0, 1.0); }, goes: |g, _, k| {
         fly(g, [v(-0.5, LOW + 0.9, 17.2), v(1.5, 5.2, 21.5)], [v(4.5, 0.9, 11.5), v(6.0, 1.0, 9.5)], k);
@@ -202,12 +202,13 @@ const SHOTS: [Shot; 20] = [
     Shot { name: "parade", beats: 8, set: |g, home| pot(g, home, PotKind::White, DECK, None, v(0.2, 0.0, 1.0)), goes: |g, t, k| {
         let which = ((t * 2.0) as usize).min(PARADE.len() - 1);
         let (species, kind, high, far) = PARADE[which];
-        g.play.pots[0].kind = kind;
+        // (Another pot is another one, or it would go on looking like the first.)
+        (g.play.pots[0].kind, g.play.pots[0].id) = (kind, 900 + which as u32);
         let since = t - which as f32 * 0.5;
         grows(g, species, mix(0.25, 1.0, smooth((since / 0.3).min(1.0))));
-        let round = mix(-0.5, 0.5, k);
+        let round = mix(-0.45, 0.4, k);
         let to = DECK + Vec3::Y * high;
-        let eye = to + v(round.sin() * far, 0.18 * far, round.cos() * far);
+        let eye = to + v(round.cos() * far, 0.18 * far, round.sin() * far);
         fly(g, [eye; 2], [to; 2], 0.0);
         hour(g, 13.5);
     } },
