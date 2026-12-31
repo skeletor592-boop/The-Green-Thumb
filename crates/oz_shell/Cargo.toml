@@ -17,5 +17,9 @@ bevy = { workspace = true, features = [
   "x11", "wayland",
 ] }
 
+[target.'cfg(windows)'.dependencies]
+# (The one that Bevy has.)
+winit = { version = "0.30", default-features = false }
+
 [lints]
 workspace = true

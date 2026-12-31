@@ -7,6 +7,8 @@
 pub mod curtain;
 pub mod fit;
 pub mod frame;
+#[cfg(windows)]
+mod icon;
 #[cfg(feature = "profile")]
 pub mod profile;
 pub mod shared;

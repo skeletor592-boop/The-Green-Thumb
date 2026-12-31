@@ -106,6 +106,8 @@ impl Plugin for ShellPlugin {
             .add_systems(PostUpdate, stay_out.before(bevy::ui::UiSystems::Prepare))
             .add_systems(Startup, (letter, hang))
             .add_systems(Last, (draw, exit).chain().before(bevy::window::ExitSystems));
+        #[cfg(windows)]
+        app.add_systems(Update, crate::icon::put_on);
         #[cfg(feature = "audio")]
         app.add_systems(Last, hush.after(draw));
         let shaders = Shaders::default();

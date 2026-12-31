@@ -70,6 +70,9 @@ A guest's own house waits for them untouched.
 It saves by itself to `opnix-zone/sill/` in the user's config folder, and whenever asked under **SAVE GAME**.
 There can be ten save files; a new game asks for a new one or for one to overwrite.
 
+The Windows program carries its icon in itself (`build.rs`, from `packaging/sill.ico`, which holds `sill.png` in seven
+sizes); `oz_shell::icon` puts it on the window too.
+
 For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenThumb-x86_64.AppImage`.
 
 ## Where things are
