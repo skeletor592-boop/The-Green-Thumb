@@ -5,12 +5,12 @@
 //! (`scene/ring.rs` draws it there).
 
 use super::{CLAY, CREAM, LEAF, QUIET, Says, Shows, TROUGH, column, words};
-use crate::{books::SHOWN, game::{Click, Game}};
+use crate::{books::{By, SHOWN}, game::{Click, Game}};
 use bevy::{prelude::*, ui::FocusPolicy};
 use oz_shell::fit::DRAWN_FOR;
 
 /// Tabs there may be.
-pub const MOST_TABS: usize = 6;
+pub const MOST_TABS: usize = 10;
 /// Where the page is, in pixels of a window of the size it is drawn for.
 const LEFT: f32 = 140.0;
 const TOP: f32 = 40.0;
@@ -25,6 +25,8 @@ const FOOT: f32 = 48.0;
 const LIST: f32 = 540.0;
 const WINDOW: f32 = 156.0;
 const LINE: f32 = 36.0;
+/// The row that says what the shop is in the order of.
+const SORTS: f32 = 30.0;
 
 const PAPER: Color = Color::srgba(0.085, 0.080, 0.058, 0.96);
 
@@ -66,7 +68,7 @@ pub fn build(commands: &mut Commands) {
             c.spawn(Node { column_gap: px(6.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
                 words(c, Says::BookLast, 14.0, QUIET);
                 for i in 0..MOST_TABS {
-                    let tab = Node { padding: UiRect::axes(px(12.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() };
+                    let tab = Node { padding: UiRect::axes(px(10.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() };
                     c.spawn((Shows::BookTab(i), Presses(Click::Tab(i)), Interaction::None, FocusPolicy::Block, tab, BackgroundColor(Color::NONE))).with_children(|c| words(c, Says::BookTab(i), 15.0, CREAM));
                 }
                 words(c, Says::BookNext, 14.0, QUIET);
@@ -75,6 +77,13 @@ pub fn build(commands: &mut Commands) {
         let body = HIGH - HEAD - FOOT - GAP * 2.0;
         c.spawn((Node { padding: UiRect::axes(px(10.0), px(10.0)), ..plate(LEFT, BODY, LIST, body) }, BackgroundColor(PAPER))).with_children(|c| {
             c.spawn(Node { width: Val::Percent(100.0), ..column(0.0) }).with_children(|c| {
+                c.spawn((Shows::BookSort, Node { height: px(SORTS), padding: UiRect { left: px(10.0), bottom: px(4.0), ..default() }, column_gap: px(5.0), align_items: AlignItems::Center, ..default() })).with_children(|c| {
+                    words(c, Says::BookSorts, 13.0, QUIET);
+                    for by in By::ALL {
+                        let node = Node { padding: UiRect::axes(px(9.0), px(4.0)), border_radius: BorderRadius::all(px(6.0)), ..default() };
+                        c.spawn((Presses(Click::Sort(Some(by))), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BookSort(by), 13.0, CREAM));
+                    }
+                });
                 for i in 0..SHOWN {
                     let line = between(Node { width: Val::Percent(100.0), height: px(LINE), padding: UiRect::axes(px(10.0), px(0.0)), border_radius: BorderRadius::all(px(7.0)), ..default() });
                     c.spawn((Shows::BookLine(i), Presses(Click::Line(i)), Interaction::None, FocusPolicy::Block, line, BackgroundColor(Color::NONE))).with_children(|c| {
@@ -143,10 +152,13 @@ pub fn light(game: Res<Game>, mut all: Query<(&Presses, &Interaction, &mut Backg
         let want = match what {
             Click::Line(i) if book.top + i == book.row => CLAY,
             Click::Tab(i) if *i == book.tab => CLAY,
+            Click::Sort(Some(by)) if *by == book.sort.by() => CLAY,
             Click::Does if on => CLAY,
             // (On the line that is chosen they would not be seen in its colour.)
             Click::Fewer(_) | Click::More(_) if on => LEAF.with_alpha(0.75),
             Click::Does | Click::Fewer(_) | Click::More(_) => TROUGH,
+            Click::Sort(_) if on => LEAF.with_alpha(0.5),
+            Click::Sort(_) => TROUGH,
             _ if on => TROUGH,
             _ => Color::NONE,
         };
@@ -162,7 +174,7 @@ mod tests {
     #[test]
     fn everything_has_its_place_on_the_page() {
         let body = HIGH - HEAD - FOOT - GAP * 2.0;
-        assert!(SHOWN as f32 * LINE + 20.0 + 24.0 <= body, "the lines, and that there are more");
+        assert!(SORTS + SHOWN as f32 * LINE + 20.0 + 24.0 <= body, "their order, the lines, and that there are more");
         assert!(PICTURE.max.x <= DRAWN_FOR.x / 2.0 && PICTURE.width() > 300.0);
         assert!([Book::Computer, Book::Storage, Book::Guide].iter().all(|b| b.tabs().len() <= MOST_TABS));
     }

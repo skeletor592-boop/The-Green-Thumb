@@ -2,7 +2,7 @@
 
 use crate::{
     asks::Asks,
-    books::{Book, Reading},
+    books::{Book, By, Reading, Sort},
     chooser::Chooser,
     coop::{Visiting, World, name_of},
     files::{self, MOST_SAVES, Save},
@@ -63,6 +63,8 @@ pub struct Game {
     /// What is asked before something is taken away, and what the pointer answered.
     pub asks: Option<Asks>,
     pub answered: Option<bool>,
+    /// The order that the shop was last in.
+    sort: Sort,
     /// What is about to be ordered.
     pub cart: List,
     /// How far the player has sat down at the computer: from 0, standing, to 1, reading.
@@ -113,6 +115,8 @@ pub enum Click {
     /// The buttons beside a line: one less in the cart, and one more.
     Fewer(usize),
     More(usize),
+    /// A button for the order of the shop, or the key that goes through them all.
+    Sort(Option<By>),
 }
 
 /// Whether somebody else is in the house, or the player in theirs.
@@ -181,6 +185,7 @@ impl Game {
             click: None,
             asks: None,
             answered: None,
+            sort: Sort::default(),
             cart: List::new(),
             seat: 0.0,
             paused: true,
@@ -213,7 +218,7 @@ impl Game {
 
     /// Whether nothing is before the player's eyes but the house, and their hands are free to act.
     pub fn hands_free(&self) -> bool {
-        !self.paused && self.chooser.is_none() && self.book.is_none() && self.asks.is_none()
+        !self.paused && self.chooser.is_none() && self.book.is_none() && self.asks.is_none() && !self.play.asleep()
     }
 
     /// Near enough to the computer's screen to read what is on it.
@@ -235,7 +240,7 @@ impl Game {
     /// Whether the clock should stand. Alone, whatever is opened stops it; in company only the host's menu
     /// does, for everybody, and they can go on with what they are doing. (A guest hears of it from the host.)
     fn stops_the_clock(&self) -> bool {
-        if self.coop.together() { self.paused } else { !self.hands_free() }
+        if self.coop.together() { self.paused } else { !self.hands_free() && !self.play.asleep() }
     }
 
     /// Shows the intro in place of the player's own house, which waits.
@@ -379,7 +384,7 @@ impl Game {
     fn read_on(&mut self) {
         match self.play.called {
             Some(Thing::Computer) => {
-                self.book = Some(Reading::open(Book::Computer));
+                self.book = Some(Reading { sort: self.sort, ..Reading::open(Book::Computer) });
                 self.play.heard.push(Heard::Sit);
             }
             Some(Thing::Storage) => self.book = Some(Reading::open(Book::Storage)),
@@ -402,6 +407,11 @@ impl Game {
                     nav.accept = book.steps(book.chosen(&self.play, &self.cart), &self.cart).is_none();
                 }
                 Some(Click::Does) => nav.accept = true,
+                Some(Click::Sort(by)) if book.sorts() => {
+                    book.sort_by(by);
+                    self.sort = book.sort;
+                    self.play.heard.push(Heard::Choose);
+                }
                 Some(Click::Fewer(i) | Click::More(i)) if i < book.lines(&self.play, &self.cart).len() => {
                     book.choose(i);
                     (nav.left, nav.right) = (matches!(click, Some(Click::Fewer(_))), matches!(click, Some(Click::More(_))));

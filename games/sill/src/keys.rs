@@ -25,7 +25,6 @@ pub enum Do {
     Snap,
     Lamp,
     Faster,
-    Sleep,
 }
 
 /// All about one action: its name in the file and on the screen, two keys, and a button.
@@ -75,7 +74,6 @@ impl Do {
             Do::Snap => ("snap", "SNAP INTO ROWS", [key(K::KeyV), None], Some(B::South)),
             Do::Lamp => ("lamp", "ROOM LAMP", [key(K::KeyF), None], Some(B::DPadUp)),
             Do::Faster => ("faster", "SPEED UP TIME", [key(K::KeyT), None], Some(B::DPadDown)),
-            Do::Sleep => ("sleep", "SLEEP", [key(K::KeyN), None], Some(B::Select)),
         }
     }
 }
@@ -84,7 +82,7 @@ impl Action for Do {
     const ALL: &'static [Self] = &[
         Do::Forward, Do::Back, Do::Left, Do::Right, Do::Hurry, Do::Crouch, Do::Use, Do::Harvest, Do::Remove, Do::Undo,
         Do::Box(0), Do::Box(1), Do::Box(2), Do::Box(3), Do::Box(4), Do::Box(5), Do::Box(6), Do::Box(7), Do::Box(8), Do::Box(9),
-        Do::Guide, Do::Choose, Do::NextKind, Do::LastKind, Do::Snap, Do::Lamp, Do::Faster, Do::Sleep,
+        Do::Guide, Do::Choose, Do::NextKind, Do::LastKind, Do::Snap, Do::Lamp, Do::Faster,
     ];
     fn id(self) -> &'static str {
         self.about().0

@@ -17,7 +17,7 @@ fn go(p: &mut Play, w: Wish, frames: usize) {
 fn with(tool: Tool) -> Wish {
     Wish { pick: Some(Pick { tool, kind: None }), ..Default::default() }
 }
-const HOLD: Wish = Wish { using: true, used: true, turn: Vec2::ZERO, walk: Vec2::ZERO, hurry: false, crouch: false, pick: None, to_box: None, keep: None, kind_by: 0, snap: false, harvest: false, remove: false, undo: false, lamp: false, faster: false, sleep: false };
+const HOLD: Wish = Wish { using: true, used: true, turn: Vec2::ZERO, walk: Vec2::ZERO, hurry: false, crouch: false, pick: None, to_box: None, keep: None, kind_by: 0, snap: false, harvest: false, remove: false, undo: false, lamp: false, faster: false };
 
 #[test]
 fn from_an_empty_table_to_ripe_tomatoes() {
@@ -367,4 +367,101 @@ fn every_can_keeps_its_own_water() {
     let before = p.pots[0].wet;
     go(&mut p, HOLD, 30);
     assert!(p.pots[0].wet <= before);
+}
+
+/// Somebody before a pot of tomatoes, with one kind of fertilizer in the hand and two packages of each.
+fn feeder(food: Food) -> Play {
+    let (h, l) = world();
+    let mut p = Play::bare();
+    let at = Vec3::new(8.7, 0.86, 3.2);
+    let mut pot = p.fresh(PotKind::White, at);
+    (pot.soil, pot.wet, pot.plant) = (1.0, 0.8, Some(Plant::new(Species::Tomato, 0.2, 1)));
+    p.stand(pot, h, l);
+    p.feet = Vec3::new(8.8, 0.0, 2.1);
+    look_at(&mut p, at + Vec3::Y * 0.1);
+    Food::ALL.map(|f| p.stock.add(Item::Food(f), 2));
+    p.take(Pick { tool: Tool::Food, kind: Food::ALL.iter().position(|f| *f == food) });
+    p
+}
+
+#[test]
+fn fertilizer_does_what_it_says_and_wears_off() {
+    let after = |food: Option<Food>, days: u32, health: f32| {
+        let mut p = feeder(food.unwrap_or(Food::Plain));
+        if food.is_some() {
+            go(&mut p, HOLD, 1);
+            assert_eq!(p.pots[0].fed.map(|f| f.food), food, "{}", p.hint);
+        }
+        p.pots[0].plant.as_mut().expect("it").health = health;
+        for _ in 0..24 * days {
+            p.grow(1.0 / 24.0);
+        }
+        p.pots.remove(0)
+    };
+    let age = |pot: &Pot| pot.plant.as_ref().expect("it").age;
+    let bare = after(None, 1, 1.0);
+    for food in [Food::Plain, Food::Pellets, Food::Castings] {
+        assert!(age(&after(Some(food), 1, 1.0)) > age(&bare), "{food:?}");
+    }
+    assert!(after(Some(Food::Castings), 1, 1.0).wet > bare.wet);
+    let health = |pot: Pot| pot.plant.expect("it").health;
+    assert!(health(after(Some(Food::Seaweed), 1, 0.3)) > health(after(None, 1, 0.3)) + 0.2);
+    assert!(after(Some(Food::Plain), 2, 1.0).fed.is_some() && after(Some(Food::Plain), 4, 1.0).fed.is_none());
+    assert!(after(Some(Food::Pellets), 11, 1.0).fed.is_some());
+}
+
+#[test]
+fn a_pot_takes_one_package_at_a_time_and_is_kept_with_it() {
+    let (h, l) = world();
+    let mut p = feeder(Food::Bloom);
+    go(&mut p, HOLD, 1);
+    go(&mut p, HOLD, 1);
+    assert_eq!(p.stock.count(Item::Food(Food::Bloom)), 1, "the second was refused: {}", p.hint);
+    let again = Play::load(&p.save(), h, l).expect("it can be read");
+    assert_eq!((again.pots[0].fed, again.stock.foods), (p.pots[0].fed, p.stock.foods));
+    // Twice as much is picked.
+    p.pots[0].plant.as_mut().expect("it").age = 1.0;
+    go(&mut p, Wish { harvest: true, ..Default::default() }, 1);
+    assert_eq!(*p.stock.goods_of(Species::Tomato), 2);
+    // None left, nothing sown: both are said, and nothing is used.
+    (p.pots[0].fed, p.stock.foods) = (None, [0; Food::ALL.len()]);
+    go(&mut p, HOLD, 1);
+    assert!(p.pots[0].fed.is_none() && p.hint.contains("ORDER"), "{}", p.hint);
+    p.stock.add(Item::Food(Food::Bloom), 1);
+    p.pots[0].plant = None;
+    go(&mut p, HOLD, 1);
+    assert_eq!((p.pots[0].fed, p.stock.count(Item::Food(Food::Bloom))), (None, 1));
+}
+
+#[test]
+fn the_bed_is_for_sleeping_till_morning() {
+    let mut p = Play::bare();
+    let ahead = |p: &mut Play| {
+        p.feet = Vec3::new(2.5, 0.0, 3.4);
+        look_at(p, Vec3::new(2.5, 0.5, 1.6));
+    };
+    ahead(&mut p);
+    go(&mut p, with(Tool::Hands), 1);
+    assert_eq!(p.thing, Some(Thing::Bed), "{}", p.hint);
+    let day = p.time.floor();
+    go(&mut p, HOLD, 1);
+    assert!(p.asleep());
+    // It is dark when the clock jumps, and then light again.
+    let mut darkest = 0.0f32;
+    for _ in 0..60 * 4 {
+        let was = p.time;
+        go(&mut p, Wish { walk: Vec2::Y, ..Default::default() }, 1);
+        darkest = darkest.max(p.dark());
+        assert!(p.time - was < 0.01 || p.dark() > 0.99);
+        if !p.asleep() {
+            break;
+        }
+    }
+    assert!(!p.asleep() && p.dark() == 0.0 && darkest > 0.99);
+    assert!((p.hour() - MORNING).abs() < 0.2 && p.time.floor() == day + 1.0, "{}", p.time);
+    // A guest cannot turn the host's clock.
+    p.guest = true;
+    ahead(&mut p);
+    go(&mut p, HOLD, 1);
+    assert!(!p.asleep());
 }

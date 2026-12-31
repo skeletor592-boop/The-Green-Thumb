@@ -130,15 +130,34 @@ impl Settings {
     }
 }
 
-/// Sizes of the picture that suit a monitor: those it can show itself and that have its shape, so
-/// that nothing is drawn out. The largest is its own.
+/// Sizes that pictures usually have.
+const USUAL: [(u32, u32); 32] = [
+    (7680, 4320), (5120, 2880), (3840, 2160), (3200, 1800), (2560, 1440), (2048, 1152), (1920, 1080), (1600, 900), (1366, 768), (1280, 720), (1024, 576),
+    (3840, 2400), (2880, 1800), (2560, 1600), (1920, 1200), (1680, 1050), (1440, 900), (1280, 800),
+    (5120, 2160), (3440, 1440), (2560, 1080), (1720, 720), (5120, 1440), (3840, 1080), (2560, 720),
+    (2160, 1440), (1920, 1280), (1620, 1080), (1600, 1200), (1400, 1050), (1280, 960), (1024, 768),
+];
+
+/// Sizes of the picture that suit a monitor: the usual ones and those it can show itself, as far as they
+/// have its shape, so that nothing is drawn out. (The house is drawn that large and then fills the
+/// screen: the monitor need not know the size.) The largest is its own.
 pub fn sizes_for(own: (u32, u32), modes: impl Iterator<Item = (u32, u32)>) -> Vec<(u32, u32)> {
-    const LEAST: u32 = 600;
+    const LEAST: u32 = 540;
     const SAME_SHAPE: f32 = 0.02;
+    /// With fewer than that to choose from, there are parts of its own size too.
+    const FEW: usize = 5;
+    const PARTS: [f32; 5] = [0.85, 0.75, 2.0 / 3.0, 0.6, 0.5];
     let shape = |s: (u32, u32)| s.0 as f32 / s.1.max(1) as f32;
-    let mut all: Vec<_> = modes.filter(|m| m.1 >= LEAST && m.0 <= own.0 && m.1 <= own.1 && (shape(*m) / shape(own) - 1.0).abs() < SAME_SHAPE).chain([own]).collect();
+    let suits = |m: &(u32, u32)| m.1 >= LEAST && m.0 <= own.0 && m.1 <= own.1 && (shape(*m) / shape(own) - 1.0).abs() < SAME_SHAPE;
+    let mut all: Vec<_> = modes.chain(USUAL).filter(suits).chain([own]).collect();
     all.sort_by(|a, b| b.cmp(a));
     all.dedup();
+    if all.len() < FEW {
+        let part = |x: u32, by: f32| (x as f32 * by * 0.5).round() as u32 * 2;
+        all.extend(PARTS.map(|by| (part(own.0, by), part(own.1, by))).iter().filter(|m| suits(m)));
+        all.sort_by(|a, b| b.cmp(a));
+        all.dedup();
+    }
     all.truncate(crate::menu::MOST_PICKS);
     all
 }
@@ -168,8 +187,13 @@ mod tests {
     #[test]
     fn a_monitor_is_offered_what_it_can_show() {
         let modes = [(640, 480), (1280, 720), (1920, 1080), (1920, 1080), (1280, 1024), (2560, 1440), (3840, 2160), (1366, 768)];
-        assert_eq!(sizes_for((2560, 1440), modes.into_iter()), [(2560, 1440), (1920, 1080), (1366, 768), (1280, 720)]);
+        assert_eq!(sizes_for((2560, 1440), modes.into_iter()), [(2560, 1440), (2048, 1152), (1920, 1080), (1600, 900), (1366, 768), (1280, 720), (1024, 576)]);
         assert_eq!(sizes_for((3840, 2160), modes.into_iter())[0], (3840, 2160));
-        assert_eq!(sizes_for((1024, 600), std::iter::empty()), [(1024, 600)], "with nothing to go by, its own");
+        assert_eq!(sizes_for((1024, 600), std::iter::empty()), [(1024, 600)], "with nothing smaller that would do, its own");
+        // However odd the monitor, there is something to choose, and nothing is larger than it is.
+        for own in [(1920, 1080), (2560, 1600), (3440, 1440), (1280, 800), (3000, 2000), (2256, 1504), (1080, 1920)] {
+            let all = sizes_for(own, std::iter::empty());
+            assert!(all.len() >= 3 && all[0] == own && all.iter().all(|s| s.0 <= own.0 && s.1 <= own.1), "{own:?}: {all:?}");
+        }
     }
 }

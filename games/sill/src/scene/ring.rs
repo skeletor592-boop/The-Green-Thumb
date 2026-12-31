@@ -6,6 +6,7 @@ use super::{InHand, Kit, bare_hand, mesh, tools};
 use crate::{
     chooser::{ARC, Group, HOLE, WEDGE, WEDGES, tile, way, wedge},
     face::PICTURE,
+    foods::Food,
     game::Game,
     plants::{self, Pile, PotKind, Species, State},
     play::Tool,
@@ -138,6 +139,7 @@ fn thing(item: Item) -> Sized {
         Item::Seeds(s) => Sized::new(grown(s), None),
         Item::Soil(e) => Sized::new(upright(super::stores::bag(e)), None),
         Item::Can(k) => Sized::new(k.pile(), None),
+        Item::Food(f) => Sized::new(f.pile(), None),
         Item::Shelf(k) => Sized::new(paler(k.pile(0)), k.shine(0)),
     }
 }
@@ -184,6 +186,7 @@ fn signs(group: Group) -> Vec<Sized> {
         Group::Seeds => [0, 8, 13].map(|k| of(Tool::Seeds, k)).into(),
         Group::Soil => vec![of(Tool::Soil, 0)],
         Group::Water => vec![of(Tool::Water, 0)],
+        Group::Food => [Food::Plain, Food::Pellets, Food::Bloom].map(|f| thing(Item::Food(f))).into(),
         Group::Hands => vec![Sized::new(bare_hand(), None)],
         Group::Shelves => [ShelfKind::Rack, ShelfKind::Stand, ShelfKind::Steps].map(shelf).into(),
         Group::Hooks => vec![Sized::new(on_a_hook(), None)],

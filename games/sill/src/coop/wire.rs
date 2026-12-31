@@ -2,6 +2,7 @@
 
 use super::{Act, Hears, Person, Says, World};
 use crate::{
+    foods::{Fed, Food, MOST_DAYS},
     house::Room,
     plants::{PotKind, Species},
     play::{BRIMFUL, Body, Deed, Plant, Pot, Pours, Tool},
@@ -14,6 +15,8 @@ use glam::Vec3;
 
 /// Millimetres, which is what places are rounded to everywhere.
 const FINE: f32 = 1000.0;
+/// In place of a fertilizer.
+const NOT_FED: u8 = 255;
 
 /// Rounds a place the way it will be written.
 pub fn rounded(at: Vec3) -> Vec3 {
@@ -61,7 +64,12 @@ impl Pen {
         self.u8(place(&Species::ALL, &p.species)).u16((p.age * 65_535.0).round() as u16).share(p.health, 1.0).share(p.leggy, 1.0).u32(p.seed).u8(p.dead as u8)
     }
     fn pot(&mut self, p: &Pot) -> &mut Self {
-        self.u32(p.id).u8(p.kind.number()).at(p.at).share(p.turn, TAU).share(p.soil, 1.0).u8(place(&Earth::ALL, &p.mix.earth)).share(p.mix.perlite, 1.0).share(p.wet, BRIMFUL).u8(p.plant.is_some() as u8);
+        self.u32(p.id).u8(p.kind.number()).at(p.at).share(p.turn, TAU).share(p.soil, 1.0).u8(place(&Earth::ALL, &p.mix.earth)).share(p.mix.perlite, 1.0).share(p.wet, BRIMFUL);
+        match p.fed {
+            None => self.u8(NOT_FED),
+            Some(fed) => self.u8(place(&Food::ALL, &fed.food)).share(fed.left, MOST_DAYS),
+        };
+        self.u8(p.plant.is_some() as u8);
         if let Some(plant) = &p.plant {
             self.plant(plant);
         }
@@ -93,7 +101,7 @@ impl Pen {
         for x in s.soils {
             self.f32(x);
         }
-        for n in s.seeds.iter().chain(&s.cans).chain(&s.pots).chain(&s.shelves).chain(&s.goods) {
+        for n in s.seeds.iter().chain(&s.cans).chain(&s.pots).chain(&s.shelves).chain(&s.foods).chain(&s.goods) {
             self.u16(*n);
         }
         self
@@ -174,8 +182,12 @@ impl Reader<'_> {
     }
     fn pot(&mut self) -> Option<Pot> {
         let (id, kind, at, turn, soil, mix, wet) = (self.u32()?, PotKind::numbered(self.u8()?)?, self.at()?, self.share(TAU)?, self.share(1.0)?, Mix { earth: self.one(&Earth::ALL)?, perlite: self.share(1.0)? }.sane(), self.share(BRIMFUL)?);
+        let fed = match self.u8()? {
+            NOT_FED => None,
+            food => Fed { food: Food::ALL.get(food as usize).copied()?, left: self.share(MOST_DAYS)? }.sane(),
+        };
         let plant = if self.yes()? { Some(self.plant()?) } else { None };
-        Some(Pot { id, kind, at, turn, soil, mix, wet, plant, light: 0.0, toward: Vec3::Z })
+        Some(Pot { id, kind, at, turn, soil, mix, wet, plant, fed, light: 0.0, toward: Vec3::Z })
     }
     fn body(&mut self) -> Option<Body> {
         let (feet, yaw, pitch, crouched, tool, pours) = (self.at()?, self.f32()?, self.f32()?.clamp(-1.6, 1.6), self.yes()?, self.one(&Tool::ALL)?, self.one(&Pours::ALL)?);
@@ -201,7 +213,7 @@ impl Reader<'_> {
         for x in &mut s.soils {
             *x = self.f32()?;
         }
-        for n in s.seeds.iter_mut().chain(&mut s.cans).chain(&mut s.pots).chain(&mut s.shelves).chain(&mut s.goods) {
+        for n in s.seeds.iter_mut().chain(&mut s.cans).chain(&mut s.pots).chain(&mut s.shelves).chain(&mut s.foods).chain(&mut s.goods) {
             *n = self.u16()?;
         }
         Some(s.sane())
@@ -238,6 +250,7 @@ impl Reader<'_> {
             14 => Act::Open { id: self.u32()? },
             15 => Act::Sell { id: self.u32()? },
             16 => Act::SellGoods(self.one(&Species::ALL)?),
+            17 => Act::Feed { id: self.u32()?, food: self.one(&Food::ALL)? },
             _ => return None,
         })
     }
@@ -269,6 +282,7 @@ impl Says {
                         Act::Buy(list) => p.u8(13).list(list),
                         Act::Open { id } => p.u8(14).u32(*id),
                         Act::Sell { id } => p.u8(15).u32(*id),
+                        Act::Feed { id, food } => p.u8(17).u32(*id).u8(place(&Food::ALL, food)),
                         Act::SellGoods(species) => p.u8(16).u8(place(&Species::ALL, species)),
                     };
                 }

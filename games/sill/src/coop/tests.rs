@@ -1,7 +1,7 @@
 //! Several people in one house at once, with every word on its way for a while.
 
 use super::*;
-use crate::{game::Home, play::{Pick, Tool, Wish}, shape::Dice, testing::{home, look_from}};
+use crate::{foods::Food, game::Home, play::{Pick, Tool, Wish}, shape::Dice, stock::Item, testing::{home, look_from}};
 use std::collections::VecDeque;
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -125,8 +125,16 @@ fn a_guest_grows_a_plant_in_the_hosts_house() {
     t.does(0, hold(), 80);
     t.wait(40);
     t.same();
-    let pot = t.host.pots.last().expect("it");
+    let pot = t.host.pots.last().expect("it").clone();
     assert!(pot.soil == 1.0 && pot.wet > 0.4 && pot.plant.is_some(), "{pot:?}");
+    // Fertilizer comes out of the one storage, and everybody knows of it.
+    let had = t.host.stock.count(Item::Food(Food::Plain));
+    t.does(0, with(Tool::Food), 1);
+    t.does(0, hold(), 1);
+    t.wait(30);
+    let fed = |p: &Play| p.pots.last().and_then(|p| p.fed).map(|f| f.food);
+    assert_eq!((fed(&t.host), fed(&t.guests[1].1)), (Some(Food::Plain), Some(Food::Plain)));
+    assert_eq!(t.host.stock.count(Item::Food(Food::Plain)), had - 1);
     // The other guest sees it, and who did it.
     assert!(t.guests[1].1.pots.iter().any(|p| p.id == pot.id && p.plant.is_some()));
     assert_eq!(t.guests[1].1.others.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["HOST", "GUEST 0"]);

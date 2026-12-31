@@ -15,6 +15,7 @@ mod chooser;
 mod coop;
 mod face;
 mod files;
+mod foods;
 mod film;
 mod folk;
 mod game;

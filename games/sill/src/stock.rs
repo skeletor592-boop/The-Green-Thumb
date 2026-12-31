@@ -1,7 +1,7 @@
 //! What belongs to the house besides what stands in it: money, seeds, pots, soil and shelves in the
 //! storage room, what was harvested, and parcels that are on their way or wait at the front door.
 
-use crate::{cans::CanKind, plants::{PotKind, Species}, shelves::ShelfKind, soils::Earth};
+use crate::{cans::CanKind, foods::Food, plants::{PotKind, Species}, shelves::ShelfKind, soils::Earth};
 
 /// Litres in a bag of soil.
 pub const BAG: f32 = 25.0;
@@ -23,6 +23,7 @@ const POTS: usize = PotKind::ALL.len();
 const SHELVES: usize = ShelfKind::ALL.len();
 const SOILS: usize = Earth::ALL.len();
 const CANS: usize = CanKind::ALL.len();
+const FOODS: usize = Food::ALL.len();
 
 /// Something that can be bought.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -32,12 +33,14 @@ pub enum Item {
     Soil(Earth),
     Can(CanKind),
     Shelf(ShelfKind),
+    /// Fertilizer, enough for one pot.
+    Food(Food),
 }
 
 impl Item {
     /// Everything there is to buy, in an order that never changes within a version.
     pub fn all() -> impl Iterator<Item = Item> {
-        Species::ALL.into_iter().map(Item::Seeds).chain(PotKind::ALL.into_iter().map(Item::Pot)).chain(Earth::ALL.into_iter().map(Item::Soil)).chain(CanKind::ALL.into_iter().map(Item::Can)).chain(ShelfKind::ALL.into_iter().map(Item::Shelf))
+        Species::ALL.into_iter().map(Item::Seeds).chain(PotKind::ALL.into_iter().map(Item::Pot)).chain(Earth::ALL.into_iter().map(Item::Soil)).chain(CanKind::ALL.into_iter().map(Item::Can)).chain(ShelfKind::ALL.into_iter().map(Item::Shelf)).chain(Food::ALL.into_iter().map(Item::Food))
     }
 
     pub fn name(self) -> String {
@@ -47,6 +50,7 @@ impl Item {
             Item::Soil(e) => e.def().name.into(),
             Item::Can(k) => k.def().name.into(),
             Item::Shelf(k) => k.def().name.into(),
+            Item::Food(f) => f.def().name.into(),
         }
     }
 
@@ -63,6 +67,7 @@ impl Item {
             Item::Soil(e) => e.def().price,
             Item::Can(k) => k.def().price,
             Item::Shelf(k) => k.def().price,
+            Item::Food(f) => f.def().price,
         }
     }
 }
@@ -77,6 +82,7 @@ pub fn word(item: Item) -> String {
         Item::Soil(e) => format!("soil-{}", e.def().id),
         Item::Can(k) => k.def().id.into(),
         Item::Shelf(k) => format!("shelf-{}", k.def().id),
+        Item::Food(f) => format!("food-{}", f.def().id),
     }
 }
 
@@ -102,6 +108,7 @@ pub struct Stock {
     pub seeds: [u16; SPECIES],
     pub pots: [u16; POTS],
     pub shelves: [u16; SHELVES],
+    pub foods: [u16; FOODS],
     /// Harvests that were not sold yet.
     pub goods: [u16; SPECIES],
 }
@@ -112,7 +119,7 @@ fn place<T: PartialEq>(all: &[T], one: &T) -> usize {
 
 impl Stock {
     /// Nothing but the can that was always there.
-    pub const EMPTY: Stock = Stock { money: 0, soils: [0.0; SOILS], cans: [1, 0, 0, 0, 0], seeds: [0; SPECIES], pots: [0; POTS], shelves: [0; SHELVES], goods: [0; SPECIES] };
+    pub const EMPTY: Stock = Stock { money: 0, soils: [0.0; SOILS], cans: [1, 0, 0, 0, 0], seeds: [0; SPECIES], pots: [0; POTS], shelves: [0; SHELVES], foods: [0; FOODS], goods: [0; SPECIES] };
 
     /// What a new house begins with: enough for the first plants, and to buy a few more.
     pub fn starter() -> Self {
@@ -125,6 +132,7 @@ impl Stock {
         for (kind, n) in [(PotKind::Terracotta, 4), (PotKind::LargeTerracotta, 1), (PotKind::White, 2), (PotKind::Blue, 1), (PotKind::Stone, 1), (PotKind::Hanging, 1)] {
             s.add(Item::Pot(kind), n);
         }
+        s.add(Item::Food(Food::Plain), 2);
         s.add(Item::Shelf(ShelfKind::SmallWall), 1);
         s.add(Item::Shelf(ShelfKind::Stand), 1);
         s.add(Item::Shelf(ShelfKind::WallHook), 1);
@@ -134,7 +142,7 @@ impl Stock {
     /// Enough of everything, for the house to practise in.
     pub fn plenty() -> Self {
         let mut s = Self { money: 500, soils: [900.0; SOILS], cans: [1; CANS], ..Self::EMPTY };
-        (s.seeds, s.pots, s.shelves) = ([50; SPECIES], [50; POTS], [20; SHELVES]);
+        (s.seeds, s.pots, s.shelves, s.foods) = ([50; SPECIES], [50; POTS], [20; SHELVES], [20; FOODS]);
         s
     }
 
@@ -144,6 +152,7 @@ impl Stock {
             Item::Pot(k) => self.pots.get_mut(place(&PotKind::ALL, &k)),
             Item::Shelf(k) => self.shelves.get_mut(place(&ShelfKind::ALL, &k)),
             Item::Can(k) => self.cans.get_mut(place(&CanKind::ALL, &k)),
+            Item::Food(f) => self.foods.get_mut(place(&Food::ALL, &f)),
             Item::Soil(_) => None,
         }
     }
@@ -156,6 +165,7 @@ impl Stock {
             Item::Pot(k) => self.pots[place(&PotKind::ALL, &k)] as u32,
             Item::Shelf(k) => self.shelves[place(&ShelfKind::ALL, &k)] as u32,
             Item::Can(k) => self.cans[place(&CanKind::ALL, &k)] as u32,
+            Item::Food(f) => self.foods[place(&Food::ALL, &f)] as u32,
             Item::Soil(e) => (self.litres(e) / BAG).ceil() as u32,
         }
     }
@@ -219,7 +229,7 @@ impl Stock {
             *x = if x.is_finite() { x.clamp(0.0, MOST_KEPT as f32 * BAG) } else { 0.0 };
         }
         self.cans[0] = self.cans[0].max(1);
-        for n in self.seeds.iter_mut().chain(&mut self.cans).chain(&mut self.pots).chain(&mut self.shelves).chain(&mut self.goods) {
+        for n in self.seeds.iter_mut().chain(&mut self.cans).chain(&mut self.pots).chain(&mut self.shelves).chain(&mut self.foods).chain(&mut self.goods) {
             *n = (*n).min(MOST_KEPT);
         }
         self

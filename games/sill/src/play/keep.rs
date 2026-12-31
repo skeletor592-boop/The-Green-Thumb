@@ -1,7 +1,7 @@
 //! The house as text, for a save file, and back again.
 
 use super::{BRIMFUL, MARGIN, MOST_POTS, Play, Plant, Pot};
-use crate::{bar::Bar, cans::CanKind, house::{FENCE, House, Room}, light::Light, plants::{PotKind, Species}, shelves::{Shelf, ShelfKind}, soils::{Earth, Mix}, stock::{self, Item, List, MOST_KEPT, MOST_PARCELS, Parcel, Stock}};
+use crate::{bar::Bar, cans::CanKind, foods::{Fed, Food}, house::{FENCE, House, Room}, light::Light, plants::{PotKind, Species}, shelves::{Shelf, ShelfKind}, soils::{Earth, Mix}, stock::{self, Item, List, MOST_KEPT, MOST_PARCELS, Parcel, Stock}};
 use glam::Vec3;
 
 impl Play {
@@ -33,6 +33,9 @@ impl Play {
             out.push('\n');
             if p.mix != Mix::default() {
                 out += &format!("mix={},{}\n", p.mix.earth.def().id, p.mix.perlite);
+            }
+            if let Some(fed) = p.fed {
+                out += &format!("fed={},{}\n", fed.food.def().id, fed.left);
             }
             if p.turn != 0.0 {
                 out += &format!("turned={}\n", p.turn);
@@ -99,6 +102,12 @@ impl Play {
                 ("mix", _) => {
                     if let (Some(pot), Some((id, perlite))) = (p.pots.last_mut(), value.split_once(',')) {
                         pot.mix = Mix { earth: Earth::ALL.into_iter().find(|e| e.def().id == id).unwrap_or_default(), perlite: number(perlite).unwrap_or(0.0) }.sane();
+                    }
+                }
+                ("fed", _) => {
+                    if let (Some(pot), Some((id, left))) = (p.pots.last_mut(), value.split_once(',')) {
+                        let food = Food::ALL.into_iter().find(|f| f.def().id == id);
+                        pot.fed = food.zip(number(left)).and_then(|(food, left)| Fed { food, left }.sane());
                     }
                 }
                 ("cans", full) => {

@@ -17,7 +17,14 @@ const NONE_LEFT: Color = Color::srgb(1.0, 0.72, 0.64);
 #[derive(Component)]
 pub struct Left(usize);
 
+/// Where the mouse points in the ring.
+#[derive(Component)]
+pub struct Pointer;
+const POINTER: f32 = 15.0;
+
 pub fn build(commands: &mut Commands) {
+    let dot = Node { position_type: PositionType::Absolute, left: Val::Percent(50.0), top: Val::Percent(50.0), width: px(POINTER), height: px(POINTER), border: UiRect::all(px(3.0)), border_radius: BorderRadius::MAX, ..default() };
+    commands.spawn((Pointer, GlobalZIndex(1), dot, BackgroundColor(CREAM), BorderColor::all(Color::srgb(0.70, 0.33, 0.19)), Visibility::Hidden));
     for i in 0..MOST {
         let node = Node { position_type: PositionType::Absolute, left: Val::Percent(50.0), top: Val::Percent(50.0), width: px(WIDE), height: px(HIGH), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() };
         commands.spawn((Left(i), node, Visibility::Hidden)).with_children(|c| {
@@ -59,6 +66,23 @@ pub fn show(game: Res<Game>, windows: Query<&Window, With<bevy::window::PrimaryW
                 }
                 colour.set_if_neq(TextColor(if none { NONE_LEFT } else { CREAM }));
             }
+        }
+    }
+}
+
+/// The pointer goes where the mouse pushes it. (A controller has none.)
+pub fn point(game: Res<Game>, windows: Query<&Window, With<bevy::window::PrimaryWindow>>, scale: Res<UiScale>, mut all: Query<(&mut Node, &mut Visibility), With<Pointer>>) {
+    let Ok(window) = windows.single() else { return };
+    let open = game.chooser.filter(|_| !game.paused && !game.pad);
+    // At rest it would lie on the name in the middle.
+    const RESTS: f32 = 0.06;
+    for (mut node, mut seen) in &mut all {
+        seen.set_if_neq(crate::scene::visible(open.is_some_and(|c| c.pointer().length() > RESTS)));
+        let Some(c) = open else { continue };
+        let at = c.pointer() * SEEN_RIM * window.height() * 0.5 / scale.0.max(0.01);
+        let edges = UiRect { left: px(at.x - POINTER * 0.5), top: px(-at.y - POINTER * 0.5), ..default() };
+        if node.margin != edges {
+            node.margin = edges;
         }
     }
 }

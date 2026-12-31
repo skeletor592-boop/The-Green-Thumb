@@ -153,6 +153,8 @@ pub struct House {
     /// What has to be looked at to use the computer, and what its screen shows light from.
     pub computer: (Vec3, Vec3),
     pub screen: Shape,
+    /// What has to be looked at to go to sleep.
+    pub bed: (Vec3, Vec3),
     /// Where seeds, pots and soil are kept.
     pub racks: Vec<(Vec3, Vec3)>,
     /// What lies on the ground of the yard: beds to plant in, and paving.
@@ -313,7 +315,7 @@ fn v(x: f32, y: f32, z: f32) -> Vec3 {
 
 impl House {
     pub fn new() -> Self {
-        let mut h = Self { solids: Vec::new(), openings: Vec::new(), looks: Pile::new(), garden: Pile::new(), bulbs: Vec::new(), doorways: Vec::new(), taps: Vec::new(), computer: (Vec3::ZERO, Vec3::ZERO), screen: Shape::default(), racks: Vec::new(), strips: Vec::new() };
+        let mut h = Self { solids: Vec::new(), openings: Vec::new(), looks: Pile::new(), garden: Pile::new(), bulbs: Vec::new(), doorways: Vec::new(), taps: Vec::new(), computer: (Vec3::ZERO, Vec3::ZERO), screen: Shape::default(), bed: (Vec3::ZERO, Vec3::ZERO), racks: Vec::new(), strips: Vec::new() };
         h.shell();
         h.deck();
         h.living_room();
@@ -836,6 +838,7 @@ impl House {
         self.put(v(1.6, 0.12, 0.5), v(3.4, 0.3, 2.6), WALNUT, Look::Wood, Is::Solid);
         self.cushion(v(1.63, 0.28, 0.35), v(3.37, 0.52, 2.56), LINEN, Look::Cloth, 0.07, Is::Solid);
         self.put(v(1.55, 0.1, 0.24), v(3.45, 0.86, 0.34), WALNUT, Look::Wood, Is::Solid);
+        self.bed = (v(1.55, 0.1, 0.24), v(3.45, 0.76, 2.6));
         self.cushion(v(1.6, 0.34, 1.1), v(3.4, 0.57, 2.6), 0x8797a0, Look::Cloth, 0.06, Is::Solid);
         for x in [2.08, 2.93] {
             let s = self.of(Look::Cloth);

@@ -16,6 +16,7 @@ pub use books::PICTURE;
 pub use menu::Pressed;
 
 use crate::{
+    books::By,
     folk,
     game::{Game, Home, Rules},
     house::cast,
@@ -93,6 +94,9 @@ enum Says {
     BookWant(usize),
     BookSaid,
     BookHelp,
+    /// What puts the shop in order, and its buttons.
+    BookSorts,
+    BookSort(By),
     /// The box that asks, and its two buttons.
     AsksTitle,
     AsksText,
@@ -151,6 +155,7 @@ enum Shows {
     BookDoes,
     /// To take one out of the cart again.
     BookSteps(usize),
+    BookSort,
     Asks,
     /// Only for a pot with a plant in it.
     Bar(bool),
@@ -162,6 +167,9 @@ struct NameOver(usize);
 
 #[derive(Component)]
 struct Dot;
+/// It is dark for whoever sleeps.
+#[derive(Component)]
+struct Night;
 /// Covers the film at its cuts.
 #[derive(Component)]
 struct Shade;
@@ -188,6 +196,8 @@ fn across(bottom: f32) -> Node {
 
 fn build(mut commands: Commands) {
     let whole = Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() };
+    // (Under the clock, which can be seen to go on.)
+    commands.spawn((Night, GlobalZIndex(-1), whole.clone(), BackgroundColor(Color::NONE)));
     commands.spawn((Shows::Playing, whole.clone(), Visibility::Hidden)).with_children(|c| {
         c.spawn((Dot, Node { position_type: PositionType::Absolute, left: Val::Percent(50.0), top: Val::Percent(50.0), width: px(7.0), height: px(7.0), margin: UiRect { left: px(-3.5), top: px(-3.5), ..default() }, border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(CREAM)));
         c.spawn((Node { position_type: PositionType::Absolute, left: px(12.0), top: px(10.0), padding: UiRect::axes(px(12.0), px(8.0)), border_radius: BorderRadius::all(px(10.0)), ..column(4.0) }, BackgroundColor(PLATE))).with_children(|c| {
@@ -231,8 +241,10 @@ fn build(mut commands: Commands) {
                 c.spawn((Says::OfferName, Text::new(""), TextFont::from_font_size(18.0), TextColor(CREAM), TextLayout::justify(Justify::Center)));
             });
         });
-        // What the keys do, down the left side.
-        c.spawn((Node { position_type: PositionType::Absolute, left: px(12.0), top: px(122.0), padding: UiRect::axes(px(12.0), px(9.0)), border_radius: BorderRadius::all(px(10.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::Keys, 13.0, CREAM));
+        // What the keys do, down the left side. (Smaller than writing is elsewhere, because the owner wants
+        // it out of the way: it is there to be glanced at.)
+        const KEYS: f32 = 11.0;
+        c.spawn((Node { position_type: PositionType::Absolute, left: px(12.0), top: px(120.0), padding: UiRect::axes(px(8.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::Keys, KEYS, CREAM));
     });
     commands.spawn((Shows::Film, GlobalZIndex(3), whole.clone())).with_children(|c| {
         c.spawn((Shade, whole.clone(), BackgroundColor(Color::BLACK)));
@@ -339,6 +351,7 @@ fn show(
             Shows::BookLine(i) => *i < lines,
             Shows::BookDoes => does,
             Shows::BookSteps(i) => game.reads().is_some_and(|b| b.lines(p, &game.cart).get(b.top + *i).is_some_and(|l| b.steps(*l, &game.cart).is_some())),
+            Shows::BookSort => game.reads().is_some_and(|b| b.sorts()),
             Shows::Card => pot.is_some() && game.hands_free(),
             Shows::Bar(plant_only) => pot.is_some_and(|x| if *plant_only { x.plant.as_ref().is_some_and(|p| !p.dead) } else { true }),
         };
@@ -365,6 +378,13 @@ fn shade(game: Res<Game>, mut all: Query<&mut BackgroundColor, With<Shade>>) {
     }
 }
 
+/// It goes dark for whoever goes to bed, and light again in the morning.
+fn sleep(game: Res<Game>, mut all: Query<&mut BackgroundColor, With<Night>>) {
+    for mut colour in &mut all {
+        colour.set_if_neq(BackgroundColor(Color::srgba(0.0, 0.0, 0.0, game.play.dark())));
+    }
+}
+
 /// Who that is, over their heads.
 fn names(
     mut commands: Commands,
@@ -375,7 +395,7 @@ fn names(
     mut old: Query<(Entity, &NameOver, &mut Node, &mut BackgroundColor, &Children)>,
     mut words: Query<&mut Text>,
 ) {
-    let others = if game.paused || game.book.is_some() { &[][..] } else { &game.play.others };
+    let others = if game.paused || game.book.is_some() || game.play.asleep() { &[][..] } else { &game.play.others };
     let Ok((camera, from)) = eye.single() else { return };
     let from = &GlobalTransform::from(*from);
     const OVER: f32 = 2.0;
@@ -423,5 +443,5 @@ pub fn plugin(app: &mut App) {
         .init_resource::<bar::Pictures>()
         .add_systems(Startup, build)
         .add_systems(Update, (menu::point, books::point, asks::point).before(Rules))
-        .add_systems(Update, (scale, write, fill, show, menu::arrange, books::light, shade, names, bar::show, left::show, board::arrange, board::light, asks::light, fades::fade).after(Rules));
+        .add_systems(Update, (scale, write, fill, show, menu::arrange, books::light, shade, sleep, names, bar::show, left::show, left::point, board::arrange, board::light, asks::light, fades::fade).after(Rules));
 }

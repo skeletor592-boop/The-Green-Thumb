@@ -3,7 +3,7 @@
 //!
 //! This is where everything is and which is chosen; `scene/ring.rs` draws it.
 
-use crate::{cans::CanKind, soils::Earth};
+use crate::{cans::CanKind, foods::Food, soils::Earth};
 use crate::{
     plants::{PotKind, Species},
     play::{DRY, Pick, Play, SOIL_FOR_SEED, Tool},
@@ -20,6 +20,7 @@ pub enum Group {
     Soil,
     Seeds,
     Water,
+    Food,
     Hands,
     Shelves,
     Hooks,
@@ -27,7 +28,7 @@ pub enum Group {
 }
 
 impl Group {
-    pub const ALL: [Group; 8] = [Group::Pots, Group::Soil, Group::Seeds, Group::Water, Group::Hands, Group::Shelves, Group::Hooks, Group::Lights];
+    pub const ALL: [Group; 9] = [Group::Pots, Group::Soil, Group::Seeds, Group::Water, Group::Food, Group::Hands, Group::Shelves, Group::Hooks, Group::Lights];
 
     pub fn tool(self) -> Tool {
         match self {
@@ -35,6 +36,7 @@ impl Group {
             Group::Soil => Tool::Soil,
             Group::Seeds => Tool::Seeds,
             Group::Water => Tool::Water,
+            Group::Food => Tool::Food,
             Group::Hands => Tool::Hands,
             Group::Shelves | Group::Hooks | Group::Lights => Tool::Shelves,
         }
@@ -51,6 +53,7 @@ impl Group {
             Group::Lights => fittings(Family::Lights),
             Group::Soil => Earth::ALL.map(Item::Soil).to_vec(),
             Group::Water => CanKind::ALL.map(Item::Can).to_vec(),
+            Group::Food => Food::ALL.map(Item::Food).to_vec(),
             Group::Hands => Vec::new(),
         }
     }
@@ -72,6 +75,7 @@ impl Group {
             Tool::Soil => Group::Soil,
             Tool::Seeds => Group::Seeds,
             Tool::Water => Group::Water,
+            Tool::Food => Group::Food,
             Tool::Hands => Group::Hands,
             Tool::Shelves => match ShelfKind::ALL[p.shelf_kind].def().family {
                 Family::Shelves => Group::Shelves,
@@ -86,10 +90,16 @@ impl Group {
 pub const HOLE: f32 = 0.36;
 pub const WEDGES: f32 = 0.67;
 pub const ARC: f32 = 0.70;
-/// The pointer goes over from the wedges to the arc, and back a little further in, so that a shaking
-/// hand does not go to and fro.
-const OUT: f32 = 0.72;
-const BACK: f32 = 0.62;
+/// The pointer goes over from the wedges to the arc, and back a good deal further in, so that it can go
+/// along the arc without falling out of it.
+const OUT: f32 = 0.70;
+const BACK: f32 = 0.52;
+/// Whoever moves outward at least so steeply (1 is straight) is on the way to the arc, and keeps their
+/// wedge though they may cross another.
+const OUTWARD: f32 = 0.55;
+/// How far past the edge of a tile its neighbour is chosen, as a part of its width: between two of them
+/// nothing flickers.
+const HOLDS: f32 = 0.14;
 /// Radians a wedge is wide, and at most one thing in the arc.
 pub const WEDGE: f32 = TAU / Group::ALL.len() as f32;
 const TILE: f32 = 0.297;
@@ -142,6 +152,7 @@ impl Chooser {
             Group::Seeds => Item::Seeds(Species::ALL[p.seed_kind]),
             Group::Soil => Item::Soil(Earth::ALL[p.soil_kind]),
             Group::Water => Item::Can(CanKind::ALL[p.can_kind]),
+            Group::Food => Item::Food(Food::ALL[p.food_kind]),
             _ => Item::Shelf(ShelfKind::ALL[p.shelf_kind]),
         };
         group.items().iter().position(|i| *i == now).unwrap_or(0)
@@ -159,6 +170,7 @@ impl Chooser {
             Item::Shelf(k) => ShelfKind::ALL.iter().position(|x| *x == k),
             Item::Soil(e) => Earth::ALL.iter().position(|x| *x == e),
             Item::Can(k) => CanKind::ALL.iter().position(|x| *x == k),
+            Item::Food(f) => Food::ALL.iter().position(|x| *x == f),
         });
         Pick { tool: self.group.tool(), kind }
     }
@@ -169,8 +181,10 @@ impl Chooser {
         if by == Vec2::ZERO {
             return;
         }
-        self.pointer = (self.pointer + by).clamp_length_max(1.0);
+        let was = self.pointer;
+        self.pointer = (was + by).clamp_length_max(1.0);
         let far = self.pointer.length();
+        let heads_out = was.length() >= HOLE && by.normalize().dot(was.normalize_or_zero()) > OUTWARD;
         if self.inside.is_some() && far < BACK {
             self.inside = None;
         }
@@ -178,7 +192,9 @@ impl Chooser {
             if far < HOLE {
                 return;
             }
-            self.group = nearest(self.pointer, Group::ALL.len(), wedge).map_or(self.group, |i| Group::ALL[i]);
+            if !heads_out {
+                self.group = nearest(self.pointer, Group::ALL.len(), wedge).map_or(self.group, |i| Group::ALL[i]);
+            }
         }
         if far > OUT {
             self.aim(self.pointer);
@@ -188,9 +204,23 @@ impl Chooser {
     /// Chooses in the arc by the way it lies.
     fn aim(&mut self, at: Vec2) {
         let many = self.group.items().len();
-        if many > 0 {
+        let stays = |i: usize| {
+            let (angle, wide) = tile(self.group.at(), i, many);
+            way(angle).dot(at.normalize_or_zero()) > (wide * (0.5 + HOLDS)).cos()
+        };
+        if many > 0 && !self.inside.is_some_and(stays) {
             self.inside = nearest(at, many, |i| tile(self.group.at(), i, many).0);
         }
+    }
+
+    /// Where the pointer is, right and up of the middle.
+    pub fn pointer(&self) -> Vec2 {
+        self.pointer
+    }
+
+    /// Whether the pointer has come to something that can be had at once.
+    pub fn is_on_a_thing(&self) -> bool {
+        self.inside.is_some() || self.group.items().is_empty() && self.pointer.length() >= HOLE
     }
 
     /// A stick points for itself, without going there bit by bit. It stays where it is, in the ring
@@ -245,6 +275,7 @@ impl Chooser {
                 Group::Soil => ("SOIL", "SOILS TO FILL A POT WITH, AND PERLITE TO MIX IN".into()),
                 Group::Seeds => ("SEEDS", format!("{} PLANTS TO GROW", Species::ALL.len())),
                 Group::Water => ("WATERING CANS", "FILL THEM AT A TAP, INSIDE OR IN THE YARD".into()),
+                Group::Food => ("FERTILIZER", "HELPS A PLANT FOR SOME DAYS. ONE PACKAGE FEEDS ONE POT".into()),
                 Group::Hands => ("HANDS", "MOVE POTS AND SHELVES, HARVEST".into()),
                 Group::Shelves => ("SHELVES", "TO STAND POTS ON".into()),
                 Group::Hooks => ("HOOKS", "TO HANG POTS FROM, INSIDE".into()),
@@ -268,6 +299,7 @@ impl Chooser {
             Item::Shelf(k) => (k.def().name, k.def().about.into()),
             Item::Soil(e) => (e.def().name, e.def().about.into()),
             Item::Can(k) => (k.def().name, k.def().about.into()),
+            Item::Food(f) => (f.def().name, f.def().about.into()),
         };
         (name.into(), format!("{left}.  {about}"))
     }
@@ -285,7 +317,7 @@ mod tests {
     use crate::{game::Home, testing::{home, look_from}};
     use glam::Vec3;
 
-    const ALL_THERE_IS: usize = 1 + Earth::ALL.len() + CanKind::ALL.len() + PotKind::ALL.len() + Species::ALL.len() + ShelfKind::ALL.len();
+    const ALL_THERE_IS: usize = 1 + Food::ALL.len() + Earth::ALL.len() + CanKind::ALL.len() + PotKind::ALL.len() + Species::ALL.len() + ShelfKind::ALL.len();
 
     /// Straight to a thing: with the mouse out through its wedge, and with a stick by way of a press.
     #[test]
@@ -333,6 +365,27 @@ mod tests {
             }
             assert_eq!(had.len(), ALL_THERE_IS);
         }
+    }
+
+    /// The way to a tile at the end of an arc leads over the next wedge.
+    #[test]
+    fn a_short_cut_to_a_tile_keeps_its_group() {
+        let Home { house, light } = home();
+        let mut c = Chooser::open(&Play::new(house, light));
+        let g = Group::Soil.at();
+        let to = way(tile(g, 4, 5).0) * 0.85;
+        c.point(way(wedge(g)) * (HOLE + 0.02));
+        assert!(!c.is_on_a_thing());
+        for left in (1..=20).rev() {
+            c.point((to - c.pointer()) / left as f32);
+        }
+        assert_eq!((c.group, c.inside), (Group::Soil, Some(4)));
+        // But round the ring, each wedge is chosen as it is come to.
+        c.point(way(wedge(g)) * 0.45 - c.pointer());
+        for i in 1..=20 {
+            c.point(way(wedge(g) + WEDGE * i as f32 / 20.0) * 0.45 - c.pointer());
+        }
+        assert_eq!((c.group, c.inside), (Group::Seeds, None));
     }
 
     #[test]

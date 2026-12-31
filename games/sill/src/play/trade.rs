@@ -34,7 +34,7 @@ impl Play {
         let (eye, way) = (self.eye(), self.ahead());
         let far = self.cast(house, eye, way, REACH).map_or(REACH, |h| h.far + 0.12);
         let seen = |lo: Vec3, hi: Vec3| enters(eye, way, far, lo, hi).map(|x| x.0);
-        let own = [(Thing::Computer, house.computer)].into_iter().chain(house.racks.iter().map(|r| (Thing::Storage, *r)));
+        let own = [(Thing::Computer, house.computer)].into_iter().chain(house.racks.iter().map(|r| (Thing::Storage, *r))).chain([(Thing::Bed, house.bed)]);
         let parcels = self.parcels.iter().filter(|p| p.open.is_none()).filter_map(|p| Some((Thing::Parcel(p.id), p.reach()?)));
         own.chain(parcels).filter_map(|(thing, (lo, hi))| Some((seen(lo, hi)?, thing))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
     }
@@ -52,9 +52,18 @@ impl Play {
             Thing::Computer => "USE THE COMPUTER",
             Thing::Storage => "SEE WHAT IS IN STORAGE",
             Thing::Parcel(_) => "OPEN THE PARCEL",
+            Thing::Bed if self.guest => "ONLY THE HOST CAN SLEEP TILL MORNING",
+            Thing::Bed => "SLEEP TILL MORNING",
         }.into();
         if !w.used {
             return;
+        }
+        if thing == Thing::Bed {
+            if self.guest {
+                return self.heard.push(Heard::Refuse);
+            }
+            self.go_to_bed();
+            return self.heard.push(Heard::Sit);
         }
         let Thing::Parcel(id) = thing else {
             self.called = Some(thing);

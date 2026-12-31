@@ -1,6 +1,6 @@
 //! Keyboard, mouse and controller, made into wishes. Everything can be done with either.
 
-use crate::{asks::Target, bar::BOXES, books::{Book, Reading}, chooser::Chooser, face::Pressed, game::{Game, Home}, keys::Do, menu::Row, plants::Species, play::{Heard, Tool, Wish}, settings::sizes_for};
+use crate::{asks::Target, bar::BOXES, books::{Book, Reading}, chooser::Chooser, face::Pressed, game::{Click, Game, Home}, keys::Do, menu::Row, plants::Species, play::{Heard, Tool, Wish}, settings::sizes_for};
 use bevy::{
     input::{keyboard::{Key, KeyboardInput}, mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll}},
     prelude::*,
@@ -63,6 +63,7 @@ pub fn read(
     mut held: Local<bool>,
     mut let_go: Local<bool>,
     mut again: Local<Ways>,
+    mut ring_held: Local<Option<f32>>,
 ) {
     if let Some((pad, name)) = pads.iter().find(|(g, _)| pad_touched(g)) {
         (game.pad, game.family) = (true, Family::of(pad, name.map(|n| n.as_str())));
@@ -95,7 +96,7 @@ pub fn read(
     let wheel = scroll.delta.y;
     w.kind_by = one(wheel < 0.0 || hit(Do::NextKind), wheel > 0.0 || hit(Do::LastKind));
     (w.harvest, w.remove, w.undo) = (hit(Do::Harvest), hit(Do::Remove), hit(Do::Undo));
-    (w.lamp, w.faster, w.sleep) = (hit(Do::Lamp), hit(Do::Faster), hit(Do::Sleep));
+    (w.lamp, w.faster) = (hit(Do::Lamp), hit(Do::Faster));
     // What was pressed to take something is let go of before it does anything else.
     *let_go &= w.using;
     if *let_go {
@@ -107,6 +108,9 @@ pub fn read(
         // A book has all the keys to itself, and always the same.
         let mut nav = steer(&keys, &mouse, &all, &mut again, time.delta_secs());
         nav.back |= guide && game.book.as_ref().is_some_and(|b| b.book == Book::Guide);
+        if keys.just_pressed(KeyCode::KeyR) || pushed(GamepadButton::West) {
+            game.click = Some(Click::Sort(None));
+        }
         (nav.up, nav.down) = (nav.up || wheel > 0.0, nav.down || wheel < 0.0);
         (game.nav, game.wish, *let_go) = (nav, Wish::default(), true);
         return;
@@ -118,6 +122,11 @@ pub fn read(
         return;
     }
     again.walked = true;
+    if game.play.asleep() {
+        // Nothing is opened in the dark.
+        (game.wish, *let_go) = (Wish::default(), true);
+        return;
+    }
     if guide && !game.paused && game.film.is_none() {
         // At the plant that is looked at, or whose seeds are in the hand.
         let p = &game.play;
@@ -150,14 +159,16 @@ pub fn read(
                 game.play.tell("PUT THE POT DOWN FIRST");
             } else {
                 game.chooser = Some(Chooser::open(&game.play));
+                *ring_held = Some(0.0);
             }
         }
         game.wish = w;
         return;
     };
     // While something is chosen, nobody walks or looks about.
-    /// How much of the way out the pointer goes for each point the mouse moves.
-    const POINTER: f32 = 0.009;
+    /// How much of the way out the pointer goes for each point the mouse moves: slowly enough to stop
+    /// on a narrow tile.
+    const POINTER: f32 = 0.0045;
     c.point(motion.delta * Vec2::new(1.0, -1.0) * POINTER);
     if let Some(at) = stick {
         c.stick(at);
@@ -165,6 +176,16 @@ pub fn read(
     let by = if sides != 0 { sides } else { w.kind_by };
     if by != 0 {
         c.step(by);
+    }
+    // Held, pulled to a thing and let go of, the button takes it in one go. Only pressed, the ring stays.
+    const HELD: f32 = 0.25;
+    let mut pulled = false;
+    if let Some(since) = &mut *ring_held {
+        *since += time.delta_secs();
+        if !down(Do::Choose) {
+            pulled = *since > HELD && !game.pad && c.is_on_a_thing();
+            *ring_held = None;
+        }
     }
     let mut stays = !toggled;
     if back {
@@ -175,7 +196,7 @@ pub fn read(
     if let Some(to) = w.to_box.or(hit(Do::Harvest).then_some(game.play.bar.at)) {
         wish.keep = c.take(&game.play).map(|pick| (to, pick));
         stays &= wish.keep.is_none();
-    } else if w.used || hit(Do::Forward) || pushed(GamepadButton::South) {
+    } else if w.used || pulled || hit(Do::Forward) || pushed(GamepadButton::South) {
         *let_go = true;
         wish.pick = c.take(&game.play);
         stays &= wish.pick.is_none();

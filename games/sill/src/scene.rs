@@ -9,6 +9,7 @@ mod stores;
 
 use crate::{
     cans::CanKind,
+    foods::Food,
     soils::Earth,
     game::{Game, Home, Rules},
     grain,
@@ -296,6 +297,7 @@ fn tools() -> Vec<(InHand, Pile)> {
     let mut out = Vec::new();
     let steel = hex(0xb9bec0);
     out.extend(CanKind::ALL.into_iter().enumerate().map(|(i, k)| (InHand(Tool::Water, i), k.pile())));
+    out.extend(Food::ALL.into_iter().enumerate().map(|(i, f)| (InHand(Tool::Food, i), f.pile())));
 
     let (mut handle, mut blade) = (Shape::default(), Shape::default());
     handle.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.012, 0.004), (0.015, 0.03), (0.011, 0.06), (0.014, 0.1), (0.01, 0.115), (0.0, 0.118)], hex(0x9c6b3e), 20);
@@ -556,9 +558,13 @@ fn grip(tool: Tool, k: f32, shake: f32) -> Transform {
     match tool {
         Tool::Water => Transform::from_xyz(mix(0.25, 0.17, k), mix(-0.3, -0.2, k), mix(-0.52, -0.5, k)).with_rotation(Quat::from_rotation_y(mix(0.35, 0.2, k)) * Quat::from_rotation_x(-0.72 * k)),
         Tool::Soil => Transform::from_xyz(0.2, -0.29, -0.46).with_rotation(Quat::from_rotation_y(-0.25) * Quat::from_rotation_x(-0.95 - k * 0.35 + shake)),
+        Tool::Food => Transform::from_xyz(0.27, -0.33, -0.58).with_rotation(Quat::from_rotation_y(-0.28)),
         _ => Transform::from_xyz(0.2, -0.17, -0.42).with_rotation(Quat::from_rotation_y(-0.28) * Quat::from_rotation_x(-0.22)),
     }
 }
+
+/// How far a package is tipped to be shaken out, in radians.
+const SHAKES_OUT: f32 = -1.9;
 
 /// How far a movement of the hand has come.
 #[derive(Default)]
@@ -593,12 +599,7 @@ fn hand(
     for mut at in &mut level {
         at.translation.y = stands(p.can);
     }
-    let own = InHand(p.tool, match p.tool {
-        Tool::Water => p.can_kind,
-        Tool::Soil => p.soil_kind,
-        Tool::Seeds => p.seed_kind,
-        _ => 0,
-    });
+    let own = InHand(p.tool, p.kind_in_hand());
     let size = CanKind::ALL[p.can_kind].def().size;
     for (tool, mut at, mut shown) in &mut tools {
         let mine = game.hands_free() && game.seat <= 0.0 && p.carried.is_none() && own == *tool;
@@ -608,6 +609,9 @@ fn hand(
         }
         *at = grip(tool.0, reach.tipped, shake);
         // What is done in a moment is done with the hand.
+        if tool.0 == Tool::Food {
+            at.rotation *= Quat::from_rotation_x(SHAKES_OUT * Deed::reach(p.since_deed));
+        }
         at.translation += Vec3::new(-0.05, 0.02, -0.09) * Deed::reach(p.since_deed);
         if let (Tool::Water, Some(tap)) = (tool.0, reach.tap) {
             under(&mut at, &Transform::from_translation(p.eye()).looking_to(p.ahead(), Vec3::Y), &tap, sunk);

@@ -1,7 +1,7 @@
 //! Several people in one house, as far as the rules go: what somebody at another seat does to it.
 
 use super::{BRIMFUL, Body, FRESH_EARTH, Item, MOST_POTS, Play, Plant, Pot, SOIL_FOR_SEED, Tool};
-use crate::{coop::{Act, SEAT_SHIFT}, house::House, light::Light, plants::PotKind, soils::Mix};
+use crate::{coop::{Act, SEAT_SHIFT}, foods::Fed, house::House, light::Light, plants::PotKind, soils::Mix};
 use glam::Vec3;
 
 impl Play {
@@ -13,7 +13,18 @@ impl Play {
     }
 
     pub fn body(&self) -> Body {
-        Body { feet: self.feet, yaw: self.yaw, pitch: self.pitch, crouched: self.crouched > 0.5, tool: if self.carried.is_some() { Tool::Hands } else { self.tool }, kind: match self.tool { Tool::Soil => self.soil_kind, Tool::Water => self.can_kind, _ => self.seed_kind } as u8, pours: self.pours, can: self.can, typing: self.typing, deed: self.deed, deeds: self.deeds, onto: self.onto, turn: self.carried.as_ref().map_or(0.0, |c| c.pot.turn) }
+        Body { feet: self.feet, yaw: self.yaw, pitch: self.pitch, crouched: self.crouched > 0.5, tool: if self.carried.is_some() { Tool::Hands } else { self.tool }, kind: self.kind_in_hand() as u8, pours: self.pours, can: self.can, typing: self.typing, deed: self.deed, deeds: self.deeds, onto: self.onto, turn: self.carried.as_ref().map_or(0.0, |c| c.pot.turn) }
+    }
+
+    /// Which can, soil, seeds or fertilizer is in the hand, by its place among all. 0 for anything else.
+    pub fn kind_in_hand(&self) -> usize {
+        match self.tool {
+            Tool::Water => self.can_kind,
+            Tool::Soil => self.soil_kind,
+            Tool::Seeds => self.seed_kind,
+            Tool::Food => self.food_kind,
+            _ => 0,
+        }
     }
 
     /// What somebody at another seat carries.
@@ -42,7 +53,7 @@ impl Play {
             Act::Put { id, kind, at } => {
                 if id >> SEAT_SHIFT == seat as u32 && !taken(self, id) && self.pots.len() < MOST_POTS && let Some(at) = self.fits(kind, at, house).ok().filter(|to| to.distance(at) < NEAR) && self.stock.take(Item::Pot(kind)) {
                     let (soil, wet) = if kind == PotKind::Ground { (1.0, FRESH_EARTH) } else { (0.0, 0.0) };
-                    self.stand(Pot { id, kind, at, turn: 0.0, soil, mix: Mix::default(), wet, plant: None, light: 0.0, toward: Vec3::Z }, house, light);
+                    self.stand(Pot { id, kind, at, turn: 0.0, soil, mix: Mix::default(), wet, plant: None, fed: None, light: 0.0, toward: Vec3::Z }, house, light);
                 }
             }
             Act::Soil { id, earth, by } => {
@@ -67,6 +78,11 @@ impl Play {
                     self.pots.retain(|p| p.id != id || p.kind != PotKind::Ground || p.plant.is_some());
                 }
             }
+            Act::Feed { id, food } => {
+                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.takes_food().is_ok()) && self.stock.take(Item::Food(food)) {
+                    p.fed = Some(Fed::new(food));
+                }
+            }
             Act::Lift { id } => {
                 if let Some(i) = there(self, id).filter(|i| self.held_by(seat).is_none() && self.pots[*i].kind != PotKind::Ground) {
                     let pot = self.pots.remove(i);
@@ -82,9 +98,9 @@ impl Play {
                 }
             }
             Act::Harvest { id } => {
-                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id).and_then(|p| p.plant.as_mut()) && let Some((_, back)) = p.ripe() {
+                if let Some((p, picks)) = self.pots.iter_mut().find(|p| p.id == id).and_then(|p| { let picks = p.picks(); Some((p.plant.as_mut()?, picks)) }) && let Some((_, back)) = p.ripe() {
                     (p.age, p.told_grown) = (back, false);
-                    *self.stock.goods_of(p.species) += 1;
+                    *self.stock.goods_of(p.species) += picks;
                     self.harvests += 1;
                 }
             }
@@ -96,7 +112,7 @@ impl Play {
             }
             Act::RestorePot(pot) => {
                 if !taken(self, pot.id) && self.pots.len() < MOST_POTS && let Some(at) = self.fits(pot.kind, pot.at, house).ok().filter(|to| to.distance(pot.at) < NEAR) && self.stock.take(Item::Pot(pot.kind)) {
-                    self.stand(Pot { at, soil: part(pot.soil), mix: pot.mix.sane(), wet: pot.wet.clamp(0.0, BRIMFUL), ..pot }, house, light);
+                    self.stand(Pot { at, soil: part(pot.soil), mix: pot.mix.sane(), fed: pot.fed.and_then(Fed::sane), wet: pot.wet.clamp(0.0, BRIMFUL), ..pot }, house, light);
                 }
             }
             Act::RestorePlant(id, plant) => {

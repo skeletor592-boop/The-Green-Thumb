@@ -4,6 +4,7 @@
 use super::{Kit, dimmed, dress, mesh};
 use crate::{
     cans::CanKind,
+    foods::Food,
     soils::Earth,
     game::{Game, Home},
     plants::{self, Pile, PotKind, Species},
@@ -236,6 +237,7 @@ const PACKETS: u32 = 5;
 const NESTED: u32 = 4;
 const FLAT_PACKS: u32 = 3;
 const BAGS: u32 = 8;
+const PACKAGES: u32 = 3;
 const PICKED: u32 = 6;
 
 #[derive(PartialEq, Clone)]
@@ -248,6 +250,7 @@ fn seen(s: &Stock) -> Seen {
         Item::Soil(_) => BAGS,
         Item::Can(_) => 1,
         Item::Shelf(_) => FLAT_PACKS,
+        Item::Food(_) => PACKAGES,
     };
     Seen(Item::all().map(|i| s.count(i).min(most(i))).chain(s.goods.iter().map(|n| (*n as u32).min(PICKED))).collect())
 }
@@ -319,6 +322,12 @@ fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
     // Cans, on top of the other rack.
     for (i, kind) in CanKind::ALL.into_iter().enumerate().filter(|(_, k)| s.count(Item::Can(*k)) > 0) {
         lay(&mut all, kind.pile(), v((side.0.x + side.1.x) * 0.5 + 0.06, board(side, 3, 3), side.0.z + 0.24 + i as f32 * 0.37), std::f32::consts::FRAC_PI_2);
+    }
+    // Fertilizer between them, one package behind the other.
+    for (i, food) in Food::ALL.into_iter().enumerate() {
+        for n in 0..s.count(Item::Food(food)).min(PACKAGES) {
+            lay(&mut all, food.pile(), v(side.0.x + 0.07 + n as f32 * 0.09, board(side, 3, 3), side.0.z + 0.425 + i as f32 * 0.37), -std::f32::consts::FRAC_PI_2);
+        }
     }
     // Shelves and lights, flat in their boxes, on the two upper boards of the other rack.
     for (i, kind) in ShelfKind::ALL.into_iter().enumerate() {

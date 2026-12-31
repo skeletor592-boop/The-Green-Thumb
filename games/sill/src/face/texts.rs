@@ -3,6 +3,7 @@
 use super::Says;
 use crate::{
     cans::CanKind,
+    foods::Food,
     soils::Earth,
     bar::BOXES,
     books::{Reading, SHOWN},
@@ -58,11 +59,12 @@ pub fn say(says: Says, g: &Game) -> String {
         }
         Says::Likes if p.tool == Tool::Shelves && p.carried.is_none() => ShelfKind::ALL[p.shelf_kind].def().about.into(),
         Says::Likes if p.tool == Tool::Soil && p.carried.is_none() => Earth::ALL[p.soil_kind].def().about.into(),
+        Says::Likes if p.tool == Tool::Food && p.carried.is_none() => Food::ALL[p.food_kind].def().about.into(),
         Says::Likes => String::new(),
         Says::CardName => pot.map_or(String::new(), |x| x.plant.as_ref().map_or(x.kind.def().name, |p| p.species.def().name).into()),
         Says::CardStage => pot.map_or(String::new(), |x| match &x.plant {
             Some(p) if p.dead => "WITHERED".into(),
-            Some(p) => format!("{}, {}", p.species.stage(p.age), x.mood()),
+            Some(p) => format!("{}, {}{}", p.species.stage(p.age), x.mood(), if x.fed.is_some() { ", FED" } else { "" }),
             None if x.soil > 0.0 => format!("{} {:.0}%, {}", x.mix.name(), x.soil * 100.0, x.mood()),
             None => x.mood().into(),
         }),
@@ -84,6 +86,7 @@ pub fn say(says: Says, g: &Game) -> String {
                 _ if p.carried.is_some() => "CARRYING A POT".into(),
                 Tool::Pots => left(PotKind::ALL[p.pot_kind].def().name.into(), Item::Pot(PotKind::ALL[p.pot_kind])),
                 Tool::Seeds => left(format!("{} SEEDS", Species::ALL[p.seed_kind].def().name), Item::Seeds(Species::ALL[p.seed_kind])),
+                Tool::Food => left(Food::ALL[p.food_kind].def().name.into(), Item::Food(Food::ALL[p.food_kind])),
                 Tool::Shelves => left(ShelfKind::ALL[p.shelf_kind].def().name.into(), Item::Shelf(ShelfKind::ALL[p.shelf_kind])),
                 Tool::Soil => format!("{}, {}", Earth::ALL[p.soil_kind].def().name, p.stock.amount(Item::Soil(Earth::ALL[p.soil_kind]))),
                 Tool::Water => format!("{} {:.0}%", CanKind::ALL[p.can_kind].def().name, p.can * 100.0),
@@ -143,13 +146,16 @@ pub fn say(says: Says, g: &Game) -> String {
             if g.chooser.is_some() {
                 let (take, back) = if g.pad { (g.family.label(GamepadButton::South), g.family.label(GamepadButton::East)) } else { ("CLICK", "RIGHT CLICK") };
                 all.extend([(if g.pad { "STICK" } else { "MOUSE" }.into(), "CHOOSE"), (take.into(), "TAKE"), (back.into(), "BACK")]);
+                if !g.pad {
+                    all.push(("LET GO".into(), "TAKE, IF HELD"));
+                }
                 all.push(if g.pad { (g.prompt(Do::Harvest), "PUT IN THIS BOX") } else { (format!("{} TO {}", g.prompt(Do::Box(0)), g.prompt(Do::Box(BOXES as u8 - 1))), "PUT IN A BOX") });
             } else {
                 all.push((g.prompt(Do::Choose), "ALL THINGS"));
                 // What is carried is turned with what goes along the boxes at other times.
                 let along = if g.pad { format!("{} {}", g.prompt(Do::LastKind), g.prompt(Do::NextKind)) } else { "WHEEL".into() };
                 all.push((along, if p.carried.is_some() { "TURN THE POT" } else { "NEXT BOX" }));
-                let others = [(Do::Guide, "PLANT GUIDE"), (Do::Harvest, "HARVEST"), (Do::Remove, "REMOVE"), (Do::Undo, "UNDO"), (Do::Snap, if g.settings.snap { "SNAP IS ON" } else { "SNAP IS OFF" }), (Do::Lamp, "LAMP"), (Do::Faster, "TIME"), (Do::Sleep, "SLEEP")];
+                let others = [(Do::Guide, "PLANT GUIDE"), (Do::Harvest, "HARVEST"), (Do::Remove, "REMOVE"), (Do::Undo, "UNDO"), (Do::Snap, if g.settings.snap { "SNAP IS ON" } else { "SNAP IS OFF" }), (Do::Lamp, "LAMP"), (Do::Faster, "TIME")];
                 all.extend(others.map(|(what, word)| (g.prompt(what), word)));
                 all.push((if g.pad { "START" } else { "ESC" }.into(), "MENU"));
             }
@@ -190,6 +196,8 @@ fn of_book(says: Says, g: &Game, b: &Reading) -> String {
         Says::BookMoreOf => "+".into(),
         Says::BookWant(i) => line_at(i).and_then(|l| b.steps(l, cart)).map_or(String::new(), |n| n.to_string()),
         Says::BookSaid => b.said.clone(),
+        Says::BookSorts => format!("[{}]  SORT BY", if g.pad { label(GamepadButton::West) } else { "R" }),
+        Says::BookSort(by) => b.sort.says(by).into(),
         Says::BookHelp => {
             let count = if b.can_count(p, cart) { "LEFT RIGHT HOW MANY   " } else { "" };
             let back = if g.pad { label(GamepadButton::East) } else { "ESC OR RIGHT CLICK" };

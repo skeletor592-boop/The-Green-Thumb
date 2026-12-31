@@ -13,7 +13,7 @@ cargo run --release -p sill
 |---|---|---|
 | Walk, look | W A S D, mouse | sticks |
 | Use the tool | click (hold for soil and water) or E | RT |
-| Choose pots, soil, seeds, cans, hands, shelves, hooks or lights | right click or Q: the ring opens; mouse or wheel, click | LB: the ring opens; stick, A or RT |
+| Choose pots, soil, seeds, cans, fertilizer, hands, shelves, hooks or lights | right click or Q: the ring opens; point and click, or hold the button, pull to a thing and let go; or wheel | LB: the ring opens; stick, A or RT |
 | The next of the ten boxes; turn the pot in your hands | wheel, or [ and ] | D-pad left, right |
 | Snapping on or off: pots and shelves line up in rows, pots turn by eighths | V | A |
 | Plant encyclopedia | G or Tab | RB |
@@ -21,7 +21,8 @@ cargo run --release -p sill
 | Harvest, remove (it asks first), undo | H, X, Z | X, Y, B |
 | Lamp of this room | F | D-pad up |
 | Faster time | T | D-pad down |
-| Sleep till morning | N | Select |
+| Sleep till morning | look at the bed in the bedroom, left click | the same with RT |
+| In the shop: put it in order by name, price or what you have | click on the buttons, or R | X |
 | Crouch, hurry | C, Shift | right stick, left stick |
 | Menu | Escape | Start |
 
@@ -52,10 +53,16 @@ The **yard** can be walked, and seeds go straight into the soil of its beds. Pot
 The intro is not a video: `film.rs` plays it in the house itself. Any key ends it, and it can be turned
 off under **GRAPHICS SETTINGS**.
 
-It starts on the whole screen. **RESOLUTION** lists what the monitor can show in its own shape; the
+It starts on the whole screen. **RESOLUTION** lists what the monitor can show in its own shape, and the usual smaller sizes; the
 house is drawn at that size and fills the screen, while the words stay sharp.
 
 A loading screen comes first: all shaders are made behind it (`scene/ready.rs`), so that nothing stutters later.
+
+## Fertilizer
+
+Bought in the shop, one package for one pot, and only one at a time in a pot. Each works for some days
+(`foods.rs`): plant food and slow pellets make a plant grow faster, bloom booster doubles what is picked,
+seaweed tonic makes a sick plant well, and worm castings also keep the soil damp.
 
 ## Money, parcels and the storage room
 
@@ -99,6 +106,7 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | **The rules, without a picture** | |
 | `play.rs` | walking, pots, soil, seeds, water, and how plants fare; `play/guests.rs`: what others do in the house; `play/keep.rs`: the house as text; `play/shelving.rs`, `play/trade.rs`: putting up shelves, and selling, ordering and parcels |
 | `shelves.rs`, `soils.rs`, `cans.rs`, `stock.rs` | the kinds of shelves, hooks and lights, of soil and of cans; what is owned, what it costs, and parcels |
+| `foods.rs` | the kinds of fertilizer: what each does and for how long |
 | `books.rs`, `plants/guide.rs` | what the computer, the storage list and the encyclopedia show |
 | `plants.rs`, `house.rs` (`house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes), where, in what light, and how all of it is shaped |
 | `coop.rs` | several people in one house; `coop/wire.rs`: what they say to one another, as bytes |
