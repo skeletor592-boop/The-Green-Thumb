@@ -94,7 +94,11 @@ impl Film {
     pub fn begin(kept: Play, house: &House, light: &Light) -> (Self, Play) {
         let mut stage = Play::new(house, light);
         stage.pots.clear();
+        stage.shelves.clear();
         for (i, (kind, at, species)) in HOUSEHOLD.into_iter().enumerate() {
+            if kind.hangs() {
+                stage.hook_for(at, house);
+            }
             let mut pot = stage.fresh(kind, at);
             (pot.soil, pot.wet, pot.plant) = (1.0, 0.7, Some(Plant::new(species, 1.0, 11 + i as u32 * 5)));
             stage.stand(pot, house, light);

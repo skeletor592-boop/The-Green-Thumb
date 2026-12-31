@@ -1,135 +1,267 @@
-//! Choosing what to have in the hand: one button, and everything there is branches out before the
-//! player. Pots and seeds are branches of their own, with each kind on a twig.
+//! Choosing what to have in the hand: a ring opens around the middle of the view, cut into a wedge for
+//! each group of things. What a group holds stands in an arc outside of its wedge.
 //!
-//! This is where the twigs are and which is chosen; `scene/twigs.rs` draws them.
+//! This is where everything is and which is chosen; `scene/ring.rs` draws it.
 
-use crate::{plants::{PotKind, Species}, play::{DRY, Pick, Play, SOIL_FOR_SEED, Tool}};
+use crate::{
+    plants::{PotKind, Species},
+    play::{DRY, Pick, Play, SOIL_FOR_SEED, Tool},
+    shelves::{Family, ShelfKind},
+    stock::Item,
+};
 use glam::Vec2;
-use std::f32::consts::PI;
+use std::f32::consts::TAU;
 
-/// How far the pointer has to move away from the middle to mean something.
-const MEANT: f32 = 0.3;
-
-/// What branches out just now.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Chooser {
-    /// The tool whose kinds are shown; none on the first branches.
-    pub of: Option<Tool>,
-    /// Which twig is chosen, from the left.
-    pub at: usize,
-    /// Where the pointer is, up and right of the middle.
-    pointer: Vec2,
+/// The wedges, from the top on clockwise.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Group {
+    Pots,
+    Soil,
+    Seeds,
+    Water,
+    Hands,
+    Shelves,
+    Hooks,
+    Lights,
 }
 
-/// How many kinds of a tool there are to choose from; none if there is only the tool.
-pub fn kinds(of: Tool) -> Option<usize> {
-    match of {
-        Tool::Pots => Some(PotKind::ALL.len()),
-        Tool::Seeds => Some(Species::ALL.len()),
-        _ => None,
+impl Group {
+    pub const ALL: [Group; 8] = [Group::Pots, Group::Soil, Group::Seeds, Group::Water, Group::Hands, Group::Shelves, Group::Hooks, Group::Lights];
+
+    pub fn tool(self) -> Tool {
+        match self {
+            Group::Pots => Tool::Pots,
+            Group::Soil => Tool::Soil,
+            Group::Seeds => Tool::Seeds,
+            Group::Water => Tool::Water,
+            Group::Hands => Tool::Hands,
+            Group::Shelves | Group::Hooks | Group::Lights => Tool::Shelves,
+        }
+    }
+
+    /// What it holds. Nothing if it is only the one thing.
+    pub fn items(self) -> Vec<Item> {
+        let fittings = |f: Family| f.kinds().map(|i| Item::Shelf(ShelfKind::ALL[i])).collect();
+        match self {
+            Group::Pots => PotKind::ALL.map(Item::Pot).to_vec(),
+            Group::Seeds => Species::ALL.map(Item::Seeds).to_vec(),
+            Group::Shelves => fittings(Family::Shelves),
+            Group::Hooks => fittings(Family::Hooks),
+            Group::Lights => fittings(Family::Lights),
+            _ => Vec::new(),
+        }
+    }
+
+    fn at(self) -> usize {
+        Self::ALL.iter().position(|g| *g == self).unwrap_or(0)
+    }
+
+    /// The group that what is in the hand belongs to.
+    fn of(p: &Play) -> Self {
+        match p.tool {
+            Tool::Pots => Group::Pots,
+            Tool::Soil => Group::Soil,
+            Tool::Seeds => Group::Seeds,
+            Tool::Water => Group::Water,
+            Tool::Hands => Group::Hands,
+            Tool::Shelves => match ShelfKind::ALL[p.shelf_kind].def().family {
+                Family::Shelves => Group::Shelves,
+                Family::Hooks => Group::Hooks,
+                Family::Lights => Group::Lights,
+            },
+        }
     }
 }
 
-/// Where twig `i` of `many` ends: a fan about the middle, half as high as it is wide.
-pub fn twig(i: usize, many: usize) -> Vec2 {
-    /// As much of the half circle is left free at either side.
-    const EDGE: f32 = 0.05;
-    let t = if many < 2 { 0.5 } else { i as f32 / (many - 1) as f32 };
-    let turn = PI * (1.0 - EDGE - t * (1.0 - 2.0 * EDGE));
-    Vec2::new(turn.cos() * 1.35, turn.sin())
+/// How far out everything is, as parts of the whole: the hole ends, the wedges end, the arc begins.
+pub const HOLE: f32 = 0.36;
+pub const WEDGES: f32 = 0.67;
+pub const ARC: f32 = 0.70;
+/// The pointer goes over from the wedges to the arc, and back a little further in, so that a shaking
+/// hand does not go to and fro.
+const OUT: f32 = 0.72;
+const BACK: f32 = 0.62;
+/// Radians a wedge is wide, and at most one thing in the arc.
+pub const WEDGE: f32 = TAU / Group::ALL.len() as f32;
+const TILE: f32 = 0.297;
+
+/// The way an angle points: 0 is up, and it grows clockwise.
+pub fn way(angle: f32) -> Vec2 {
+    let (sin, cos) = angle.sin_cos();
+    Vec2::new(sin, cos)
+}
+
+pub fn wedge(group: usize) -> f32 {
+    group as f32 * WEDGE
+}
+
+/// The middle of a tile of the arc, and how wide each is, for so many beside a wedge.
+pub fn tile(group: usize, at: usize, many: usize) -> (f32, f32) {
+    let wide = TILE.min(TAU / many.max(1) as f32);
+    (wedge(group) + (at as f32 - (many as f32 - 1.0) * 0.5) * wide, wide)
+}
+
+/// What is open just now.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Chooser {
+    pub group: Group,
+    /// Which thing in its arc is chosen; none while it is still about the wedges.
+    pub inside: Option<usize>,
+    /// Where the pointer is, right and up of the middle. The arc ends at 1.
+    pointer: Vec2,
 }
 
 impl Chooser {
     /// Opens on what suits the pot that is looked at.
     pub fn open(p: &Play) -> Self {
-        let tool = match p.aimed() {
+        let group = match p.aimed() {
             Some(pot) => match &pot.plant {
-                Some(plant) if !plant.dead && pot.wet < DRY * 2.0 => Tool::Water,
-                Some(_) => Tool::Hands,
-                None if pot.soil < SOIL_FOR_SEED => Tool::Soil,
-                None => Tool::Seeds,
+                Some(plant) if !plant.dead && pot.wet < DRY * 2.0 => Group::Water,
+                Some(_) => Group::Hands,
+                None if pot.soil < SOIL_FOR_SEED => Group::Soil,
+                None => Group::Seeds,
             },
-            None => p.tool,
+            None => Group::of(p),
         };
-        Self { of: None, at: Tool::ALL.iter().position(|t| *t == tool).unwrap_or(0), pointer: Vec2::ZERO }
+        Self { group, inside: None, pointer: Vec2::ZERO }
     }
 
-    pub fn many(&self) -> usize {
-        self.of.and_then(kinds).unwrap_or(Tool::ALL.len())
+    /// Where in its arc what was last used of a group is.
+    fn last(group: Group, p: &Play) -> usize {
+        let now = match group {
+            Group::Pots => Item::Pot(PotKind::ALL[p.pot_kind]),
+            Group::Seeds => Item::Seeds(Species::ALL[p.seed_kind]),
+            _ => Item::Shelf(ShelfKind::ALL[p.shelf_kind]),
+        };
+        group.items().iter().position(|i| *i == now).unwrap_or(0)
     }
 
-    /// What the chosen twig holds.
-    pub fn pick(&self) -> Pick {
-        match self.of {
-            Some(tool) => Pick { tool, kind: Some(self.at) },
-            None => Pick { tool: Tool::ALL[self.at.min(Tool::ALL.len() - 1)], kind: None },
-        }
+    /// The thing that is chosen, if it is one of several.
+    pub fn item(&self) -> Option<Item> {
+        self.group.items().get(self.inside?).copied()
     }
 
-    /// Moves the pointer. The twig nearest to where it points is chosen.
+    fn pick(&self) -> Pick {
+        let kind = self.item().and_then(|item| match item {
+            Item::Pot(k) => PotKind::ALL.iter().position(|x| *x == k),
+            Item::Seeds(s) => Species::ALL.iter().position(|x| *x == s),
+            Item::Shelf(k) => ShelfKind::ALL.iter().position(|x| *x == k),
+            Item::Soil => None,
+        });
+        Pick { tool: self.group.tool(), kind }
+    }
+
+    /// Moves the pointer. In the ring it chooses a wedge; further out, a thing in the arc of that one.
     pub fn point(&mut self, by: Vec2) {
-        self.pointer = (self.pointer + by).clamp_length_max(1.0);
-        if self.pointer.length() < MEANT {
+        // (A mouse that lies still has nothing to say while a stick or the keys choose.)
+        if by == Vec2::ZERO {
             return;
         }
-        let way = self.pointer.normalize_or_zero();
-        let near = |i: usize| twig(i, self.many()).normalize_or_zero().dot(way);
-        self.at = (0..self.many()).max_by(|a, b| near(*a).total_cmp(&near(*b))).unwrap_or(self.at);
+        self.pointer = (self.pointer + by).clamp_length_max(1.0);
+        let far = self.pointer.length();
+        if self.inside.is_some() && far < BACK {
+            self.inside = None;
+        }
+        if self.inside.is_none() {
+            if far < HOLE {
+                return;
+            }
+            self.group = nearest(self.pointer, Group::ALL.len(), wedge).map_or(self.group, |i| Group::ALL[i]);
+        }
+        if far > OUT {
+            self.aim(self.pointer);
+        }
     }
 
-    /// A stick points for itself, without going there bit by bit.
+    /// Chooses in the arc by the way it lies.
+    fn aim(&mut self, at: Vec2) {
+        let many = self.group.items().len();
+        if many > 0 {
+            self.inside = nearest(at, many, |i| tile(self.group.at(), i, many).0);
+        }
+    }
+
+    /// A stick points for itself, without going there bit by bit. It stays where it is, in the ring
+    /// or in the arc: a press leads from one to the other.
     pub fn stick(&mut self, at: Vec2) {
-        if at.length() > MEANT {
-            self.pointer = Vec2::ZERO;
-            self.point(at);
+        /// How far a stick has to be pushed to mean something.
+        const MEANT: f32 = 0.45;
+        if at.length() < MEANT {
+            return;
+        }
+        self.pointer = Vec2::ZERO;
+        match self.inside {
+            Some(_) => self.aim(at),
+            None => self.group = nearest(at, Group::ALL.len(), wedge).map_or(self.group, |i| Group::ALL[i]),
         }
     }
 
     pub fn step(&mut self, by: i32) {
-        self.at = (self.at as i32 + by).rem_euclid(self.many() as i32) as usize;
-        self.pointer = Vec2::ZERO;
+        let round = |at: usize, many: usize| (at as i32 + by).rem_euclid(many as i32) as usize;
+        match self.inside {
+            Some(at) => {
+                let at = round(at, self.group.items().len());
+                self.inside = Some(at);
+                // The pointer goes with it, or the next small movement would leap back.
+                self.pointer = way(tile(self.group.at(), at, self.group.items().len()).0) * 0.85;
+            }
+            None => (self.group, self.pointer) = (Group::ALL[round(self.group.at(), Group::ALL.len())], Vec2::ZERO),
+        }
     }
 
-    /// Takes what is chosen. Nothing yet, if that branches out itself.
+    /// Takes what is chosen. Nothing yet, if that is a group of several.
     pub fn take(&mut self, p: &Play) -> Option<Pick> {
-        let pick = self.pick();
-        if self.of.is_none() && kinds(pick.tool).is_some() {
-            let now = if pick.tool == Tool::Pots { p.pot_kind } else { p.seed_kind };
-            *self = Self { of: Some(pick.tool), at: now, pointer: Vec2::ZERO };
+        if self.inside.is_none() && !self.group.items().is_empty() {
+            self.inside = Some(Self::last(self.group, p));
+            self.step(0);
             return None;
         }
-        Some(pick)
+        Some(self.pick())
     }
 
-    /// Back to the first branches. False from there: then it closes.
+    /// Back to the wedges. False from there: then it closes.
     pub fn back(&mut self) -> bool {
-        let Some(tool) = self.of.take() else { return false };
-        self.step(0);
-        self.at = Tool::ALL.iter().position(|t| *t == tool).unwrap_or(0);
-        true
+        self.pointer = Vec2::ZERO;
+        self.inside.take().is_some()
     }
 
     /// The name of what is chosen, and a few words about it.
     pub fn says(&self, p: &Play) -> (String, String) {
-        let of = |a: &str, b: String| (a.to_string(), b);
-        match self.pick() {
-            Pick { tool: Tool::Pots, kind: Some(i) } => {
-                let kind = PotKind::ALL[i];
-                let d = kind.def();
+        let Some(item) = self.item() else {
+            let (name, about) = match self.group {
+                Group::Pots => ("POTS", "SET ONE OUT, THEN FILL IT WITH SOIL".into()),
+                Group::Soil => ("SOIL", format!("{:.0} LITRES LEFT, TO FILL A POT WITH", p.stock.soil)),
+                Group::Seeds => ("SEEDS", format!("{} PLANTS TO GROW", Species::ALL.len())),
+                Group::Water => ("WATERING CAN", format!("{:.0}% FULL. FILL IT AT A TAP", p.can * 100.0)),
+                Group::Hands => ("HANDS", "MOVE POTS AND SHELVES, HARVEST".into()),
+                Group::Shelves => ("SHELVES", "TO STAND POTS ON".into()),
+                Group::Hooks => ("HOOKS", "TO HANG POTS FROM, INSIDE".into()),
+                Group::Lights => ("GROW LIGHTS", "MAKE A DARK CORNER BRIGHT FOR PLANTS".into()),
+            };
+            return (name.into(), about);
+        };
+        let left = match p.stock.count(item) {
+            0 => "NONE LEFT: ORDER MORE ON THE COMPUTER".to_string(),
+            n => format!("{n} LEFT"),
+        };
+        let (name, about) = match item {
+            Item::Pot(k) => {
+                let d = k.def();
                 let size = if d.radius < 0.075 { "SMALL" } else if d.radius < 0.13 { "MEDIUM" } else { "LARGE" };
-                of(d.name, if kind.hangs() { "HANGS FROM THE CEILING".into() } else { size.into() })
+                (d.name, if k.hangs() { "HANGS FROM A HOOK".into() } else { size.to_string() })
             }
-            Pick { tool: Tool::Seeds, kind: Some(i) } => {
-                let s = Species::ALL[i].def();
-                of(s.name, format!("{}.  ABOUT {} DAYS", s.likes, s.days))
-            }
-            Pick { tool: Tool::Pots, .. } => of("POTS", format!("{} KINDS TO SET OUT", PotKind::ALL.len())),
-            Pick { tool: Tool::Seeds, .. } => of("SEEDS", format!("{} PLANTS TO GROW", Species::ALL.len())),
-            Pick { tool: Tool::Soil, .. } => of("SOIL", "TO FILL A POT WITH".into()),
-            Pick { tool: Tool::Water, .. } => of("WATERING CAN", format!("{:.0}% FULL", p.can * 100.0)),
-            Pick { tool: Tool::Hands, .. } => of("HANDS", "TO MOVE A POT".into()),
-        }
+            Item::Seeds(s) => (s.def().name, format!("{}.  ABOUT {} DAYS", s.def().likes, s.def().days)),
+            Item::Shelf(k) => (k.def().name, k.def().about.into()),
+            Item::Soil => ("SOIL", String::new()),
+        };
+        (name.into(), format!("{left}.  {about}"))
     }
+}
+
+/// Which of several angles a point lies nearest to.
+fn nearest(at: Vec2, many: usize, angle: impl Fn(usize) -> f32) -> Option<usize> {
+    let at = at.try_normalize()?;
+    (0..many).max_by(|a, b| way(angle(*a)).dot(at).total_cmp(&way(angle(*b)).dot(at)))
 }
 
 #[cfg(test)]
@@ -138,32 +270,65 @@ mod tests {
     use crate::{game::Home, testing::{home, look_from}};
     use glam::Vec3;
 
+    const ALL_THERE_IS: usize = 3 + PotKind::ALL.len() + Species::ALL.len() + ShelfKind::ALL.len();
+
+    /// Straight to a thing: with the mouse out through its wedge, and with a stick by way of a press.
     #[test]
     fn everything_can_be_had_by_pointing_at_it() {
         let Home { house, light } = home();
         let p = Play::new(house, light);
-        let mut had = Vec::new();
-        for i in 0..Tool::ALL.len() {
-            let mut c = Chooser::open(&p);
-            c.stick(twig(i, c.many()).normalize());
-            assert_eq!(c.at, i);
-            match c.take(&p) {
-                Some(pick) => had.push(pick),
-                None => {
-                    for k in 0..c.many() {
-                        // With the mouse it is a way, not a leap.
-                        c.pointer = Vec2::ZERO;
-                        for _ in 0..12 {
-                            c.point(twig(k, c.many()).normalize() * 0.1);
+        for mouse in [true, false] {
+            let mut had = Vec::new();
+            for (g, group) in Group::ALL.into_iter().enumerate() {
+                let many = group.items().len();
+                for k in 0..many.max(1) {
+                    let mut c = Chooser::open(&p);
+                    if mouse {
+                        for _ in 0..5 {
+                            c.point(way(wedge(g)) * 0.1);
                         }
-                        assert_eq!(c.at, k);
-                        had.push(c.take(&p).expect("a kind"));
+                        assert_eq!((c.group, c.inside), (group, None));
+                        // Out into the arc, and along it to the tile.
+                        for _ in 0..5 {
+                            c.point(way(wedge(g)) * 0.1);
+                        }
+                        if many > 0 {
+                            assert!(c.inside.is_some());
+                            for _ in 0..2 * many {
+                                let at = c.inside.expect("in the arc");
+                                let to = way(tile(g, if at < k { at + 1 } else if at > k { at - 1 } else { k }, many).0);
+                                c.point(to * 0.95 - c.pointer);
+                            }
+                        }
+                    } else {
+                        c.stick(way(wedge(g)));
+                        assert_eq!((c.group, c.inside), (group, None));
+                        if many > 0 {
+                            assert!(c.take(&p).is_none());
+                            c.stick(way(tile(g, k, many).0));
+                            c.point(Vec2::ZERO);
+                        }
                     }
-                    assert!(c.back() && c.at == i && !c.back());
+                    let pick = c.take(&p).expect("a thing");
+                    assert_eq!(pick.tool, group.tool());
+                    assert!(!had.contains(&pick), "{pick:?} twice");
+                    had.push(pick);
+                    assert!(c.back() == (many > 0) && !c.back());
                 }
             }
+            assert_eq!(had.len(), ALL_THERE_IS);
         }
-        assert_eq!(had.len(), 3 + PotKind::ALL.len() + Species::ALL.len());
+    }
+
+    #[test]
+    fn no_tile_lies_on_another() {
+        for (g, group) in Group::ALL.into_iter().enumerate() {
+            let many = group.items().len();
+            assert!(many as f32 * TILE <= TAU + 0.001, "{group:?}: {many}");
+            if many > 1 {
+                assert!((tile(g, 1, many).0 - tile(g, 0, many).0 - tile(g, 0, many).1).abs() < 1e-4);
+            }
+        }
     }
 
     #[test]
@@ -173,26 +338,28 @@ mod tests {
         look_from(&mut p, Vec3::new(9.0, 0.0, 1.9), Vec3::new(9.0, 0.92, 3.2));
         p.step(&crate::play::Wish { pick: Some(Pick { tool: Tool::Hands, kind: None }), ..Default::default() }, house, light, 0.01);
         assert!(p.aimed().is_some());
-        let opens = |p: &Play| Chooser::open(p).pick().tool;
-        assert_eq!(opens(&p), Tool::Soil);
+        assert_eq!(Chooser::open(&p).group, Group::Soil);
         let id = p.aimed().expect("the empty pot").id;
         let pot = p.pots.iter_mut().find(|x| x.id == id).expect("it");
         pot.soil = 1.0;
-        assert_eq!(opens(&p), Tool::Seeds);
+        assert_eq!(Chooser::open(&p).group, Group::Seeds);
     }
 
     #[test]
     fn it_goes_round_and_says_something_of_everything() {
         let Home { house, light } = home();
         let p = Play::new(house, light);
-        for of in [None, Some(Tool::Pots), Some(Tool::Seeds)] {
-            let mut c = Chooser { of, at: 0, pointer: Vec2::ZERO };
-            for _ in 0..c.many() {
+        for group in Group::ALL {
+            for inside in std::iter::once(None).chain((0..group.items().len()).map(Some)) {
+                let c = Chooser { group, inside, pointer: Vec2::ZERO };
                 let (name, about) = c.says(&p);
-                assert!(!name.is_empty() && !about.is_empty());
-                c.step(1);
+                assert!(!name.is_empty() && !about.is_empty() && about.len() < 90, "{about}");
+                let mut round = c;
+                for _ in 0..if inside.is_some() { group.items().len() } else { Group::ALL.len() } {
+                    round.step(1);
+                }
+                assert_eq!((round.group, round.inside), (c.group, c.inside));
             }
-            assert_eq!(c.at, 0);
         }
     }
 }

@@ -3,20 +3,27 @@
 
 use crate::{
     coop::{Act, Person, rounded},
-    house::{HIGH, House, Room, Solid, Tap, cast, enters},
+    house::{HIGH, Hit, House, Room, Solid, Tap, cast, enters},
     light::Light,
     plants::{PotKind, Species},
     shape::{mix, smooth},
+    shelves::{Glow, Shelf, ShelfKind},
+    stock::{Item, List, Parcel, Stock},
 };
 use glam::{Vec2, Vec3};
 
 mod guests;
 mod keep;
+mod shelving;
+mod trade;
+
+pub use trade::PARCEL;
 #[cfg(test)]
 mod tests;
 
-/// Seconds a day takes at the usual speed.
-pub const DAY: f32 = 240.0;
+/// Minutes in a day, and seconds a day takes at the usual speed: one for every minute.
+pub const MINUTES: f32 = 24.0 * 60.0;
+pub const DAY: f32 = MINUTES;
 /// How many times faster time can go.
 pub const SPEEDS: [f32; 3] = [1.0, 6.0, 30.0];
 /// Pots there may be, so that weak machines keep up.
@@ -33,6 +40,9 @@ pub const DRY: f32 = 0.13;
 pub const SWAMP: f32 = 1.08;
 /// The most water a pot takes.
 pub const BRIMFUL: f32 = 1.3;
+/// Nobody gets nearer than that to the outermost walls: `x` and `z`, in metres.
+const MARGIN: f32 = 0.35;
+const FAR_CORNER: Vec2 = Vec2::new(18.65, 13.05);
 /// The hour a night's sleep ends.
 const MORNING: f32 = 7.0;
 
@@ -43,10 +53,11 @@ pub enum Tool {
     Seeds,
     Water,
     Hands,
+    Shelves,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 5] = [Tool::Pots, Tool::Soil, Tool::Seeds, Tool::Water, Tool::Hands];
+    pub const ALL: [Tool; 6] = [Tool::Pots, Tool::Soil, Tool::Seeds, Tool::Water, Tool::Hands, Tool::Shelves];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -55,6 +66,7 @@ impl Tool {
             Tool::Seeds => "SEEDS",
             Tool::Water => "WATER",
             Tool::Hands => "HANDS",
+            Tool::Shelves => "SHELVES",
         }
     }
 }
@@ -79,6 +91,8 @@ pub struct Pot {
     pub id: u32,
     pub kind: PotKind,
     pub at: Vec3,
+    /// Radians it was turned about the vertical.
+    pub turn: f32,
     /// 0 empty, 1 full.
     pub soil: f32,
     /// 0 dust, 1 all it can hold; more than that stands in it.
@@ -104,6 +118,8 @@ pub struct Wish {
     pub pick: Option<Pick>,
     /// The next kind of pot or seed (1), or the one before (-1).
     pub kind_by: i32,
+    /// What is put down lines up in rows, and turns by eighths.
+    pub snap: bool,
     pub harvest: bool,
     pub remove: bool,
     pub undo: bool,
@@ -131,6 +147,12 @@ pub enum Heard {
     Harvest,
     Lamp,
     Refuse,
+    /// The doorbell: a parcel has come.
+    Bell,
+    /// A parcel torn open.
+    Open,
+    /// Money came in, or went.
+    Till,
     Step(Floor),
 }
 
@@ -149,7 +171,7 @@ impl Floor {
         let rug = |s: &Solid| s.flat && (s.hi - s.lo).x.min((s.hi - s.lo).z) > WIDE && p.x > s.lo.x && p.x < s.hi.x && p.z > s.lo.z && p.z < s.hi.z;
         match Room::at(p) {
             _ if house.solids.iter().any(rug) => Floor::Rug,
-            Some(Room::Bathroom | Room::Sunroom) => Floor::Tiles,
+            Some(Room::Bathroom | Room::Sunroom | Room::Hall | Room::Porch) => Floor::Tiles,
             _ => Floor::Boards,
         }
     }
@@ -170,6 +192,46 @@ impl Pours {
     pub const ALL: [Pours; 4] = [Pours::Nothing, Pours::Water, Pours::Soil, Pours::Tap];
 }
 
+/// Something done in a moment, for others to see.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Deed {
+    #[default]
+    Nothing,
+    /// Set something down, or put it up.
+    Set,
+    Lift,
+    Sow,
+    Harvest,
+    Clear,
+    Lamp,
+    Open,
+}
+
+impl Deed {
+    pub const ALL: [Deed; 8] = [Deed::Nothing, Deed::Set, Deed::Lift, Deed::Sow, Deed::Harvest, Deed::Clear, Deed::Lamp, Deed::Open];
+    /// Seconds a hand takes to reach out and come back.
+    pub const TAKES: f32 = 0.7;
+
+    /// How far out the hand is, so long after it began: 0 to 1 and back.
+    pub fn reach(since: f32) -> f32 {
+        let t = (since / Self::TAKES).clamp(0.0, 1.0);
+        // Out quickly, and back at leisure.
+        if t < 0.35 { smooth(t / 0.35) } else { 1.0 - smooth((t - 0.35) / 0.65) }
+    }
+
+    pub fn heard(self) -> Option<Heard> {
+        Some(match self {
+            Deed::Nothing => return None,
+            Deed::Set | Deed::Clear => Heard::Thud,
+            Deed::Lift => Heard::Lift,
+            Deed::Sow => Heard::Sow,
+            Deed::Harvest => Heard::Harvest,
+            Deed::Lamp => Heard::Lamp,
+            Deed::Open => Heard::Open,
+        })
+    }
+}
+
 /// Where somebody is and what they are at, for others to see.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Body {
@@ -178,7 +240,37 @@ pub struct Body {
     pub pitch: f32,
     pub crouched: bool,
     pub tool: Tool,
+    /// Which seeds are in the hand, by their place among all.
+    pub seed_kind: u8,
     pub pours: Pours,
+    /// How full their can is.
+    pub can: f32,
+    /// They sit at the computer.
+    pub typing: bool,
+    /// The last thing they did, and how many they have done: when that changes, it is a new one.
+    pub deed: Deed,
+    pub deeds: u8,
+    /// Where they poured last, or did something.
+    pub onto: Vec3,
+    /// How the pot they carry is turned.
+    pub turn: f32,
+}
+
+/// Something in the house that is used by looking at it, whatever is in the hand.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Thing {
+    Computer,
+    Storage,
+    Parcel(u32),
+}
+
+/// Where a shelf in the hand would go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShelfGhost {
+    pub kind: ShelfKind,
+    pub at: Vec3,
+    pub turn: u8,
+    pub fits: bool,
 }
 
 /// Where a pot in the hand would go.
@@ -237,6 +329,32 @@ pub struct Play {
     /// Said to everybody.
     pub spread: Vec<String>,
     pub others: Vec<Person>,
+    /// Heard in this step from elsewhere, by way of the network.
+    pub heard_from_afar: Vec<Heard>,
+    /// What lies in the storage room, and what was ordered.
+    pub stock: Stock,
+    pub parcels: Vec<Parcel>,
+    pub shelves: Vec<Shelf>,
+    pub shelf_kind: usize,
+    /// What shelves and parcels are in the way of, and whose number each box has.
+    built: Vec<(u32, Solid)>,
+    pub shelf_ghost: Option<ShelfGhost>,
+    /// The shelf looked at, and whatever else can be used.
+    pub aim_shelf: Option<u32>,
+    pub thing: Option<Thing>,
+    /// The computer or the storage was used in this step.
+    pub called: Option<Thing>,
+    /// They sit at the computer.
+    pub typing: bool,
+    pub deed: Deed,
+    pub deeds: u8,
+    /// Seconds since the last deed.
+    pub since_deed: f32,
+    pub onto: Vec3,
+    /// Days that have gone by but are too short to be added to `time`, and those in which nothing
+    /// has grown yet.
+    owed: f32,
+    ungrown: f32,
     /// Pots that guests carry about: whose seat, the pot, and where it stood.
     lifted: Vec<(u8, Pot, Vec3)>,
     /// In somebody else's house, where time and growing are the host's business.
@@ -286,6 +404,13 @@ impl Pot {
     }
 }
 
+/// Metres between the places that things snap to.
+const GRID: f32 = 0.1;
+
+fn snapped(x: f32) -> f32 {
+    (x / GRID).round() * GRID
+}
+
 /// Plants that drink less than this store water, and mind drought little and wet feet a lot.
 const TOUGH: f32 = 0.5;
 
@@ -294,7 +419,9 @@ impl Play {
         let mut p = Self {
             pots: Vec::new(), carried: None, time: 1.0 + 9.5 / 24.0, speed: 0, can: 1.0, lamps: Vec::new(),
             feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, going: Vec2::ZERO, paces: 0.0,
-            tool: Tool::Pots, pot_kind: 0, seed_kind: 0, aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), lifted: Vec::new(), guest: false,
+            tool: Tool::Pots, pot_kind: 0, seed_kind: 0, aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
+            stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, aim_shelf: None, thing: None, called: None, typing: false,
+            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false,
         };
         // Somebody lived here before: two plants that are used to being forgotten, and an empty pot.
         for (kind, at, species, age, seed) in [
@@ -302,6 +429,9 @@ impl Play {
             (PotKind::Stone, Vec3::new(0.42, 0.0, 4.62), Some(Species::SnakePlant), 0.85, 9),
             (PotKind::Terracotta, Vec3::new(9.0, 0.86, 3.2), None, 0.0, 0),
         ] {
+            if kind.hangs() {
+                p.hook_for(at, house);
+            }
             let mut pot = p.fresh(kind, at);
             if let Some(species) = species {
                 (pot.soil, pot.wet, pot.plant) = (1.0, 0.8, Some(Plant::new(species, age, seed)));
@@ -313,7 +443,7 @@ impl Play {
 
     pub(crate) fn fresh(&mut self, kind: PotKind, at: Vec3) -> Pot {
         self.next_id += 1;
-        Pot { id: self.next_id, kind, at, soil: 0.0, wet: 0.0, plant: None, light: 0.0, toward: Vec3::Z }
+        Pot { id: self.next_id, kind, at, turn: 0.0, soil: 0.0, wet: 0.0, plant: None, light: 0.0, toward: Vec3::Z }
     }
 
     /// Puts a pot down for good, and finds out how bright it is there.
@@ -347,9 +477,44 @@ impl Play {
         self.aim.and_then(|id| self.pot(id))
     }
 
-    /// Light where it stands, with the lamps for plants in the sunroom.
+    /// Light where it stands over the day, with the lamps of the sunroom and grow lights.
     pub fn light_on(&self, p: &Pot) -> f32 {
-        if self.lamps.contains(&Room::Sunroom) && Room::at(p.at) == Some(Room::Sunroom) { p.light.max((p.light + 0.25).min(1.0)) } else { p.light }
+        let own = if self.lamps.contains(&Room::Sunroom) && Room::at(p.at) == Some(Room::Sunroom) { p.light.max((p.light + 0.25).min(1.0)) } else { p.light };
+        // What a grow light adds counts for as much as the sun that is missing.
+        own + (1.0 - own) * self.grow_light(p)
+    }
+
+    /// How much light the grow lights give a pot while they are on, 0 to 1.
+    fn grow_light(&self, p: &Pot) -> f32 {
+        let leaves = p.at + Vec3::Y * p.kind.def().height;
+        self.shelves.iter().filter_map(Shelf::glow).map(|g| g.on(leaves)).fold(0.0, f32::max)
+    }
+
+    /// What a ray meets first, of the house and of what was put up in it.
+    pub fn cast(&self, house: &House, from: Vec3, way: Vec3, most: f32) -> Option<Hit> {
+        let own = cast(&house.solids, from, way, most);
+        let left = own.map_or(most, |h| h.far);
+        // (Only the first so many of `which` are the house's.)
+        let mut best = own;
+        let mut far = left;
+        for (i, (_, s)) in self.built.iter().enumerate() {
+            if let Some((t, k)) = enters(from, way, far, s.lo, s.hi) {
+                let mut normal = Vec3::ZERO;
+                normal[k] = -way[k].signum();
+                far = t;
+                best = Some(Hit { far: t, at: from + way * t, normal, which: house.solids.len() + i });
+            }
+        }
+        best
+    }
+
+    fn solids<'a>(&'a self, house: &'a House) -> impl Iterator<Item = &'a Solid> {
+        house.solids.iter().chain(self.built.iter().map(|b| &b.1))
+    }
+
+    /// Something was done there, for everybody to see.
+    fn does(&mut self, deed: Deed, onto: Vec3) {
+        (self.deed, self.deeds, self.since_deed, self.onto) = (deed, self.deeds.wrapping_add(1), 0.0, onto);
     }
 
     pub fn tell(&mut self, news: impl Into<String>) {
@@ -360,8 +525,8 @@ impl Play {
     /// Lets `days` go by for everything that grows.
     pub fn grow(&mut self, days: f32) {
         let (hour, mut told) = (self.hour(), Vec::new());
-        let lights: Vec<f32> = self.pots.iter().map(|p| self.light_on(p)).collect();
-        for (pot, light) in self.pots.iter_mut().zip(lights) {
+        let lights: Vec<(f32, f32)> = self.pots.iter().map(|p| (self.light_on(p), self.grow_light(p))).collect();
+        for (pot, (light, lamp)) in self.pots.iter_mut().zip(lights) {
             let def = pot.kind.def();
             let thirst = pot.plant.as_ref().filter(|p| !p.dead).map_or(0.4, |p| p.species.def().drinks * (0.45 + 0.55 * p.age));
             // Small pots dry sooner.
@@ -384,7 +549,11 @@ impl Play {
             // Seeds need no light. Later there can be too little, and for some too much.
             let least = s.light.0;
             let fit = if p.age < 0.05 { 1.0 } else { smooth((light - least * 0.35) / (least * 0.75)) * if light > s.light.1 { 0.8 } else { 1.0 } };
-            let sun = if hour > 6.0 && hour < 18.2 { 1.75 } else { 0.12 };
+            /// Growth by day and by night, as parts of what it is over a whole day.
+            const BY_DAY: f32 = 1.75;
+            const BY_NIGHT: f32 = 0.12;
+            // Under a grow light the day is as long as its timer says.
+            let sun = if hour > 6.0 && hour < 18.2 { BY_DAY } else if Glow::ON.contains(&hour) { mix(BY_NIGHT, BY_DAY, lamp) } else { BY_NIGHT };
             let grown = days / s.days * sun * (0.12 + 0.88 * fit) * smooth((wet - 0.04) / 0.14) * if p.health > 0.4 { 1.0 } else { 0.3 };
             p.age = (p.age + grown).min(1.0);
             if p.age > 0.05 {
@@ -439,7 +608,7 @@ impl Play {
         self.going += (want - self.going) * (1.0 - (-11.0 * dt).exp());
         let mut at = Vec2::new(self.feet.x, self.feet.z) + self.going * dt;
         for _ in 0..3 {
-            for s in house.solids.iter().filter(|s| s.hi.y > STEP && s.lo.y < HEAD) {
+            for s in self.solids(house).filter(|s| s.hi.y > STEP && s.lo.y < HEAD) {
                 at = push_out(at, BODY, s.lo, s.hi).unwrap_or(at);
             }
         }
@@ -451,7 +620,7 @@ impl Play {
                 at = from + off.normalize_or(Vec2::X) * least;
             }
         }
-        at = at.clamp(Vec2::splat(0.35), Vec2::new(12.65, 13.05));
+        at = at.clamp(Vec2::splat(MARGIN), FAR_CORNER);
         let gone = at.distance(Vec2::new(self.feet.x, self.feet.z));
         let before = (self.paces * 2.4).floor();
         self.paces += gone * 0.55;
@@ -463,10 +632,10 @@ impl Play {
 
     /// Where a pot of a kind would stand if it were put where the player looks, or why not.
     fn spot(&self, kind: PotKind, house: &House) -> Result<Vec3, &'static str> {
-        let Some(hit) = cast(&house.solids, self.eye(), self.ahead(), REACH + 0.2) else { return Err("LOOK AT A SURFACE NEARBY") };
         if kind.hangs() {
-            return if hit.normal.y < -0.5 && hit.at.y > 2.4 { Ok(hit.at - Vec3::Y * PotKind::ROPE) } else { Err("LOOK UP AND HANG IT FROM THE CEILING") };
+            return self.hook_spot(house);
         }
+        let Some(hit) = self.cast(house, self.eye(), self.ahead(), REACH + 0.2) else { return Err("LOOK AT A SURFACE NEARBY") };
         if hit.normal.y > 0.5 {
             return Ok(hit.at);
         }
@@ -475,7 +644,24 @@ impl Play {
         }
         // Against a wall: at the foot of it.
         let out = hit.at + hit.normal * (kind.def().radius + 0.02);
-        cast(&house.solids, out, Vec3::NEG_Y, 3.0).map(|h| h.at).ok_or("LOOK AT A SURFACE NEARBY")
+        self.cast(house, out, Vec3::NEG_Y, 3.0).map(|h| h.at).ok_or("LOOK AT A SURFACE NEARBY")
+    }
+
+    /// The place nearest to `at` that lies on the rows of what it would stand on. They are counted
+    /// from its middle, so that pots stand in the middle of a narrow board and as far from both ends.
+    fn in_row(&self, kind: PotKind, at: Vec3, house: &House) -> Vec3 {
+        // (A hook is a place of its own.)
+        if kind.hangs() {
+            return at;
+        }
+        let Some(hit) = self.cast(house, at + Vec3::Y * 0.05, Vec3::NEG_Y, 0.1) else { return at };
+        let Some(s) = self.solids(house).nth(hit.which) else { return at };
+        let (middle, half) = ((s.lo + s.hi) * 0.5, (s.hi - s.lo) * 0.5);
+        let on = |x: f32, middle: f32, half: f32| {
+            let most = ((half - kind.def().radius) / GRID).floor().max(0.0) * GRID;
+            middle + (snapped(x - middle)).clamp(-most, most)
+        };
+        Vec3::new(on(at.x, middle.x, half.x), at.y, on(at.z, middle.z, half.z))
     }
 
     /// Moves a pot off whatever it touches, if it can stand there at all.
@@ -487,7 +673,7 @@ impl Play {
         let mut touches = true;
         for _ in 0..6 {
             touches = false;
-            for s in house.solids.iter().filter(|s| !s.flat && s.lo.y < at.y + high && s.hi.y > at.y + 0.012) {
+            for s in self.solids(house).filter(|s| !s.flat && s.lo.y < at.y + high && s.hi.y > at.y + 0.012) {
                 if let Some(free) = push_out(q, r, s.lo, s.hi) {
                     (q, touches) = (free, true);
                 }
@@ -511,7 +697,7 @@ impl Play {
                 return Err("TOO CLOSE TO ANOTHER POT");
             }
         }
-        if !kind.hangs() && cast(&house.solids, at + Vec3::Y * 0.05, Vec3::NEG_Y, 0.09).is_none() {
+        if !kind.hangs() && self.cast(house, at + Vec3::Y * 0.05, Vec3::NEG_Y, 0.09).is_none() {
             return Err("IT WOULD FALL");
         }
         Ok(at)
@@ -531,7 +717,7 @@ impl Play {
                 continue;
             }
             // From the ceiling, or on whatever is there: a table as gladly as the floor.
-            let to = if kind.hangs() { Some(near.with_y(at.y)) } else { cast(&house.solids, near.with_y(at.y.max(0.0) + 0.6), Vec3::NEG_Y, 3.0).filter(|h| h.normal == Vec3::Y).map(|h| h.at) };
+            let to = if kind.hangs() { Some(near.with_y(at.y)) } else { self.cast(house, near.with_y(at.y.max(0.0) + 0.6), Vec3::NEG_Y, 3.0).filter(|h| h.normal == Vec3::Y).map(|h| h.at) };
             if let Some(Ok(to)) = to.map(|to| self.fits(kind, to, house)) {
                 return to;
             }
@@ -542,7 +728,7 @@ impl Play {
     /// The pot the player looks at, or its plant.
     fn look_for(&self, house: &House) -> Option<u32> {
         let (eye, way) = (self.eye(), self.ahead());
-        let mut best = cast(&house.solids, eye, way, REACH).map_or(REACH, |h| h.far + 0.12);
+        let mut best = self.cast(house, eye, way, REACH).map_or(REACH, |h| h.far + 0.12);
         let mut found = None;
         for p in &self.pots {
             // A little larger than it is, to be easy to point at.
@@ -565,25 +751,56 @@ impl Play {
 
     pub fn step(&mut self, w: &Wish, house: &House, light: &Light, dt: f32) {
         self.heard.clear();
+        self.heard.append(&mut self.heard_from_afar);
         self.acts.clear();
         self.spread.clear();
         self.news.1 = (self.news.1 - dt).max(0.0);
         self.walk(w, house, dt);
-        let days = dt / DAY * SPEEDS[self.speed];
-        self.time += days;
-        if !self.guest {
-            self.grow(days);
-        }
+        self.pass(dt);
+        self.deliver(dt);
         self.choose(w);
         self.pours = Pours::Nothing;
-        self.ghost = None;
-        self.aim = if self.carried.is_some() { None } else { self.look_for(house) };
-        if self.carried.is_some() || self.tool == Tool::Pots {
+        (self.ghost, self.shelf_ghost, self.called) = (None, None, None);
+        self.since_deed += dt;
+        self.thing = if self.carried.is_some() { None } else { self.look_for_thing(house) };
+        self.aim = if self.carried.is_some() || self.thing.is_some() { None } else { self.look_for(house) };
+        self.aim_shelf = if self.carried.is_some() || self.thing.is_some() || self.aim.is_some() { None } else { self.look_for_shelf(house) };
+        if let Some(thing) = self.thing {
+            self.use_thing(thing, w);
+        } else if self.carried.is_none() && self.tool == Tool::Shelves {
+            self.put_up(w, house);
+        } else if self.carried.is_none() && self.tool == Tool::Hands && self.aim_shelf.is_some() {
+            self.hint = "TAKE THE SHELF DOWN".into();
+            if w.used {
+                self.take_down(house);
+            }
+        } else if self.carried.is_some() || self.tool == Tool::Pots {
             self.put_down(w, house, light);
         } else {
             self.tend(w, house, dt);
         }
         self.look_after(w, house, light);
+    }
+
+    /// Lets the clock go on, and what grows with it.
+    fn pass(&mut self, dt: f32) {
+        // A frame is so small a part of a day that it would be lost in the rounding of a late one:
+        // what could not be added is added with the next.
+        self.owed += dt / DAY * SPEEDS[self.speed];
+        let before = self.time;
+        self.time += self.owed;
+        let gone = self.time - before;
+        self.owed -= gone;
+        if self.guest {
+            return;
+        }
+        // Growth too would be lost if it came in such crumbs. Once a minute of the house will do.
+        const OFTEN: f32 = 1.0 / MINUTES;
+        self.ungrown += gone;
+        if self.ungrown >= OFTEN {
+            let days = std::mem::take(&mut self.ungrown);
+            self.grow(days);
+        }
     }
 
     fn choose(&mut self, w: &Wish) {
@@ -595,15 +812,24 @@ impl Play {
                 match (pick.tool, pick.kind) {
                     (Tool::Pots, Some(i)) => self.pot_kind = i % PotKind::ALL.len(),
                     (Tool::Seeds, Some(i)) => self.seed_kind = i % Species::ALL.len(),
+                    (Tool::Shelves, Some(i)) => self.shelf_kind = i % ShelfKind::ALL.len(),
                     _ => {}
                 }
                 self.heard.push(Heard::Choose);
             }
         }
-        if w.kind_by != 0 && self.carried.is_none() {
+        if let Some(c) = self.carried.as_mut().filter(|_| w.kind_by != 0) {
+            /// Radians for one notch of the wheel.
+            const NOTCH: f32 = std::f32::consts::TAU / 24.0;
+            const EIGHTH: f32 = std::f32::consts::TAU / 8.0;
+            let to = if w.snap { ((c.pot.turn / EIGHTH).round() + w.kind_by as f32) * EIGHTH } else { c.pot.turn + NOTCH * w.kind_by as f32 };
+            c.pot.turn = to.rem_euclid(std::f32::consts::TAU);
+            self.heard.push(Heard::Choose);
+        } else if w.kind_by != 0 {
             match self.tool {
                 Tool::Pots => self.pot_kind = wrap(self.pot_kind, w.kind_by, PotKind::ALL.len()),
                 Tool::Seeds => self.seed_kind = wrap(self.seed_kind, w.kind_by, Species::ALL.len()),
+                Tool::Shelves => self.shelf_kind = wrap(self.shelf_kind, w.kind_by, ShelfKind::ALL.len()),
                 _ => return,
             }
             self.heard.push(Heard::Choose);
@@ -625,6 +851,7 @@ impl Play {
                     if self.lamps.contains(&room) { self.lamps.retain(|r| *r != room) } else { self.lamps.push(room) }
                     self.acts.push(Act::Lamp(room, self.lamps.contains(&room)));
                     self.heard.push(Heard::Lamp);
+                    self.does(Deed::Lamp, room.lamp().unwrap_or(self.feet));
                 }
             }
         }
@@ -633,7 +860,14 @@ impl Play {
     /// A new pot, or the one that is carried.
     fn put_down(&mut self, w: &Wish, house: &House, light: &Light) {
         let kind = self.carried.as_ref().map_or(PotKind::ALL[self.pot_kind], |c| c.pot.kind);
-        let place = self.spot(kind, house).map(|at| (at, self.fits(kind, at, house)));
+        if self.carried.is_none() && self.stock.count(Item::Pot(kind)) == 0 {
+            self.hint = format!("NO {} LEFT: ORDER ONE ON THE COMPUTER", kind.def().name);
+            if w.used {
+                self.heard.push(Heard::Refuse);
+            }
+            return;
+        }
+        let place = self.spot(kind, house).map(|at| if w.snap { self.in_row(kind, at, house) } else { at }).map(|at| (at, self.fits(kind, at, house)));
         let fits = match place {
             Err(why) => {
                 self.hint = why.into();
@@ -646,7 +880,7 @@ impl Play {
             }
             Ok((_, Ok(at))) => {
                 self.ghost = Some(Ghost { kind, at, fits: true });
-                self.hint = if self.carried.is_some() { "PUT IT DOWN HERE".into() } else { format!("PUT THE {} HERE", kind.def().name) };
+                self.hint = if self.carried.is_some() { if kind.hangs() { "HANG IT HERE" } else { "PUT IT DOWN HERE" }.into() } else { format!("{} THE {} HERE", if kind.hangs() { "HANG" } else { "PUT" }, kind.def().name) };
                 self.aim = None;
                 Some(at)
             }
@@ -657,11 +891,12 @@ impl Play {
         let Some(at) = fits else { return self.heard.push(Heard::Refuse) };
         let pot = match self.carried.take() {
             Some(c) => {
-                self.acts.push(Act::Down { id: c.pot.id, at: rounded(at) });
+                self.acts.push(Act::Down { id: c.pot.id, at: rounded(at), turn: c.pot.turn });
                 Pot { at, ..c.pot }
             }
             None if self.pots.len() >= MOST_POTS => return self.tell("THE HOUSE IS FULL OF POTS"),
             None => {
+                self.stock.take(Item::Pot(kind));
                 let pot = self.fresh(kind, at);
                 self.acts.push(Act::Put { id: pot.id, kind, at: rounded(at) });
                 pot
@@ -669,16 +904,17 @@ impl Play {
         };
         self.stand(pot, house, light);
         self.heard.push(Heard::Thud);
+        self.does(Deed::Set, at);
     }
 
     /// Soil, seeds, water, and picking up.
     fn tend(&mut self, w: &Wish, house: &House, dt: f32) {
-        let tap = self.tool == Tool::Water && self.aim.is_none() && self.at_tap(house).is_some();
-        if tap {
+        let tap = self.at_tap(house).copied().filter(|_| self.tool == Tool::Water && self.aim.is_none());
+        if let Some(tap) = tap {
             self.hint = if self.can >= 1.0 { "THE CAN IS FULL" } else { "HOLD TO FILL THE CAN" }.into();
             if w.using && self.can < 1.0 {
                 self.can = (self.can + dt * FILLS).min(1.0);
-                self.pours = Pours::Tap;
+                (self.pours, self.onto) = (Pours::Tap, tap.stand);
             }
             return;
         }
@@ -689,10 +925,12 @@ impl Play {
                 Tool::Seeds => format!("AIM AT A POT OF SOIL TO SOW {}", species.def().name),
                 Tool::Water if self.can <= 0.0 => "THE CAN IS EMPTY: FILL IT AT A SINK".into(),
                 Tool::Water => "AIM AT A POT TO WATER IT".into(),
-                _ => "AIM AT A POT TO PICK IT UP".into(),
+                _ => "AIM AT A POT OR A SHELF TO TAKE IT".into(),
             };
             return;
         };
+        let seeds = self.stock.count(Item::Seeds(species));
+        let litres = self.pots[i].kind.litres();
         let seed = self.next_id.wrapping_mul(977) + (self.time * 1000.0) as u32 % 9973;
         let pot = &mut self.pots[i];
         // The larger, the longer it takes.
@@ -700,23 +938,29 @@ impl Play {
         match self.tool {
             Tool::Soil if pot.plant.is_some() => self.hint = "SOMETHING GROWS IN IT ALREADY".into(),
             Tool::Soil if pot.soil >= 1.0 => self.hint = "FULL: READY FOR A SEED".into(),
+            Tool::Soil if self.stock.soil <= 0.0 => self.hint = "NO SOIL LEFT: ORDER A BAG ON THE COMPUTER".into(),
             Tool::Soil => {
-                self.hint = "HOLD TO ADD SOIL".into();
+                self.hint = format!("HOLD TO ADD SOIL. {:.0} LITRES LEFT", self.stock.soil.ceil());
                 if w.using {
-                    let by = dt * 0.75 * size.powf(0.6);
+                    // No more than is missing, and no more than there is.
+                    let by = (dt * 0.75 * size.powf(0.6)).min(1.0 - pot.soil).min(self.stock.soil / litres);
+                    self.stock.soil = (self.stock.soil - by * litres).max(0.0);
                     pot.soil = (pot.soil + by).min(1.0);
                     self.acts.push(Act::Soil { id: pot.id, by });
-                    self.pours = Pours::Soil;
+                    (self.pours, self.onto) = (Pours::Soil, pot.at);
                 }
             }
             Tool::Seeds if pot.plant.is_some() => self.hint = "SOMETHING GROWS IN IT ALREADY".into(),
             Tool::Seeds if pot.soil < SOIL_FOR_SEED => self.hint = "IT NEEDS MORE SOIL FIRST".into(),
+            Tool::Seeds if seeds == 0 => self.hint = format!("NO {} SEEDS LEFT: ORDER SOME ON THE COMPUTER", species.def().name),
             Tool::Seeds => {
-                self.hint = format!("SOW {}", species.def().name);
+                self.hint = format!("SOW {}. {seeds} LEFT", species.def().name);
                 if w.used {
                     pot.plant = Some(Plant::new(species, 0.0, seed));
                     self.acts.push(Act::Sow { id: pot.id, species, seed });
-                    let dry = pot.wet < 0.2;
+                    let (dry, at) = (pot.wet < 0.2, pot.at);
+                    self.stock.take(Item::Seeds(species));
+                    self.does(Deed::Sow, at);
                     self.next_id += 1;
                     self.heard.push(Heard::Sow);
                     self.tell(format!("{} SOWN{}", species.def().name, if dry { ". WATER IT TO WAKE IT UP" } else { "" }));
@@ -731,7 +975,7 @@ impl Play {
                     pot.wet = (pot.wet + by).min(BRIMFUL);
                     self.acts.push(Act::Water { id: pot.id, by });
                     self.can = (self.can - dt * 0.085).max(0.0);
-                    self.pours = Pours::Water;
+                    (self.pours, self.onto) = (Pours::Water, pot.at);
                 }
             }
             _ => {
@@ -739,6 +983,7 @@ impl Play {
                 if w.used {
                     let pot = self.pots.remove(i);
                     self.acts.push(Act::Lift { id: pot.id });
+                    self.does(Deed::Lift, pot.at);
                     self.carried = Some(Carried { from: pot.at, pot });
                     self.aim = None;
                     self.heard.push(Heard::Lift);
@@ -764,9 +1009,12 @@ impl Play {
                         Some((what, back)) => {
                             (p.age, p.told_grown) = (back, false);
                             self.acts.push(Act::Harvest { id: pot.id });
+                            let (species, at) = (p.species, pot.at);
                             self.harvests += 1;
+                            *self.stock.goods_of(species) += 1;
                             self.heard.push(Heard::Harvest);
-                            self.tell(format!("{what} PICKED"));
+                            self.does(Deed::Harvest, at);
+                            self.tell(format!("{what} PICKED. SELL THEM ON THE COMPUTER"));
                         }
                         None => self.tell("NOTHING TO PICK YET"),
                     }
@@ -776,13 +1024,23 @@ impl Play {
             if w.remove {
                 self.heard.push(Heard::Thud);
                 self.acts.push(Act::Remove { id: self.pots[i].id });
+                self.does(Deed::Clear, self.pots[i].at);
                 match self.pots[i].plant.take() {
-                    Some(p) => self.undo = Some(Undo::Plant(self.pots[i].id, p)),
-                    None => self.undo = Some(Undo::Pot(self.pots.remove(i))),
+                    Some(p) => {
+                        self.undo = Some(Undo::Plant(self.pots[i].id, p));
+                        self.tell("CLEARED AWAY");
+                    }
+                    None => {
+                        let pot = self.pots.remove(i);
+                        self.stock.add(Item::Pot(pot.kind), 1);
+                        self.undo = Some(Undo::Pot(pot));
+                        self.tell("BACK TO THE STORAGE ROOM");
+                    }
                 }
-                self.tell("CLEARED AWAY");
                 return;
             }
+        } else if w.remove && self.aim_shelf.is_some() {
+            return self.take_down(house);
         }
         if !w.undo {
             return;
@@ -790,11 +1048,11 @@ impl Play {
         match self.undo.take() {
             None => {}
             Some(Undo::Pot(pot)) => match self.fits(pot.kind, pot.at, house) {
-                Ok(_) => {
+                Ok(_) if self.stock.take(Item::Pot(pot.kind)) => {
                     self.acts.push(Act::RestorePot(pot.clone()));
                     self.stand(pot, house, light);
                 }
-                Err(_) => self.tell("SOMETHING STANDS THERE NOW"),
+                _ => self.tell("SOMETHING STANDS THERE NOW"),
             },
             Some(Undo::Plant(id, plant)) => match self.pots.iter_mut().find(|p| p.id == id) {
                 Some(p) if p.plant.is_none() => {

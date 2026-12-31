@@ -1,6 +1,7 @@
 //! What is going on: whose house is played in, and going from one to another.
 
 use crate::{
+    books::{Book, Reading},
     chooser::Chooser,
     coop::{Visiting, World, name_of},
     files::{self, MOST_SAVES, Save},
@@ -12,12 +13,13 @@ use crate::{
     light::Light,
     menu::{Page, Row},
     net,
-    play::{Play, Wish},
+    play::{Heard, Play, Thing, Wish},
     settings::Settings,
     shots,
+    stock::List,
 };
 use bevy::prelude::*;
-use oz_input::pad::Family;
+use oz_input::{bind::Bind, nav::UiNav, pad::Family};
 use oz_shell::{Shared, curtain::Curtain};
 
 /// The house and its light, which never change.
@@ -52,6 +54,13 @@ pub struct Game {
     pub wish: Wish,
     /// What branches out to choose from, while it does.
     pub chooser: Option<Chooser>,
+    /// The computer, the list of the storage room or the encyclopedia, while it is open.
+    pub book: Option<Reading>,
+    /// What was pressed in it in this frame, and with the pointer.
+    pub nav: UiNav,
+    pub click: Option<Click>,
+    /// What is about to be ordered.
+    pub cart: List,
     /// The menu is up, which page of it, and which row is chosen.
     pub paused: bool,
     pub page: Page,
@@ -88,6 +97,16 @@ pub struct Game {
     /// Another house than the last frame: everything has to be drawn anew.
     pub fresh: bool,
     since_save: f32,
+}
+
+/// What the pointer pressed in a book.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Click {
+    Tab(usize),
+    Line(usize),
+    /// The button that says what the chosen line does.
+    Does,
+    Less,
 }
 
 /// Whether somebody else is in the house, or the player in theirs.
@@ -151,6 +170,10 @@ impl Game {
             lesson: None,
             wish: Wish::default(),
             chooser: None,
+            book: None,
+            nav: UiNav::default(),
+            click: None,
+            cart: List::new(),
             paused: true,
             page: Page::Main,
             row: 0,
@@ -178,6 +201,16 @@ impl Game {
             game.show_film(home);
         }
         game
+    }
+
+    /// Whether nothing is before the player's eyes but the house, and their hands are free to act.
+    pub fn hands_free(&self) -> bool {
+        !self.paused && self.chooser.is_none() && self.book.is_none()
+    }
+
+    /// Whether the clock stands still: the menu stops it only for somebody who is alone.
+    pub fn waits(&self) -> bool {
+        self.paused && !self.coop.together()
     }
 
     /// Shows the intro in place of the player's own house, which waits.
@@ -226,7 +259,7 @@ impl Game {
     pub fn pause(&mut self) {
         self.end_film();
         (self.paused, self.page, self.row, self.sure, self.listening, self.drop, self.typing) = (true, Page::Main, 0, false, None, None, None);
-        self.chooser = None;
+        (self.chooser, self.book) = (None, None);
         self.save();
     }
 
@@ -254,6 +287,7 @@ impl Game {
     pub fn begin_lesson(&mut self, home: &Home) {
         self.save();
         let (lesson, house) = Lesson::begin(&home.house, &home.light);
+        self.close();
         self.away = Some(std::mem::replace(&mut self.play, house));
         (self.lesson, self.fresh, self.paused, self.row) = (Some(lesson), true, false, 0);
     }
@@ -266,12 +300,20 @@ impl Game {
         let (me, theirs) = Visiting::enter(seat, world, &home.house, &home.light);
         let own = std::mem::replace(&mut self.play, theirs);
         self.away.get_or_insert(own);
+        self.close();
         (self.fresh, self.paused, self.page, self.row, self.drop, self.typing, self.listening) = (true, false, Page::Main, 0, None, None, None);
         me
     }
 
+    /// Whatever was open belongs to the house that is left.
+    fn close(&mut self) {
+        (self.book, self.chooser) = (None, None);
+        self.cart.clear();
+    }
+
     /// And out of it again.
     pub fn go_home(&mut self, page: Page) {
+        self.close();
         self.lesson = None;
         if let Some(own) = self.away.take() {
             (self.play, self.fresh, self.paused) = (own, true, true);
@@ -286,21 +328,53 @@ impl Game {
         }
     }
 
+    /// One frame of an open book, after the house has had its own: what is traded there goes out
+    /// with everything else that was done.
+    fn read_on(&mut self) {
+        match self.play.called {
+            Some(Thing::Computer) => self.book = Some(Reading::open(Book::Computer)),
+            Some(Thing::Storage) => self.book = Some(Reading::open(Book::Storage)),
+            _ => {}
+        }
+        let (mut nav, click) = (std::mem::take(&mut self.nav), self.click.take());
+        if let Some(mut book) = self.book.take() {
+            match click {
+                Some(Click::Tab(i)) if i < book.book.tabs().len() => {
+                    book.go(i);
+                    self.play.heard.push(Heard::Choose);
+                }
+                Some(Click::Line(i)) if i < book.lines(&self.play, &self.cart).len() => {
+                    book.choose(i);
+                    nav.accept = true;
+                }
+                Some(Click::Does) => nav.accept = true,
+                Some(Click::Less) => nav.left = true,
+                _ => {}
+            }
+            if book.turn(&nav, &mut self.play, &mut self.cart) {
+                self.book = Some(book);
+            }
+        }
+        self.play.typing = self.book.as_ref().is_some_and(|b| b.book == Book::Computer);
+    }
+
     /// What to press for something, in the words of the device in use.
     pub fn prompt(&self, what: Do) -> String {
         let binds = &self.settings.binds;
         if self.pad {
             return binds.pad(what).map_or("-", |b| self.family.label(b)).into();
         }
-        binds.key(what, 0).or(binds.key(what, 1)).map_or("-".into(), |b| b.name())
+        match binds.key(what, 0).or(binds.key(what, 1)) {
+            Some(Bind::Mouse(MouseButton::Left)) => "LEFT CLICK".into(),
+            Some(Bind::Mouse(MouseButton::Right)) => "RIGHT CLICK".into(),
+            key => key.map_or("-".into(), |b| b.name()),
+        }
     }
 }
 
 fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Option<Res<Curtain>>) {
     let game = &mut *game;
-    // The menu stops the clock only for somebody who is alone.
-    let waits = game.paused && !game.coop.together();
-    if waits || curtain.is_some_and(|c| !c.open()) {
+    if game.waits() || curtain.is_some_and(|c| !c.open()) {
         game.play.heard.clear();
         game.play.pours = default();
         return;
@@ -314,8 +388,9 @@ fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Optio
         }
         return;
     }
-    let wish = if game.paused { Wish::default() } else { game.wish.clone() };
+    let wish = if game.paused { Wish::default() } else { game.wish };
     game.play.step(&wish, &home.house, &home.light, dt);
+    game.read_on();
     if let Some(lesson) = &mut game.lesson
         && !lesson.watch(&mut game.play, wish.used, dt)
     {

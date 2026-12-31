@@ -18,6 +18,14 @@ and it opens again once everything there can be drawn. The same screen stands on
 of the change, so it reads as one.
 
 ```rust
+pub struct LoadsFirst(pub Place);
+```
+
+For a game that is started by itself and shows, for as long as its loading screen is up, one of everything it
+will ever draw: the screen stays until all shaders for that are made, so none is made while playing.
+([`Curtain::closed`] says how long.) Insert it before [`ShellPlugin`].
+
+```rust
 pub enum Leave {
     /// Back to the shelf; the end where there is none.
     Home,
@@ -40,6 +48,7 @@ pub struct Curtain { /* private fields */ }
 ```
 
 * `pub fn open(&self) -> bool` - Nothing in the way of playing.
+* `pub fn closed(&self) -> bool` - Nothing of the game can be seen, for it is still loading.
 
 ```rust
 pub struct ShellPlugin;

@@ -8,7 +8,7 @@ use glam::Vec3;
 
 /// Points along each axis, where the first is, and how far apart they are. No wall is nearer to one
 /// than a quarter of a metre, so that light does not leak through any.
-const MANY: [usize; 3] = [28, 6, 29];
+const MANY: [usize; 3] = [40, 6, 29];
 const FIRST: Vec3 = Vec3::new(-0.25, 0.225, -0.25);
 const APART: Vec3 = Vec3::new(0.5, 0.45, 0.5);
 const RAYS: usize = 80;
@@ -113,8 +113,9 @@ pub fn sunlit(h: &House, p: Vec3, sun: Vec3) -> f32 {
     if sun.y <= 0.0 {
         return 0.0;
     }
-    let inside = p.x > -0.05 && p.x < 13.05 && p.z > -0.05 && p.z < 10.05 && p.y < 2.85;
-    if !inside {
+    // The old part of the house, and the wing east of it, which is not as deep.
+    let over = |w: f32, n: f32, e: f32, s: f32| p.x > w - 0.05 && p.x < e + 0.05 && p.z > n - 0.05 && p.z < s + 0.05;
+    if p.y >= 2.85 || !(over(0.0, 0.0, 13.0, 10.0) || over(13.0, 4.0, 19.0, 10.0)) {
         return 1.0;
     }
     let through = h.openings.iter().any(|o| {
@@ -261,6 +262,8 @@ mod tests {
         let (deck, sunroom, sill, corner) = (at(5.0, 0.5, 11.5), at(10.0, 1.0, 2.0), at(0.4, 0.8, 7.0), at(2.5, 0.8, 3.5));
         println!("deck {deck:.2} sunroom {sunroom:.2} sill {sill:.2} corner {corner:.2}");
         assert!(deck > 0.9 && sunroom > corner && sill > corner && corner > 0.1 && corner < 0.5);
+        // The wing has windows of its own.
+        assert!(at(17.0, 1.0, 4.6) > at(17.0, 1.0, 6.6) && at(17.0, 1.0, 8.5) > 0.03);
         // Plants by the west window lean west.
         assert!(l.toward(Vec3::new(0.6, 1.0, 7.0)).x < -0.5);
         assert!(l.falls(Vec3::new(3.0, 0.0, 9.0), Vec3::Y).min_element() > 0.0);

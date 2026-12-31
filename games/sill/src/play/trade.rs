@@ -1,0 +1,167 @@
+//! Buying and selling on the computer, and the parcels that come of it.
+
+use super::{Act, Deed, Heard, List, Parcel, Play, REACH, Thing, Wish};
+use crate::{
+    house::{House, PARCELS, Solid, enters},
+    plants::Species,
+    stock::{CLEARED, DELIVERY, DOORSTEP_HOLDS, MOST_ORDERED, MOST_PARCELS, cost},
+};
+use glam::Vec3;
+
+/// How long, high and deep a parcel is, by half.
+pub const PARCEL: Vec3 = Vec3::new(0.21, 0.17, 0.17);
+
+impl Parcel {
+    /// The middle of its foot, once it has come.
+    pub fn at(&self) -> Option<Vec3> {
+        self.slot.and_then(|s| PARCELS.get(s as usize)).copied()
+    }
+
+    fn reach(&self) -> Option<(Vec3, Vec3)> {
+        let at = self.at()?;
+        Some((at - PARCEL.with_y(0.0), at + PARCEL + Vec3::Y * PARCEL.y))
+    }
+}
+
+impl Play {
+    pub(super) fn parcel_solids(&self) -> Vec<(u32, Solid)> {
+        // An open one is on its way out, and nobody trips over it.
+        self.parcels.iter().filter(|p| p.open.is_none()).filter_map(|p| p.reach().map(|(lo, hi)| (p.id, Solid { lo, hi, colour: Vec3::ONE, flat: false, shades: false }))).collect()
+    }
+
+    /// The computer, the storage racks, or a parcel: whichever is looked at from close by.
+    pub(super) fn look_for_thing(&self, house: &House) -> Option<Thing> {
+        let (eye, way) = (self.eye(), self.ahead());
+        let far = self.cast(house, eye, way, REACH).map_or(REACH, |h| h.far + 0.12);
+        let seen = |lo: Vec3, hi: Vec3| enters(eye, way, far, lo, hi).map(|x| x.0);
+        let own = [(Thing::Computer, house.computer)].into_iter().chain(house.racks.iter().map(|r| (Thing::Storage, *r)));
+        let parcels = self.parcels.iter().filter(|p| p.open.is_none()).filter_map(|p| Some((Thing::Parcel(p.id), p.reach()?)));
+        own.chain(parcels).filter_map(|(thing, (lo, hi))| Some((seen(lo, hi)?, thing))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
+    }
+
+    pub(super) fn use_thing(&mut self, thing: Thing, w: &Wish) {
+        self.hint = match thing {
+            Thing::Computer => "USE THE COMPUTER",
+            Thing::Storage => "SEE WHAT IS IN STORAGE",
+            Thing::Parcel(_) => "OPEN THE PARCEL",
+        }.into();
+        if !w.used {
+            return;
+        }
+        let Thing::Parcel(id) = thing else {
+            self.called = Some(thing);
+            return self.heard.push(Heard::Choose);
+        };
+        let at = self.parcels.iter().find(|p| p.id == id).and_then(Parcel::at).unwrap_or(self.feet);
+        if let Some(holds) = self.open(id) {
+            self.acts.push(Act::Open { id });
+            self.heard.push(Heard::Open);
+            self.does(Deed::Open, at);
+            let list: Vec<String> = holds.iter().map(|(item, n)| format!("{n} {}", item.name())).collect();
+            const SAID: usize = 3;
+            let more = if list.len() > SAID { format!(" AND {} MORE", list.len() - SAID) } else { String::new() };
+            self.tell(format!("{}{more}: NOW IN STORAGE", list.iter().take(SAID).cloned().collect::<Vec<_>>().join(", ")));
+        }
+    }
+
+    /// Orders something, if there is money for it. Says why not.
+    pub fn order(&mut self, list: List) -> Result<(), &'static str> {
+        let list: List = list.into_iter().filter(|x| x.1 > 0).map(|(item, n)| (item, n.min(MOST_ORDERED))).collect();
+        if list.is_empty() {
+            return Err("THERE IS NOTHING IN THE CART");
+        }
+        if self.parcels.len() >= MOST_PARCELS {
+            return Err("OPEN THE PARCELS AT THE FRONT DOOR FIRST");
+        }
+        let Some(left) = self.stock.money.checked_sub(cost(&list)) else { return Err("THERE IS NOT ENOUGH MONEY FOR THAT") };
+        self.stock.money = left;
+        self.next_id += 1;
+        self.parcels.push(Parcel { id: self.next_id, due: self.time + DELIVERY, slot: None, open: None, holds: list });
+        Ok(())
+    }
+
+    /// Opens a parcel that has come. What was in it is in the storage room at once.
+    pub(super) fn open(&mut self, id: u32) -> Option<List> {
+        let p = self.parcels.iter_mut().find(|p| p.id == id && p.slot.is_some() && p.open.is_none())?;
+        p.open = Some(0.0);
+        let holds = p.holds.clone();
+        for (item, n) in &holds {
+            self.stock.add(*item, *n as u16);
+        }
+        self.rebuild();
+        Some(holds)
+    }
+
+    /// Dollars somebody would give for the plant in a pot: nothing until it is fully grown.
+    pub fn worth(pot: &super::Pot) -> Option<u32> {
+        let p = pot.plant.as_ref().filter(|p| !p.dead && p.age >= 1.0)?;
+        // One that has suffered fetches less.
+        const LEAST: f32 = 0.5;
+        Some(((p.species.def().sells as f32 * (LEAST + (1.0 - LEAST) * p.health)).round() as u32).max(1))
+    }
+
+    /// Sells the plant out of a pot. The pot stays, with its soil.
+    pub(super) fn sell(&mut self, id: u32) -> Option<(Species, u32)> {
+        let pot = self.pots.iter_mut().find(|p| p.id == id)?;
+        let dollars = Self::worth(pot)?;
+        let species = pot.plant.take()?.species;
+        self.stock.earn(dollars);
+        Some((species, dollars))
+    }
+
+    pub(super) fn sell_goods(&mut self, species: Species) -> Option<u32> {
+        let many = std::mem::take(self.stock.goods_of(species)) as u32;
+        let dollars = many * species.def().harvest_sells;
+        self.stock.earn(dollars);
+        (many > 0).then_some(dollars)
+    }
+
+    /// The player's own trade, which others in the house hear of. Gives what there is to say.
+    pub fn trade(&mut self, act: Act) -> String {
+        let said = match &act {
+            Act::Buy(list) => match self.order(list.clone()) {
+                Ok(()) => "ORDERED. IT COMES TO THE FRONT DOOR IN HALF AN HOUR".into(),
+                Err(why) => {
+                    self.heard.push(Heard::Refuse);
+                    return why.into();
+                }
+            },
+            Act::Sell { id } => match self.sell(*id) {
+                Some((species, dollars)) => format!("{} SOLD FOR ${dollars}", species.def().name),
+                None => return "THAT ONE IS NOT THERE ANY MORE".into(),
+            },
+            Act::SellGoods(species) => match self.sell_goods(*species) {
+                Some(dollars) => format!("SOLD FOR ${dollars}"),
+                None => return "NONE OF THAT IS LEFT".into(),
+            },
+            _ => return String::new(),
+        };
+        self.acts.push(act);
+        self.heard.push(Heard::Till);
+        said
+    }
+
+    /// Parcels come when it is time and there is room for them, and are gone once they are empty.
+    pub(super) fn deliver(&mut self, dt: f32) {
+        for open in self.parcels.iter_mut().filter_map(|p| p.open.as_mut()) {
+            *open = (*open + dt).min(CLEARED);
+        }
+        // In somebody else's house, that is for them to say.
+        if self.guest {
+            return;
+        }
+        self.parcels.retain(|p| p.open.is_none_or(|t| t < CLEARED));
+        for i in 0..self.parcels.len() {
+            if self.parcels[i].slot.is_some() || self.parcels[i].due > self.time {
+                continue;
+            }
+            let Some(free) = (0..DOORSTEP_HOLDS as u8).find(|s| self.parcels.iter().all(|p| p.slot != Some(*s))) else { break };
+            self.parcels[i].slot = Some(free);
+            self.rebuild();
+            self.heard.push(Heard::Bell);
+            const NEWS: &str = "A PARCEL IS AT THE FRONT DOOR";
+            self.spread.push(NEWS.into());
+            self.tell(NEWS);
+        }
+    }
+}

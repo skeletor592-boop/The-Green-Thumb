@@ -2,13 +2,17 @@
 
 use super::Says;
 use crate::{
+    books::{Reading, SHOWN},
     game::{Company, Game, NAME_OF_GAME},
     house::Room,
     keys::Do,
     menu::{Page, Why},
     plants::{PotKind, Species},
     play::{SPEEDS, Tool, bright, damp},
+    shelves::ShelfKind,
+    stock::Item,
 };
+use bevy::prelude::GamepadButton;
 use oz_input::actions::Action;
 
 /// The name of a kind between its neighbours.
@@ -22,10 +26,11 @@ pub fn say(says: Says, g: &Game) -> String {
     let pot = p.aimed();
     match says {
         Says::Clock => {
-            // Ten minutes at a time is as fine as anybody needs it.
-            let minutes = (p.hour() * 6.0) as u32 * 10;
+            // (The clock is as good as its rounding: a minute that has just begun is there.)
+            let minutes = (p.hour() * 60.0 + 0.01) as u32;
             format!("DAY {}  {:02}:{:02}", p.time.floor(), minutes / 60, minutes % 60)
         }
+        Says::Money => format!("${}", p.stock.money),
         Says::Place => {
             let place = Room::at(p.feet).map_or("", Room::name);
             if p.speed == 0 { place.into() } else { format!("{place}  TIME X{}", SPEEDS[p.speed]) }
@@ -40,7 +45,7 @@ pub fn say(says: Says, g: &Game) -> String {
             let key = match plant {
                 Some(x) if x.dead => Do::Remove,
                 Some(x) if x.age >= 1.0 && x.species.def().harvest.is_some() => Do::Harvest,
-                _ if pot.is_some() || p.ghost.is_some_and(|x| x.fits) => Do::Use,
+                _ if pot.is_some() || p.thing.is_some() || p.aim_shelf.is_some() && p.tool == Tool::Hands || p.ghost.is_some_and(|x| x.fits) || p.shelf_ghost.is_some_and(|x| x.fits) => Do::Use,
                 _ => return p.hint.clone(),
             };
             format!("[{}]  {}", g.prompt(key), p.hint)
@@ -48,6 +53,7 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::Kinds if p.carried.is_some() => String::new(),
         Says::Kinds => match p.tool {
             Tool::Pots => beside(&PotKind::ALL.map(|k| k.def().name), p.pot_kind),
+            Tool::Shelves => beside(&ShelfKind::ALL.map(|k| k.def().name), p.shelf_kind),
             Tool::Seeds => beside(&Species::ALL.map(|s| s.def().name), p.seed_kind),
             _ => String::new(),
         },
@@ -55,6 +61,7 @@ pub fn say(says: Says, g: &Game) -> String {
             let s = Species::ALL[p.seed_kind].def();
             format!("{}.  ABOUT {} DAYS", s.likes, s.days)
         }
+        Says::Likes if p.tool == Tool::Shelves && p.carried.is_none() => ShelfKind::ALL[p.shelf_kind].def().about.into(),
         Says::Likes => String::new(),
         Says::CardName => pot.map_or(String::new(), |x| x.plant.as_ref().map_or(x.kind.def().name, |p| p.species.def().name).into()),
         Says::CardStage => pot.map_or(String::new(), |x| match &x.plant {
@@ -72,10 +79,13 @@ pub fn say(says: Says, g: &Game) -> String {
             }
         }),
         Says::ToolName => {
+            let left = |name: String, item: Item| format!("{name} X{}", p.stock.count(item));
             let name = match p.tool {
                 _ if p.carried.is_some() => "CARRYING A POT".into(),
-                Tool::Pots => PotKind::ALL[p.pot_kind].def().name.into(),
-                Tool::Seeds => format!("{} SEEDS", Species::ALL[p.seed_kind].def().name),
+                Tool::Pots => left(PotKind::ALL[p.pot_kind].def().name.into(), Item::Pot(PotKind::ALL[p.pot_kind])),
+                Tool::Seeds => left(format!("{} SEEDS", Species::ALL[p.seed_kind].def().name), Item::Seeds(Species::ALL[p.seed_kind])),
+                Tool::Shelves => left(ShelfKind::ALL[p.shelf_kind].def().name.into(), Item::Shelf(ShelfKind::ALL[p.shelf_kind])),
+                Tool::Soil => format!("SOIL, {:.0} L", p.stock.soil),
                 Tool::Water => format!("WATERING CAN {:.0}%", p.can * 100.0),
                 tool => tool.name().to_string(),
             };
@@ -122,12 +132,51 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::Keys => {
             if g.chooser.is_some() {
                 let point = if g.pad { "STICK" } else { "MOUSE OR WHEEL" };
-                return format!("{point} TO CHOOSE   {} TAKE   {} BACK", g.prompt(Do::Use), if g.pad { g.family.label(bevy::prelude::GamepadButton::East) } else { "RIGHT CLICK" });
+                let (take, back) = if g.pad { (g.family.label(GamepadButton::South), g.family.label(GamepadButton::East)) } else { ("CLICK", "RIGHT CLICK") };
+                return format!("{point} TO CHOOSE   {take} TAKE   {back} BACK");
             }
             let tools = format!("{} CHOOSE", g.prompt(Do::Choose));
-            let kinds = if g.pad { format!("{} KIND", g.prompt(Do::NextKind)) } else { "WHEEL KIND".into() };
-            let others = [(Do::Harvest, "HARVEST"), (Do::Remove, "REMOVE"), (Do::Undo, "UNDO"), (Do::Lamp, "LAMP"), (Do::Faster, "TIME"), (Do::Sleep, "SLEEP")].map(|(what, word)| format!("{} {word}", g.prompt(what)));
+            // What is carried is turned with what chooses kinds at other times.
+            let kind = if p.carried.is_some() { "TURN THE POT" } else { "KIND" };
+            let kinds = if g.pad { format!("{} {} {kind}", g.prompt(Do::LastKind), g.prompt(Do::NextKind)) } else { format!("WHEEL {kind}") };
+            let others = [(Do::Guide, "PLANT GUIDE"), (Do::Harvest, "HARVEST"), (Do::Remove, "REMOVE"), (Do::Undo, "UNDO"), (Do::Snap, if g.settings.snap { "SNAP ON" } else { "SNAP OFF" }), (Do::Lamp, "LAMP"), (Do::Faster, "TIME"), (Do::Sleep, "SLEEP")].map(|(what, word)| format!("{} {word}", g.prompt(what)));
             format!("{tools}   {kinds}   {}   {} MENU", others.join("   "), if g.pad { "START" } else { "ESC" })
         }
+        _ => g.book.as_ref().map_or(String::new(), |b| of_book(says, g, b)),
+    }
+}
+
+/// What stands on the page of an open book.
+fn of_book(says: Says, g: &Game, b: &Reading) -> String {
+    let (p, cart) = (&g.play, &g.cart);
+    let line = |i: usize| b.lines(p, cart).get(b.top + i).map(|l| b.says(*l, p, cart)).unwrap_or_default();
+    let label = |button: GamepadButton| g.family.label(button);
+    match says {
+        Says::BookTitle => b.book.title().into(),
+        Says::BookMoney => format!("{}   ${}", say(Says::Clock, g), p.stock.money),
+        Says::BookLast => if g.pad { label(GamepadButton::LeftTrigger) } else { "Q" }.into(),
+        Says::BookNext => if g.pad { label(GamepadButton::RightTrigger) } else { "E" }.into(),
+        Says::BookTab(i) => b.book.tabs().get(i).map_or(String::new(), |t| t.name(cart)),
+        Says::BookLine(i) => line(i).0,
+        Says::BookPrice(i) => line(i).1,
+        Says::BookMore => {
+            let (many, last) = (b.lines(p, cart).len(), b.top + SHOWN);
+            if many <= SHOWN { String::new() } else { format!("{} TO {} OF {many}", b.top + 1, last.min(many)) }
+        }
+        Says::BookName => b.card(p, cart).title,
+        Says::BookUnder => b.card(p, cart).under,
+        Says::BookText => b.card(p, cart).text,
+        Says::BookDoes => {
+            let does = b.card(p, cart).does;
+            if does.is_empty() { does } else { format!("[{}]  {does}", if g.pad { label(GamepadButton::South) } else { "ENTER" }) }
+        }
+        Says::BookLess => "ONE LESS".into(),
+        Says::BookSaid => b.said.clone(),
+        Says::BookHelp => {
+            let count = if b.can_count(p, cart) { "LEFT RIGHT HOW MANY   " } else { "" };
+            let back = if g.pad { label(GamepadButton::East) } else { "ESC OR RIGHT CLICK" };
+            format!("UP DOWN CHOOSE   {count}{back} CLOSE")
+        }
+        _ => String::new(),
     }
 }

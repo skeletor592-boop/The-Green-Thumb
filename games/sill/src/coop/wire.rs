@@ -1,7 +1,14 @@
 //! What is said between the host and the guests, as bytes. Small, and never trusted when read.
 
 use super::{Act, Hears, Person, Says, World};
-use crate::{house::Room, plants::{PotKind, Species}, play::{BRIMFUL, Body, Plant, Pot, Pours, Tool}};
+use crate::{
+    house::Room,
+    plants::{PotKind, Species},
+    play::{BRIMFUL, Body, Deed, Plant, Pot, Pours, Tool},
+    shelves::{Shelf, ShelfKind},
+    stock::{CLEARED, DOORSTEP_HOLDS, Item, List, Parcel, Stock},
+};
+use std::f32::consts::TAU;
 use glam::Vec3;
 
 /// Millimetres, which is what places are rounded to everywhere.
@@ -53,21 +60,55 @@ impl Pen {
         self.u8(place(&Species::ALL, &p.species)).u16((p.age * 65_535.0).round() as u16).share(p.health, 1.0).share(p.leggy, 1.0).u32(p.seed).u8(p.dead as u8)
     }
     fn pot(&mut self, p: &Pot) -> &mut Self {
-        self.u32(p.id).u8(place(&PotKind::ALL, &p.kind)).at(p.at).share(p.soil, 1.0).share(p.wet, BRIMFUL).u8(p.plant.is_some() as u8);
+        self.u32(p.id).u8(place(&PotKind::ALL, &p.kind)).at(p.at).share(p.turn, TAU).share(p.soil, 1.0).share(p.wet, BRIMFUL).u8(p.plant.is_some() as u8);
         if let Some(plant) = &p.plant {
             self.plant(plant);
         }
         self
     }
     fn body(&mut self, b: &Body) -> &mut Self {
-        self.at(b.feet).f32(b.yaw).f32(b.pitch).u8(b.crouched as u8).u8(place(&Tool::ALL, &b.tool)).u8(place(&Pours::ALL, &b.pours))
+        self.at(b.feet).f32(b.yaw).f32(b.pitch).u8(b.crouched as u8).u8(place(&Tool::ALL, &b.tool)).u8(place(&Pours::ALL, &b.pours));
+        self.u8(b.seed_kind).share(b.can, 1.0).u8(b.typing as u8).u8(place(&Deed::ALL, &b.deed)).u8(b.deeds).at(b.onto).share(b.turn, TAU)
+    }
+    fn item(&mut self, item: Item) -> &mut Self {
+        self.u8(Item::all().position(|i| i == item).unwrap_or(0) as u8)
+    }
+    fn list(&mut self, list: &List) -> &mut Self {
+        self.u8(list.len().min(255) as u8);
+        for (item, n) in list.iter().take(255) {
+            self.item(*item).u8(*n);
+        }
+        self
+    }
+    fn shelf(&mut self, s: &Shelf) -> &mut Self {
+        self.u32(s.id).u8(place(&ShelfKind::ALL, &s.kind)).at(s.at).u8(s.turn)
+    }
+    fn parcel(&mut self, p: &Parcel) -> &mut Self {
+        const NOT_YET: u8 = 255;
+        self.u32(p.id).f32(p.due).u8(p.slot.unwrap_or(NOT_YET)).u8(p.open.is_some() as u8).share(p.open.unwrap_or(0.0), CLEARED).list(&p.holds)
+    }
+    fn stock(&mut self, s: &Stock) -> &mut Self {
+        self.u32(s.money).f32(s.soil);
+        for n in s.seeds.iter().chain(&s.pots).chain(&s.shelves).chain(&s.goods) {
+            self.u16(*n);
+        }
+        self
     }
     fn world(&mut self, w: &World) -> &mut Self {
-        self.u32(w.ack).f32(w.time).u8(w.speed).u32(w.harvests).u8(w.lamps.iter().fold(0, |bits, r| bits | 1 << place(&Room::ALL, r)));
+        self.u32(w.ack).f32(w.time).u8(w.speed).u32(w.harvests).u16(w.lamps.iter().fold(0, |bits, r| bits | 1 << place(&Room::ALL, r)));
         self.u8(w.pots.len() as u8);
         for p in &w.pots {
             self.pot(p);
         }
+        self.u8(w.shelves.len() as u8);
+        for s in &w.shelves {
+            self.shelf(s);
+        }
+        self.u8(w.parcels.len() as u8);
+        for p in &w.parcels {
+            self.parcel(p);
+        }
+        self.stock(&w.stock);
         self.u8(w.people.len() as u8);
         for p in &w.people {
             self.u8(p.seat).text(&p.name).body(&p.body).u8(p.holds.is_some() as u8);
@@ -128,22 +169,48 @@ impl Reader<'_> {
         Some(Plant::told_of(species, age, health, leggy, seed, dead))
     }
     fn pot(&mut self) -> Option<Pot> {
-        let (id, kind, at, soil, wet) = (self.u32()?, self.one(&PotKind::ALL)?, self.at()?, self.share(1.0)?, self.share(BRIMFUL)?);
+        let (id, kind, at, turn, soil, wet) = (self.u32()?, self.one(&PotKind::ALL)?, self.at()?, self.share(TAU)?, self.share(1.0)?, self.share(BRIMFUL)?);
         let plant = if self.yes()? { Some(self.plant()?) } else { None };
-        Some(Pot { id, kind, at, soil, wet, plant, light: 0.0, toward: Vec3::Z })
+        Some(Pot { id, kind, at, turn, soil, wet, plant, light: 0.0, toward: Vec3::Z })
     }
     fn body(&mut self) -> Option<Body> {
-        Some(Body { feet: self.at()?, yaw: self.f32()?, pitch: self.f32()?.clamp(-1.6, 1.6), crouched: self.yes()?, tool: self.one(&Tool::ALL)?, pours: self.one(&Pours::ALL)? })
+        let (feet, yaw, pitch, crouched, tool, pours) = (self.at()?, self.f32()?, self.f32()?.clamp(-1.6, 1.6), self.yes()?, self.one(&Tool::ALL)?, self.one(&Pours::ALL)?);
+        let (seed_kind, can, typing) = (self.u8()?.min(Species::ALL.len() as u8 - 1), self.share(1.0)?, self.yes()?);
+        Some(Body { feet, yaw, pitch, crouched, tool, seed_kind, pours, can, typing, deed: self.one(&Deed::ALL)?, deeds: self.u8()?, onto: self.at()?, turn: self.share(TAU)? })
+    }
+    fn item(&mut self) -> Option<Item> {
+        Item::all().nth(self.u8()? as usize)
+    }
+    fn list(&mut self) -> Option<List> {
+        (0..self.u8()?).map(|_| Some((self.item()?, self.u8()?))).collect()
+    }
+    fn shelf(&mut self) -> Option<Shelf> {
+        Some(Shelf { id: self.u32()?, kind: self.one(&ShelfKind::ALL)?, at: self.at()?, turn: self.u8()? % 4 })
+    }
+    fn parcel(&mut self) -> Option<Parcel> {
+        let (id, due, slot) = (self.u32()?, self.f32()?, Some(self.u8()?).filter(|s| (*s as usize) < DOORSTEP_HOLDS));
+        let (is_open, since) = (self.yes()?, self.share(CLEARED)?);
+        Some(Parcel { id, due, slot, open: is_open.then_some(since), holds: self.list()? })
+    }
+    fn stock(&mut self) -> Option<Stock> {
+        let mut s = Stock { money: self.u32()?, soil: self.f32()?, ..Stock::EMPTY };
+        for n in s.seeds.iter_mut().chain(&mut s.pots).chain(&mut s.shelves).chain(&mut s.goods) {
+            *n = self.u16()?;
+        }
+        Some(s.sane())
     }
     fn world(&mut self) -> Option<World> {
-        let (ack, time, speed, harvests, bits) = (self.u32()?, self.f32()?, self.u8()?, self.u32()?, self.u8()?);
+        let (ack, time, speed, harvests, bits) = (self.u32()?, self.f32()?, self.u8()?, self.u32()?, self.u16()?);
         let lamps = Room::ALL.into_iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, r)| r).collect();
         let pots = (0..self.u8()?).map(|_| self.pot()).collect::<Option<_>>()?;
+        let shelves = (0..self.u8()?).map(|_| self.shelf()).collect::<Option<_>>()?;
+        let parcels = (0..self.u8()?).map(|_| self.parcel()).collect::<Option<_>>()?;
+        let stock = self.stock()?;
         let people = (0..self.u8()?).map(|_| {
             let (seat, name, body) = (self.u8()?, self.text()?, self.body()?);
             Some(Person { seat, name, body, holds: if self.yes()? { Some(self.pot()?) } else { None } })
         }).collect::<Option<_>>()?;
-        Some(World { ack, time, speed, lamps, harvests, pots, people })
+        Some(World { ack, time, speed, lamps, harvests, pots, shelves, parcels, stock, people })
     }
     fn act(&mut self) -> Option<Act> {
         Some(match self.u8()? {
@@ -152,12 +219,18 @@ impl Reader<'_> {
             2 => Act::Water { id: self.u32()?, by: self.f32()? },
             3 => Act::Sow { id: self.u32()?, species: self.one(&Species::ALL)?, seed: self.u32()? },
             4 => Act::Lift { id: self.u32()? },
-            5 => Act::Down { id: self.u32()?, at: self.at()? },
+            5 => Act::Down { id: self.u32()?, at: self.at()?, turn: self.share(TAU)? },
             6 => Act::Harvest { id: self.u32()? },
             7 => Act::Remove { id: self.u32()? },
             8 => Act::RestorePot(self.pot()?),
             9 => Act::RestorePlant(self.u32()?, self.plant()?),
             10 => Act::Lamp(self.one(&Room::ALL)?, self.yes()?),
+            11 => Act::PutUp(self.shelf()?),
+            12 => Act::TakeDown { id: self.u32()? },
+            13 => Act::Buy(self.list()?),
+            14 => Act::Open { id: self.u32()? },
+            15 => Act::Sell { id: self.u32()? },
+            16 => Act::SellGoods(self.one(&Species::ALL)?),
             _ => return None,
         })
     }
@@ -178,12 +251,18 @@ impl Says {
                         Act::Water { id, by } => p.u8(2).u32(*id).f32(*by),
                         Act::Sow { id, species, seed } => p.u8(3).u32(*id).u8(place(&Species::ALL, species)).u32(*seed),
                         Act::Lift { id } => p.u8(4).u32(*id),
-                        Act::Down { id, at } => p.u8(5).u32(*id).at(*at),
+                        Act::Down { id, at, turn } => p.u8(5).u32(*id).at(*at).share(*turn, TAU),
                         Act::Harvest { id } => p.u8(6).u32(*id),
                         Act::Remove { id } => p.u8(7).u32(*id),
                         Act::RestorePot(pot) => p.u8(8).pot(pot),
                         Act::RestorePlant(id, plant) => p.u8(9).u32(*id).plant(plant),
                         Act::Lamp(room, on) => p.u8(10).u8(place(&Room::ALL, room)).u8(*on as u8),
+                        Act::PutUp(shelf) => p.u8(11).shelf(shelf),
+                        Act::TakeDown { id } => p.u8(12).u32(*id),
+                        Act::Buy(list) => p.u8(13).list(list),
+                        Act::Open { id } => p.u8(14).u32(*id),
+                        Act::Sell { id } => p.u8(15).u32(*id),
+                        Act::SellGoods(species) => p.u8(16).u8(place(&Species::ALL, species)),
                     };
                 }
                 &mut p

@@ -20,9 +20,12 @@ pub enum Do {
     Seeds,
     Water,
     Hands,
+    Shelves,
+    Guide,
     Choose,
     NextKind,
     LastKind,
+    Snap,
     Lamp,
     Faster,
     Sleep,
@@ -55,9 +58,12 @@ impl Do {
             Do::Seeds => ("seeds", "STRAIGHT TO SEEDS", [key(K::Digit3), None], None),
             Do::Water => ("water", "STRAIGHT TO CAN", [key(K::Digit4), None], None),
             Do::Hands => ("hands", "STRAIGHT TO HANDS", [key(K::Digit5), None], None),
-            Do::Choose => ("choose", "CHOOSE WHAT TO USE", [key(K::KeyQ), key(K::Tab)], Some(B::LeftTrigger)),
-            Do::NextKind => ("next_kind", "NEXT POT OR SEED", [key(K::BracketRight), None], Some(B::DPadRight)),
-            Do::LastKind => ("last_kind", "LAST POT OR SEED", [key(K::BracketLeft), None], Some(B::DPadLeft)),
+            Do::Shelves => ("shelves", "STRAIGHT TO SHELVES", [key(K::Digit6), None], None),
+            Do::Guide => ("guide", "PLANT ENCYCLOPEDIA", [key(K::KeyG), key(K::Tab)], Some(B::RightTrigger)),
+            Do::Choose => ("choose", "TOOL RING", [Some(Bind::Mouse(MouseButton::Right)), key(K::KeyQ)], Some(B::LeftTrigger)),
+            Do::NextKind => ("next_kind", "NEXT KIND, OR TURN POT", [key(K::BracketRight), None], Some(B::DPadRight)),
+            Do::LastKind => ("last_kind", "LAST KIND, OR TURN POT", [key(K::BracketLeft), None], Some(B::DPadLeft)),
+            Do::Snap => ("snap", "SNAP INTO ROWS", [key(K::KeyV), None], Some(B::South)),
             Do::Lamp => ("lamp", "ROOM LAMP", [key(K::KeyF), None], Some(B::DPadUp)),
             Do::Faster => ("faster", "SPEED UP TIME", [key(K::KeyT), None], Some(B::DPadDown)),
             Do::Sleep => ("sleep", "SLEEP", [key(K::KeyN), None], Some(B::Select)),
@@ -68,7 +74,7 @@ impl Do {
 impl Action for Do {
     const ALL: &'static [Self] = &[
         Do::Forward, Do::Back, Do::Left, Do::Right, Do::Hurry, Do::Crouch, Do::Use, Do::Harvest, Do::Remove, Do::Undo, Do::Pots,
-        Do::Soil, Do::Seeds, Do::Water, Do::Hands, Do::Choose, Do::NextKind, Do::LastKind, Do::Lamp, Do::Faster, Do::Sleep,
+        Do::Soil, Do::Seeds, Do::Water, Do::Hands, Do::Shelves, Do::Guide, Do::Choose, Do::NextKind, Do::LastKind, Do::Snap, Do::Lamp, Do::Faster, Do::Sleep,
     ];
     fn id(self) -> &'static str {
         self.about().0

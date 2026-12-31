@@ -12,6 +12,6 @@ pub mod profile;
 pub mod shared;
 pub mod typeface;
 
-pub use curtain::{Deaf, Leave, ShellPlugin};
+pub use curtain::{Deaf, Leave, LoadsFirst, ShellPlugin};
 pub use frame::{Place, launched, quit_label, window};
 pub use shared::Shared;

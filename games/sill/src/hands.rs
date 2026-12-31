@@ -1,13 +1,13 @@
 //! Keyboard, mouse and controller, made into wishes. Everything can be done with either.
 
-use crate::{chooser::Chooser, face::Pressed, game::{Game, Home}, keys::Do, menu::Row, play::{Pick, Tool, Wish}, settings::sizes_for};
+use crate::{books::{Book, Reading}, chooser::Chooser, face::Pressed, game::{Game, Home}, keys::Do, menu::Row, plants::Species, play::{Heard, Pick, Tool, Wish}, settings::sizes_for};
 use bevy::{
     input::{keyboard::{Key, KeyboardInput}, mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll}},
     prelude::*,
     window::{CursorGrabMode, CursorOptions, Monitor, PresentMode, PrimaryWindow},
 };
 use oz_engine::clipboard;
-use oz_input::{actions::Hands, bind::{Bind, KEYS}, device::{keyboard_touched, pad_touched}, pad::{BUTTONS, Family}};
+use oz_input::{actions::Hands, bind::{Bind, KEYS}, device::{keyboard_touched, pad_touched}, nav::{Repeater, UiNav}, pad::{BUTTONS, Family}};
 use oz_shell::Leave;
 
 /// Radians for each point the mouse moves.
@@ -17,7 +17,7 @@ const STICK: Vec2 = Vec2::new(2.9, 2.0);
 const DEAD: f32 = 0.14;
 
 /// What picks a tool at once, in the order of the tools.
-pub const TOOLS: [Do; 5] = [Do::Pots, Do::Soil, Do::Seeds, Do::Water, Do::Hands];
+pub const TOOLS: [Do; 6] = [Do::Pots, Do::Soil, Do::Seeds, Do::Water, Do::Hands, Do::Shelves];
 
 fn round(v: Vec2) -> Vec2 {
     let l = v.length();
@@ -34,6 +34,7 @@ pub fn read(
     mut game: ResMut<Game>,
     mut held: Local<bool>,
     mut let_go: Local<bool>,
+    mut again: Local<Repeater>,
 ) {
     if let Some((pad, name)) = pads.iter().find(|(g, _)| pad_touched(g)) {
         (game.pad, game.family) = (true, Family::of(pad, name.map(|n| n.as_str())));
@@ -42,7 +43,7 @@ pub fn read(
     }
     let all: Vec<&Gamepad> = pads.iter().map(|(g, _)| g).collect();
     let hands = Hands { keys: Some((&keys, &mouse)), pads: &all };
-    let s = &game.settings;
+    let s = &game.settings.clone();
     let hit = |what: Do| s.binds.just_pressed(what, hands);
     let down = |what: Do| s.binds.pressed(what, hands);
     let one = |yes: bool, no: bool| yes as i32 - no as i32;
@@ -72,6 +73,52 @@ pub fn read(
     if *let_go {
         (w.using, w.used) = (false, false);
     }
+    let pushed = |b: GamepadButton| all.iter().any(|g| g.just_pressed(b));
+    let guide = hit(Do::Guide);
+    if game.book.is_some() && !game.paused {
+        // A book has all the keys to itself, and always the same.
+        let key = |k: &[KeyCode]| k.iter().any(|k| keys.pressed(*k));
+        let pad = |b: GamepadButton| all.iter().any(|g| g.pressed(b));
+        let new = |k: &[KeyCode]| k.iter().any(|k| keys.just_pressed(*k));
+        let held = [
+            key(&[KeyCode::ArrowUp, KeyCode::KeyW]) || pad(GamepadButton::DPadUp),
+            key(&[KeyCode::ArrowDown, KeyCode::KeyS]) || pad(GamepadButton::DPadDown),
+            key(&[KeyCode::ArrowLeft, KeyCode::KeyA]) || pad(GamepadButton::DPadLeft),
+            key(&[KeyCode::ArrowRight, KeyCode::KeyD]) || pad(GamepadButton::DPadRight),
+        ];
+        let stick = all.iter().map(|g| g.left_stick()).find(|s| s.length() > DEAD).unwrap_or(Vec2::ZERO);
+        let mut nav = UiNav {
+            accept: new(&[KeyCode::Enter, KeyCode::Space]) || pushed(GamepadButton::South),
+            back: new(&[KeyCode::Backspace]) || pushed(GamepadButton::East) || guide && game.book.as_ref().is_some_and(|b| b.book == Book::Guide),
+            alt: mouse.just_pressed(MouseButton::Right),
+            tab_prev: new(&[KeyCode::KeyQ]) || pushed(GamepadButton::LeftTrigger),
+            tab_next: new(&[KeyCode::KeyE]) || pushed(GamepadButton::RightTrigger),
+            up: wheel > 0.0,
+            down: wheel < 0.0,
+            ..default()
+        };
+        if let Some(way) = again.step(held, stick, time.delta_secs()) {
+            nav.press(way);
+        }
+        (game.nav, game.wish, *let_go) = (nav, Wish::default(), true);
+        return;
+    }
+    if guide && !game.paused && game.film.is_none() {
+        // At the plant that is looked at, or whose seeds are in the hand.
+        let p = &game.play;
+        let about = p.aimed().and_then(|x| x.plant.as_ref()).map(|x| x.species).or((p.tool == Tool::Seeds).then(|| Species::ALL[p.seed_kind]));
+        (game.book, game.chooser) = (Some(about.map_or(Reading::open(Book::Guide), Reading::about)), None);
+        (game.wish, *let_go) = (Wish::default(), true);
+        return;
+    }
+    if hit(Do::Snap) && game.hands_free() && game.film.is_none() {
+        let on = !game.settings.snap;
+        game.settings.snap = on;
+        game.play.heard_from_afar.push(Heard::Choose);
+        game.play.tell(if on { "SNAPPING ON: POTS AND SHELVES LINE UP" } else { "SNAPPING OFF: PUT THINGS ANYWHERE" });
+        game.keep_settings();
+    }
+    w.snap = game.settings.snap;
     let (toggled, sides) = (hit(Do::Choose), one(hit(Do::Right), hit(Do::Left)));
     let back = mouse.just_pressed(MouseButton::Right) || hit(Do::Back) || pads.iter().any(|(g, _)| g.just_pressed(GamepadButton::East));
     let stick = all.iter().flat_map(|g| [g.left_stick(), g.right_stick()]).find(|s| s.length() > DEAD);
@@ -102,7 +149,7 @@ pub fn read(
         stays = c.back();
     }
     let mut wish = Wish::default();
-    if w.used || hit(Do::Forward) {
+    if w.used || hit(Do::Forward) || pushed(GamepadButton::South) {
         *let_go = true;
         wish.pick = c.take(&game.play);
         stays &= wish.pick.is_none();
@@ -202,7 +249,7 @@ pub fn menu(
     }
     if !game.paused {
         // One thing closes at a time.
-        if stop && game.chooser.take().is_none() {
+        if stop && game.chooser.take().is_none() && game.book.take().is_none() {
             game.pause();
         }
         return;
@@ -286,7 +333,7 @@ pub fn window(
         game.pause();
     }
     *focused = window.focused;
-    let hold = !game.paused && window.focused;
+    let hold = !game.paused && game.book.is_none() && window.focused;
     let grab = if hold { CursorGrabMode::Locked } else { CursorGrabMode::None };
     if pointer.grab_mode != grab {
         pointer.grab_mode = grab;

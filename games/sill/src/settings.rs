@@ -1,9 +1,12 @@
 //! What the player has set: the picture, the sound, the keys. Kept in a file of the game's own.
 
 use crate::{files::{self, MOST_SAVES}, keys::Do};
-use oz_input::actions::ActionMap;
+use bevy::prelude::KeyCode;
+use oz_input::{actions::{Action, ActionMap}, bind::Bind};
 
 const SETTINGS: &str = "settings.txt";
+/// Which keys were the usual ones when a file was written.
+const CONTROLS: u32 = 2;
 
 /// Degrees of view, and steps of brightness, that can be picked.
 pub const VIEWS: [f32; 10] = [45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0, 85.0, 90.0];
@@ -59,13 +62,15 @@ pub struct Settings {
     pub look_speed: f32,
     /// Up on the stick or the mouse looks down.
     pub upside: bool,
+    /// What is put down lines up in rows.
+    pub snap: bool,
     pub binds: ActionMap<Do>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         let picture = Look { size: None, smooth: true, shadows: Shadows::Medium, corners: true, edges: true, glow: true, view: 60.0, brightness: 0.0 };
-        Self { slot: 1, picture, intro: true, effects: 1.0, nature: 1.0, look_speed: 1.0, upside: false, binds: ActionMap::default() }
+        Self { slot: 1, picture, intro: true, effects: 1.0, nature: 1.0, look_speed: 1.0, upside: false, snap: false, binds: ActionMap::default() }
     }
 }
 
@@ -77,6 +82,7 @@ impl Settings {
     /// Anything missing or odd keeps its default.
     fn parse(text: &str) -> Self {
         let mut s = Self::default();
+        let mut controls = 0;
         for (key, value) in text.lines().filter_map(|l| l.split_once('=')) {
             let number = |least: f32, most: f32, usual: f32| value.parse::<f32>().ok().filter(|x| x.is_finite()).map_or(usual, |x| x.clamp(least, most));
             let yes = value == "true";
@@ -96,7 +102,16 @@ impl Settings {
                 "nature" => s.nature = number(0.0, 1.0, s.nature),
                 "look_speed" => s.look_speed = number(0.3, 2.5, s.look_speed),
                 "upside" => s.upside = yes,
+                "snap" => s.snap = yes,
+                "controls" => controls = value.parse().unwrap_or(0),
                 _ => s.binds.load_line(key, value),
+            }
+        }
+        // Before the ring, choosing was on two keys. Whoever left it so gets the right button too.
+        let before = [KeyCode::KeyQ, KeyCode::Tab].map(|k| Some(Bind::Key(k)));
+        if controls < CONTROLS && [0, 1].map(|slot| s.binds.key(Do::Choose, slot)) == before {
+            for (slot, key) in Do::Choose.default_keys().into_iter().flatten().enumerate() {
+                s.binds.set_key(Do::Choose, slot, key);
             }
         }
         s
@@ -105,8 +120,8 @@ impl Settings {
     fn text(&self) -> String {
         let p = &self.picture;
         format!(
-            "slot={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nlook_speed={}\nupside={}\n{}",
-            self.slot, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners, p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.look_speed, self.upside, self.binds.save_lines(),
+            "slot={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nlook_speed={}\nupside={}\nsnap={}\ncontrols={CONTROLS}\n{}",
+            self.slot, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners, p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.look_speed, self.upside, self.snap, self.binds.save_lines(),
         )
     }
 
@@ -131,18 +146,22 @@ pub fn sizes_for(own: (u32, u32), modes: impl Iterator<Item = (u32, u32)>) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::prelude::KeyCode;
-    use oz_input::bind::Bind;
+    use bevy::prelude::MouseButton;
 
     #[test]
     fn settings_survive_their_file() {
         let mut s = Settings::default();
         s.picture = Look { size: Some((1920, 1080)), smooth: false, shadows: Shadows::High, corners: false, edges: false, glow: false, view: 75.0, brightness: -0.5 };
-        (s.effects, s.nature, s.look_speed, s.upside, s.intro) = (0.3, 0.0, 1.7, true, false);
+        (s.effects, s.nature, s.look_speed, s.upside, s.intro, s.snap) = (0.3, 0.0, 1.7, true, false, true);
         s.binds.set_key(Do::Harvest, 0, Bind::Key(KeyCode::Equal));
         let back = Settings::parse(&s.text());
         assert_eq!((back.picture, back.effects, back.nature, back.look_speed, back.upside), (s.picture, 0.3, 0.0, 1.7, true));
-        assert!(back.binds == s.binds && !back.intro);
+        assert!(back.binds == s.binds && !back.intro && back.snap);
+        // Keys from before the ring make room for it, unless they had been changed.
+        let choose = |text: &str| Settings::parse(text).binds.key(Do::Choose, 0);
+        assert_eq!(choose("key.choose=Q TAB"), Some(Bind::Mouse(MouseButton::Right)));
+        assert_eq!(choose("key.choose=G TAB"), Some(Bind::Key(KeyCode::KeyG)));
+        assert_eq!(choose("controls=2\nkey.choose=Q TAB"), Some(Bind::Key(KeyCode::KeyQ)));
         assert_eq!(Settings::parse("view=NaN\nnonsense\nsize=9xpotato").picture, Settings::default().picture);
     }
 

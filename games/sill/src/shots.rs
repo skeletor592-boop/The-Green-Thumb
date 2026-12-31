@@ -2,14 +2,26 @@
 //! happens unless `SILL_SHOTS=folder` says where they go: then each scene below is set up, drawn
 //! and written there as a `.ppm`, and the game closes. (`SILL_SHOTS_ONLY=roof,sink` takes only these.)
 
-use crate::{chooser::Chooser, game::{Game, Home}, menu::{Page, Row}, play::{Play, Tool, Wish}};
+use crate::{
+    books::{Book, Reading},
+    chooser::{Chooser, Group},
+    coop::Person,
+    game::{Game, Home},
+    house::Room,
+    menu::{Page, Row},
+    plants::{PotKind, Species},
+    play::{Body, Plant, Play, Pours, Tool, Wish},
+    shelves::{Shelf, ShelfKind},
+    stock::{Item, Parcel, Stock},
+};
 use bevy::{prelude::*, render::view::screenshot::Screenshot, time::TimeUpdateStrategy};
+use oz_shell::curtain::Curtain;
 use std::time::Duration;
 
 /// Frames until everything has been drawn once, and until a scene has settled.
-const FIRST: u32 = 50;
-const SETTLES: u32 = 34;
-const FRAME: Duration = Duration::from_millis(33);
+const FIRST: u32 = 30;
+const SETTLES: u32 = 22;
+const FRAME: Duration = Duration::from_millis(50);
 
 pub fn look_at(p: &mut Play, at: Vec3) {
     let way = (at - p.eye()).normalize_or(Vec3::NEG_Z);
@@ -39,7 +51,7 @@ fn from_outside(g: &mut Game, eye: Vec3, at: Vec3) {
     g.play.tool = Tool::Hands;
 }
 
-const SCENES: [Scene; 17] = [
+const SCENES: [Scene; 43] = [
     ("menu", |g| g.paused = true, false),
     ("graphics", |g| (g.paused, g.page, g.drop) = (true, Page::Graphics, Some((Row::Resolution, 0))), false),
     ("sound", |g| (g.paused, g.page) = (true, Page::Sound), false),
@@ -53,16 +65,104 @@ const SCENES: [Scene; 17] = [
     ("roof_south", |g| from_outside(g, v(7.5, 7.5, 21.0), v(6.5, 2.4, 6.0)), false),
     ("roof_north", |g| from_outside(g, v(19.0, 9.0, -9.0), v(6.5, 2.0, 5.0)), false),
     ("skylight", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(10.5, 0.0, 1.0), v(10.5, 3.2, 3.4)) }, false),
-    ("choose", |g| choose(g, None, 1), false),
-    ("choose_pots", |g| choose(g, Some(Tool::Pots), 3), false),
-    ("choose_seeds", |g| choose(g, Some(Tool::Seeds), 1), false),
-    ("choose_night", |g| { g.play.time = 2.96; choose(g, Some(Tool::Seeds), 4) }, false),
+    ("ring", |g| choose(g, Group::Seeds, None), false),
+    ("ring_pots", |g| choose(g, Group::Pots, Some(3)), false),
+    ("ring_seeds", |g| choose(g, Group::Seeds, Some(4)), false),
+    ("ring_shelves", |g| choose(g, Group::Shelves, Some(2)), false),
+    ("ring_night", |g| { g.play.time = 2.96; choose(g, Group::Lights, Some(1)) }, false),
+    ("sell", |g| { grown_house(g); reads(g, Book::Computer, 0, 1) }, false),
+    ("shop", |g| { g.cart = vec![(Item::Seeds(Species::ALL[2]), 3)]; reads(g, Book::Computer, 1, 2) }, false),
+    ("shop_lights", |g| reads(g, Book::Computer, 3, 12), false),
+    ("cart", |g| { g.cart = vec![(Item::Seeds(Species::Tomato), 3), (Item::Soil, 1)]; reads(g, Book::Computer, 4, 0) }, false),
+    ("stored", |g| reads(g, Book::Storage, 0, 1), false),
+    ("guide", |g| reads(g, Book::Guide, 0, 1), false),
+    ("guide_leaves", |g| reads(g, Book::Guide, 2, 2), false),
+    ("office", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(16.0, 0.0, 4.9), v(17.5, 0.9, 6.7)) }, false),
+    ("storage", |g| { has(g, Tool::Hands, 0.0); g.play.stock = Stock::plenty(); g.play.stock.goods[1] = 5; g.play.lamps.push(Room::Storage); look_from(&mut g.play, v(15.9, 0.0, 9.4), v(18.0, 0.9, 7.6)) }, false),
+    ("hall", |g| { has(g, Tool::Hands, 0.0); g.play.lamps.push(Room::Hall); look_from(&mut g.play, v(14.2, 0.0, 9.3), v(14.2, 1.2, 4.0)) }, false),
+    ("porch", |g| { parcels(g, None); look_from(&mut g.play, v(13.8, 0.0, 2.3), v(15.2, 0.3, 3.2)) }, false),
+    ("parcel_open", |g| { parcels(g, Some(0.0)); look_from(&mut g.play, v(14.2, 0.0, 2.7), v(15.2, 0.2, 3.2)) }, false),
+    ("fitted", |g| { fitted(g, 10.5); look_from(&mut g.play, v(3.6, 0.0, 8.8), v(1.5, 1.3, 4.4)) }, false),
+    ("grow_lights", |g| { fitted(g, 20.5); look_from(&mut g.play, v(3.6, 0.0, 8.8), v(1.5, 1.3, 4.4)) }, false),
+    ("shelf_ghost", |g| { (g.play.tool, g.play.shelf_kind, g.play.stock) = (Tool::Shelves, 1, Stock::plenty()); look_from(&mut g.play, v(3.0, 0.0, 6.4), v(3.0, 1.5, 4.2)) }, false),
+    ("yard_front", |g| from_outside(g, v(19.5, 2.6, -8.5), v(12.5, 0.6, 2.0)), false),
+    ("yard_path", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(14.2, 0.0, 2.6), v(13.5, 0.9, -6.0)) }, false),
+    ("yard_back", |g| from_outside(g, v(1.0, 3.6, 21.5), v(8.0, 0.4, 12.0)), false),
+    ("yard_deck", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(4.0, 0.0, 12.5), v(5.0, 0.8, 19.0)) }, false),
+    ("yard_above", |g| from_outside(g, v(9.0, 34.0, 26.0), v(9.0, 0.0, 6.0)), false),
+    ("yard_night", |g| { g.play.time = 2.90; g.play.lamps = Room::ALL.to_vec(); from_outside(g, v(19.5, 2.6, -8.5), v(12.5, 0.6, 2.0)) }, false),
+    ("they_water", |g| together(g, Tool::Water, Pours::Water, false), false),
+    ("they_fill", |g| together(g, Tool::Water, Pours::Tap, false), false),
+    ("they_soil", |g| together(g, Tool::Soil, Pours::Soil, false), false),
+    ("they_type", |g| together(g, Tool::Hands, Pours::Nothing, true), false),
 ];
 
-fn choose(g: &mut Game, of: Option<Tool>, at: usize) {
+fn reads(g: &mut Game, book: Book, tab: usize, row: usize) {
+    let mut r = Reading::open(book);
+    r.go(tab);
+    r.choose(row);
+    g.book = Some(r);
+}
+
+/// Plants enough to sell.
+fn grown_house(g: &mut Game) {
+    for (pot, s) in g.play.pots.iter_mut().zip([Species::Tomato, Species::Lavender, Species::Basil]) {
+        (pot.soil, pot.plant) = (1.0, Some(Plant::new(s, 1.0, 3)));
+    }
+    g.play.stock.goods[0] = 3;
+}
+
+/// Parcels before the door, the last of them just opened.
+fn parcels(g: &mut Game, open: Option<f32>) {
+    has(g, Tool::Hands, 0.0);
+    for i in 0..3 {
+        g.play.parcels.push(Parcel { id: 900 + i, due: 0.0, slot: Some(i as u8), open: open.filter(|_| i == 1), holds: vec![(Item::Soil, 1)] });
+    }
+    g.play.rebuild();
+}
+
+/// Some of everything that can be put up, on the living room's north wall.
+fn fitted(g: &mut Game, hour: f32) {
+    has(g, Tool::Hands, 0.0);
+    g.play.time = 2.0 + hour / 24.0;
+    let put = [
+        (ShelfKind::Rack, v(1.0, 0.0, 4.21), 0), (ShelfKind::LongWall, v(3.0, 1.2, 4.21), 0), (ShelfKind::LampStrip, v(3.0, 1.95, 4.21), 0),
+        (ShelfKind::Stand, v(2.0, 0.0, 4.21), 0), (ShelfKind::Rail, v(1.6, 2.7, 6.2), 0), (ShelfKind::WallHook, v(4.0, 1.9, 4.21), 0),
+    ];
+    for (i, (kind, at, turn)) in put.into_iter().enumerate() {
+        g.play.shelves.push(Shelf { id: 800 + i as u32, kind, at, turn });
+    }
+    g.play.rebuild();
+    let pots = [(PotKind::White, v(2.6, 1.2, 4.37)), (PotKind::Blue, v(3.0, 1.2, 4.37)), (PotKind::White, v(3.4, 1.2, 4.37)), (PotKind::Terracotta, v(0.8, 0.52, 4.41)), (PotKind::Terracotta, v(1.2, 0.94, 4.41)), (PotKind::LargeTerracotta, v(2.0, 0.6, 4.42)), (PotKind::Hanging, v(1.2, 2.04, 6.225)), (PotKind::Hanging, v(2.0, 2.04, 6.225))];
+    for (i, (kind, at)) in pots.into_iter().enumerate() {
+        let mut pot = g.play.fresh(kind, at);
+        (pot.soil, pot.wet, pot.plant) = (1.0, 0.7, Some(Plant::new(Species::ALL[(i * 5 + 2) % Species::ALL.len()], 1.0, i as u32 + 3)));
+        g.play.pots.push(pot);
+    }
+}
+
+/// Somebody else in the house, busy.
+fn together(g: &mut Game, tool: Tool, pours: Pours, typing: bool) {
+    has(g, Tool::Hands, 0.0);
+    let (feet, onto) = match pours {
+        _ if typing => (v(17.0, 0.0, 5.0), Vec3::ZERO),
+        Pours::Tap => (v(9.4, 0.0, 9.0), v(9.4, 0.8, 9.6)),
+        _ => (v(9.0, 0.0, 2.45), v(9.0, 0.86, 3.2)),
+    };
+    let body = Body { feet, yaw: std::f32::consts::PI, tool, pours, typing, onto, can: 0.6, ..g.play.body() };
+    let from = match pours {
+        _ if typing => v(15.8, 0.0, 6.4),
+        Pours::Tap => feet + v(-1.9, 0.0, -0.5),
+        _ => feet + v(1.8, 0.0, -0.6),
+    };
+    look_from(&mut g.play, from, feet + v(0.2, 1.0, 0.4));
+    g.play.others = vec![Person { seat: 1, name: "ROBIN".into(), body, holds: None }];
+}
+
+fn choose(g: &mut Game, group: Group, inside: Option<usize>) {
     look_from(&mut g.play, v(9.4, 0.0, 1.7), v(9.4, 1.0, 3.2));
     let mut c = Chooser::open(&g.play);
-    (c.of, c.at) = (of, at);
+    (c.group, c.inside) = (group, inside);
     g.chooser = Some(c);
 }
 
@@ -75,7 +175,7 @@ pub struct Roll {
 }
 
 /// Sets up one scene after the other, in place of a player.
-pub fn direct(mut commands: Commands, home: Res<Home>, mut game: ResMut<Game>, mut roll: Local<Roll>, mut exit: MessageWriter<AppExit>) {
+pub fn direct(mut commands: Commands, home: Res<Home>, curtain: Res<Curtain>, mut game: ResMut<Game>, mut roll: Local<Roll>, mut exit: MessageWriter<AppExit>) {
     if !roll.begun {
         roll.begun = true;
         roll.folder = std::env::var("SILL_SHOTS").ok();
@@ -88,6 +188,9 @@ pub fn direct(mut commands: Commands, home: Res<Home>, mut game: ResMut<Game>, m
         }
     }
     let Some(folder) = roll.folder.clone() else { return };
+    if !curtain.open() {
+        return;
+    }
     roll.frame += 1;
     let Some(now) = roll.frame.checked_sub(FIRST) else { return };
     let (which, since) = ((now / SETTLES) as usize, now % SETTLES);
@@ -98,6 +201,7 @@ pub fn direct(mut commands: Commands, home: Res<Home>, mut game: ResMut<Game>, m
     if since == 0 {
         game.pause();
         (game.play, game.fresh, game.paused) = (Play::new(&home.house, &home.light), true, false);
+        game.cart.clear();
         set(&mut game);
     }
     game.wish = Wish { using: holds, ..default() };

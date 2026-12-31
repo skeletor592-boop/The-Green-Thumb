@@ -3,7 +3,9 @@
 ![A potted plant](packaging/sill.png)
 
 A quiet house with good light, seen in first person. Set out pots, fill them with soil, sow one of
-eight kinds of seed, water them and watch them grow, alone or with up to three friends.
+twenty kinds of seed, water them and watch them grow. Sell what is grown on the computer, order
+seeds, shelves, hooks and grow lights, and open the parcels at the front door. Alone or with up to
+three friends.
 
 **To play:** open the **Actions** tab, choose the newest run with a green tick, and download
 `TheGreenThumb-windows` or `TheGreenThumb-linux` under **Artifacts**. On Linux, make the AppImage

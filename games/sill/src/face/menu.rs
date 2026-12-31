@@ -6,7 +6,7 @@ use crate::{game::Game, menu::{COLUMN, MOST_PICKS, MOST_ROWS, Row}};
 use bevy::{prelude::*, ui::{FocusPolicy, RelativeCursorPosition}};
 
 /// How high a row of the menu is, and the gap under it.
-const ROW: f32 = 32.0;
+const ROW: f32 = 30.0;
 const ROW_GAP: f32 = 4.0;
 const ROW_WIDE: f32 = 540.0;
 const ROW_PAD: f32 = 14.0;

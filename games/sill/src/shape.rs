@@ -147,6 +147,17 @@ const ACROSS: usize = 5;
 const PATCH: f32 = 0.45;
 
 impl Shape {
+    /// Adds another shape to it.
+    pub fn join(&mut self, other: Shape) {
+        let first = self.pos.len() as u32;
+        self.pos.extend(other.pos);
+        self.nor.extend(other.nor);
+        self.uv.extend(other.uv);
+        self.tan.extend(other.tan);
+        self.col.extend(other.col);
+        self.idx.extend(other.idx.iter().map(|i| i + first));
+    }
+
     pub fn is_empty(&self) -> bool {
         self.idx.is_empty()
     }

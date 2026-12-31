@@ -6,6 +6,7 @@ use crate::{
     keys::Do,
     light::Light,
     plants::Species,
+    stock::Stock,
     play::{Heard, Play, Plant, Pours, SPEEDS, Tool},
 };
 use glam::Vec3;
@@ -50,7 +51,7 @@ impl Step {
 
     /// What to do. `key` says what to press for something, on the device that is in use.
     pub fn says(self, key: impl Fn(Do) -> String, pad: bool) -> String {
-        let tool = |what: &str| format!("PRESS {} AND CHOOSE {what}", key(Do::Choose));
+        let tool = |what: &str| format!("PRESS {} FOR THE RING AND CHOOSE {what}", key(Do::Choose));
         let kinds = if pad { format!("{} AND {}", key(Do::LastKind), key(Do::NextKind)) } else { "THE MOUSE WHEEL".into() };
         let used = key(Do::Use);
         match self {
@@ -62,11 +63,11 @@ impl Step {
             Step::Sow => format!("{}, THEN A PLANT. EACH SAYS WHAT LIGHT IT LIKES. LOOK AT THE POT AND PRESS {used}. {kinds} CHANGES THE KIND AS WELL.", tool("SEEDS")),
             Step::Water => format!("{}. LOOK AT THE POT AND HOLD {used}. STOP BEFORE THE SOIL IS SOAKED: ROOTS NEED AIR TOO.", tool("THE CAN")),
             Step::Card => "KEEP LOOKING AT THE POT. THE CARD BESIDE IT SHOWS WATER, LIGHT AND HEALTH. DRY OR DARK FOR LONG, A PLANT SUFFERS.".into(),
-            Step::Carry => format!("{}. PRESS {used} TO PICK THE POT UP, AND AGAIN TO SET IT DOWN. BRIGHT PLACES ARE BY THE WINDOWS.", tool("HANDS")),
+            Step::Carry => format!("{}. PRESS {used} TO PICK THE POT UP, {kinds} TURNS IT, AND {used} SETS IT DOWN. BRIGHT PLACES ARE BY THE WINDOWS.", tool("HANDS")),
             Step::Refill => format!("THE CAN IS NEARLY EMPTY. TAKE IT TO THE KITCHEN OR BATHROOM SINK, LOOK AT THE TAP AND HOLD {used}."),
             Step::Lamp => format!("PRESS {} INSIDE A ROOM FOR ITS LAMP. THE ONE IN THE SUNROOM HELPS PLANTS GROW.", key(Do::Lamp)),
             Step::Time => format!("PRESS {} FOR FASTER TIME, AND WATCH THE SEED COME UP. {} SLEEPS UNTIL MORNING.", key(Do::Faster), key(Do::Sleep)),
-            Step::Harvest => format!("SOME DAYS LATER IT IS RIPE. LOOK AT THE PLANT AND PRESS {}. IT WILL GROW BACK.", key(Do::Harvest)),
+            Step::Harvest => format!("SOME DAYS LATER IT IS RIPE. LOOK AT THE PLANT AND PRESS {}. IT WILL GROW BACK, AND THE COMPUTER IN THE OFFICE SELLS IT.", key(Do::Harvest)),
             Step::Over => format!("{} TAKES A PLANT OR A POT AWAY, AND {} BRINGS IT BACK. PRESS {used} TO GO TO THE MENU AND BEGIN YOUR OWN HOUSE.", key(Do::Remove), key(Do::Undo)),
         }
     }
@@ -101,7 +102,9 @@ impl Lesson {
     pub fn begin(house: &House, light: &Light) -> (Self, Play) {
         let mut play = Play::new(house, light);
         play.pots.clear();
-        play.tool = Tool::Hands;
+        play.shelves.clear();
+        play.rebuild();
+        (play.tool, play.stock) = (Tool::Hands, Stock::plenty());
         (Self { at: 0, done: None, turned: 0.0, walked: 0.0, read: 0.0, lifted: false, was: marks(&play) }, play)
     }
 

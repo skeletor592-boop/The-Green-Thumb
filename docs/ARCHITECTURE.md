@@ -358,7 +358,8 @@ These are HUSH's, or for both:
   cheaper than Bevy's way for scenes of this size. `LodPlugin` adds it; every
   other game adds it itself.
 * **`warmup`**: says when every pipeline has been made, so that nothing is
-  shown, photographed or timed too soon.
+  shown, photographed or timed too soon. (`oz_shell::LoadsFirst` keeps the loading screen up until
+  then, for a game that is started by itself.)
 * **`lod`, for whoever makes the meshes**:
   `MeshBuilder::build` says each corner once however many triangles share it;
   `build_parts` (or `lod::split`) cuts something as big as a house into pieces,

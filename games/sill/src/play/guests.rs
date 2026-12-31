@@ -1,6 +1,6 @@
 //! Several people in one house, as far as the rules go: what somebody at another seat does to it.
 
-use super::{BRIMFUL, Body, MOST_POTS, Play, Plant, Pot, SOIL_FOR_SEED, Tool};
+use super::{BRIMFUL, Body, Item, MOST_POTS, Play, Plant, Pot, SOIL_FOR_SEED, Tool};
 use crate::{coop::{Act, SEAT_SHIFT}, house::House, light::Light};
 use glam::Vec3;
 
@@ -13,7 +13,7 @@ impl Play {
     }
 
     pub fn body(&self) -> Body {
-        Body { feet: self.feet, yaw: self.yaw, pitch: self.pitch, crouched: self.crouched > 0.5, tool: if self.carried.is_some() { Tool::Hands } else { self.tool }, pours: self.pours }
+        Body { feet: self.feet, yaw: self.yaw, pitch: self.pitch, crouched: self.crouched > 0.5, tool: if self.carried.is_some() { Tool::Hands } else { self.tool }, seed_kind: self.seed_kind as u8, pours: self.pours, can: self.can, typing: self.typing, deed: self.deed, deeds: self.deeds, onto: self.onto, turn: self.carried.as_ref().map_or(0.0, |c| c.pot.turn) }
     }
 
     /// What somebody at another seat carries.
@@ -40,13 +40,15 @@ impl Play {
         let part = |x: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
         match act {
             Act::Put { id, kind, at } => {
-                if id >> SEAT_SHIFT == seat as u32 && !taken(self, id) && self.pots.len() < MOST_POTS && let Some(at) = self.fits(kind, at, house).ok().filter(|to| to.distance(at) < NEAR) {
-                    self.stand(Pot { id, kind, at, soil: 0.0, wet: 0.0, plant: None, light: 0.0, toward: Vec3::Z }, house, light);
+                if id >> SEAT_SHIFT == seat as u32 && !taken(self, id) && self.pots.len() < MOST_POTS && let Some(at) = self.fits(kind, at, house).ok().filter(|to| to.distance(at) < NEAR) && self.stock.take(Item::Pot(kind)) {
+                    self.stand(Pot { id, kind, at, turn: 0.0, soil: 0.0, wet: 0.0, plant: None, light: 0.0, toward: Vec3::Z }, house, light);
                 }
             }
             Act::Soil { id, by } => {
                 if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.plant.is_none()) {
-                    p.soil = (p.soil + part(by)).min(1.0);
+                    let by = part(by).min(1.0 - p.soil).min(self.stock.soil / p.kind.litres());
+                    self.stock.soil = (self.stock.soil - by * p.kind.litres()).max(0.0);
+                    p.soil += by;
                 }
             }
             Act::Water { id, by } => {
@@ -56,7 +58,7 @@ impl Play {
             }
             Act::Sow { id, species, seed } => {
                 // (Soil is told in round numbers.)
-                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.plant.is_none() && p.soil > SOIL_FOR_SEED - 0.02) {
+                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.plant.is_none() && p.soil > SOIL_FOR_SEED - 0.02) && self.stock.take(Item::Seeds(species)) {
                     p.plant = Some(Plant::new(species, 0.0, seed));
                 }
             }
@@ -66,9 +68,10 @@ impl Play {
                     self.lifted.push((seat, pot.clone(), pot.at));
                 }
             }
-            Act::Down { id, at } => {
+            Act::Down { id, at, turn } => {
                 if let Some(i) = self.lifted.iter().position(|l| l.0 == seat && l.1.id == id) {
                     let (_, mut pot, from) = self.lifted.remove(i);
+                    pot.turn = turn.rem_euclid(std::f32::consts::TAU);
                     pot.at = self.fits(pot.kind, at, house).ok().filter(|to| to.distance(at) < NEAR).unwrap_or_else(|| self.home_for(pot.kind, from, house));
                     self.stand(pot, house, light);
                 }
@@ -76,16 +79,18 @@ impl Play {
             Act::Harvest { id } => {
                 if let Some(p) = self.pots.iter_mut().find(|p| p.id == id).and_then(|p| p.plant.as_mut()) && let Some((_, back)) = p.ripe() {
                     (p.age, p.told_grown) = (back, false);
+                    *self.stock.goods_of(p.species) += 1;
                     self.harvests += 1;
                 }
             }
             Act::Remove { id } => {
                 if let Some(i) = there(self, id) && self.pots[i].plant.take().is_none() {
-                    self.pots.remove(i);
+                    let pot = self.pots.remove(i);
+                    self.stock.add(Item::Pot(pot.kind), 1);
                 }
             }
             Act::RestorePot(pot) => {
-                if !taken(self, pot.id) && self.pots.len() < MOST_POTS && let Some(at) = self.fits(pot.kind, pot.at, house).ok().filter(|to| to.distance(pot.at) < NEAR) {
+                if !taken(self, pot.id) && self.pots.len() < MOST_POTS && let Some(at) = self.fits(pot.kind, pot.at, house).ok().filter(|to| to.distance(pot.at) < NEAR) && self.stock.take(Item::Pot(pot.kind)) {
                     self.stand(Pot { at, soil: part(pot.soil), wet: pot.wet.clamp(0.0, BRIMFUL), ..pot }, house, light);
                 }
             }
@@ -94,6 +99,16 @@ impl Play {
                     p.plant = Some(plant);
                 }
             }
+            Act::PutUp(shelf) => {
+                if shelf.id >> SEAT_SHIFT == seat as u32 {
+                    self.put_up_as(shelf, house);
+                }
+            }
+            Act::TakeDown { id } => drop(self.take_down_one(id, house)),
+            Act::Buy(list) => drop(self.order(list)),
+            Act::Open { id } => drop(self.open(id)),
+            Act::Sell { id } => drop(self.sell(id)),
+            Act::SellGoods(species) => drop(self.sell_goods(species)),
             Act::Lamp(room, on) => {
                 self.lamps.retain(|r| *r != room);
                 if on && room.lamp().is_some() {

@@ -7,6 +7,8 @@ use crate::{
     light::Light,
     plants::{PotKind, Species},
     play::{Body, Play, Plant, Pot},
+    shelves::Shelf,
+    stock::{List, Parcel, Stock},
 };
 use glam::Vec3;
 use std::collections::HashMap;
@@ -18,7 +20,7 @@ mod wire;
 pub use wire::rounded;
 
 /// Both sides must speak the same. Raise it whenever a message changes.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 /// With the host.
 pub const MOST_PEOPLE: usize = 4;
 /// Letters of a name.
@@ -34,22 +36,35 @@ pub enum Act {
     Water { id: u32, by: f32 },
     Sow { id: u32, species: Species, seed: u32 },
     Lift { id: u32 },
-    Down { id: u32, at: Vec3 },
+    Down { id: u32, at: Vec3, turn: f32 },
     Harvest { id: u32 },
     /// The plant, or the pot if there is none in it.
     Remove { id: u32 },
     RestorePot(Pot),
     RestorePlant(u32, Plant),
     Lamp(Room, bool),
+    PutUp(Shelf),
+    TakeDown { id: u32 },
+    Buy(List),
+    /// A parcel.
+    Open { id: u32 },
+    /// The plant in a pot.
+    Sell { id: u32 },
+    SellGoods(Species),
 }
 
 impl Act {
     fn pot(&self) -> Option<u32> {
         match self {
-            Act::Put { id, .. } | Act::Soil { id, .. } | Act::Water { id, .. } | Act::Sow { id, .. } | Act::Lift { id } | Act::Down { id, .. } | Act::Harvest { id } | Act::Remove { id } | Act::RestorePlant(id, _) => Some(*id),
+            Act::Put { id, .. } | Act::Soil { id, .. } | Act::Water { id, .. } | Act::Sow { id, .. } | Act::Lift { id } | Act::Down { id, .. } | Act::Harvest { id } | Act::Remove { id } | Act::Sell { id } | Act::RestorePlant(id, _) => Some(*id),
             Act::RestorePot(pot) => Some(pot.id),
-            Act::Lamp(..) => None,
+            _ => None,
         }
+    }
+
+    /// Whether it takes something out of the storage room or puts something in.
+    fn trades(&self) -> bool {
+        !matches!(self, Act::Water { .. } | Act::Lift { .. } | Act::Down { .. } | Act::Lamp(..) | Act::RestorePlant(..))
     }
 }
 
@@ -72,6 +87,9 @@ pub struct World {
     pub lamps: Vec<Room>,
     pub harvests: u32,
     pub pots: Vec<Pot>,
+    pub shelves: Vec<Shelf>,
+    pub parcels: Vec<Parcel>,
+    pub stock: Stock,
     pub people: Vec<Person>,
 }
 
@@ -103,6 +121,13 @@ struct Guest {
     name: String,
     body: Option<Body>,
     ack: u32,
+}
+
+/// A guest as the others see them. They turn what they carry, and the rest of it is the house's.
+fn person(g: &Guest, play: &Play) -> Option<Person> {
+    let body = g.body.clone()?;
+    let holds = play.held_by(g.seat).map(|pot| Pot { turn: body.turn, ..pot });
+    Some(Person { seat: g.seat, name: g.name.clone(), body, holds })
 }
 
 /// Who is visiting.
@@ -155,7 +180,7 @@ impl Hosting {
 
     /// Puts the guests where the host can see them.
     pub fn show(&self, play: &mut Play) {
-        play.others = self.guests.iter().filter_map(|g| Some(Person { seat: g.seat, name: g.name.clone(), body: g.body.clone()?, holds: play.held_by(g.seat) })).collect();
+        play.others = self.guests.iter().filter_map(|g| person(g, play)).collect();
     }
 
     /// The house, as one guest should hear of it.
@@ -168,8 +193,11 @@ impl Hosting {
             lamps: play.lamps.clone(),
             harvests: play.harvests,
             pots: play.pots.clone(),
+            shelves: play.shelves.clone(),
+            parcels: play.parcels.clone(),
+            stock: play.stock.clone(),
             // With the guest: what they hold, as far as the house knows.
-            people: std::iter::once(host).chain(self.guests.iter().filter_map(|g| Some(Person { seat: g.seat, name: g.name.clone(), body: g.body.clone()?, holds: play.held_by(g.seat) }))).collect(),
+            people: std::iter::once(host).chain(self.guests.iter().filter_map(|g| person(g, play))).collect(),
         }
     }
 }
@@ -181,6 +209,9 @@ pub struct Visiting {
     waiting: Vec<Act>,
     touched: HashMap<u32, u32>,
     lamps_touched: u32,
+    shelves_touched: u32,
+    parcels_touched: u32,
+    stock_touched: u32,
     /// Carrying was begun or ended with this one.
     carried: u32,
 }
@@ -190,8 +221,10 @@ impl Visiting {
     pub fn enter(seat: u8, world: World, house: &House, light: &Light) -> (Self, Play) {
         let mut play = Play::new(house, light);
         play.pots.clear();
+        play.shelves.clear();
+        play.rebuild();
         play.visit(seat);
-        let mut me = Self { seat, seq: 0, waiting: Vec::new(), touched: HashMap::new(), lamps_touched: 0, carried: 0 };
+        let mut me = Self { seat, seq: 0, waiting: Vec::new(), touched: HashMap::new(), lamps_touched: 0, shelves_touched: 0, parcels_touched: 0, stock_touched: 0, carried: 0 };
         play.time = world.time;
         me.hear(world, &mut play, house, light);
         (me, play)
@@ -201,9 +234,17 @@ impl Visiting {
     pub fn did(&mut self, play: &mut Play) {
         for act in std::mem::take(&mut play.acts) {
             let next = self.seq + 1;
-            match act.pot() {
-                Some(id) => drop(self.touched.insert(id, next)),
-                None => self.lamps_touched = next,
+            if let Some(id) = act.pot() {
+                self.touched.insert(id, next);
+            }
+            if act.trades() {
+                self.stock_touched = next;
+            }
+            match act {
+                Act::Lamp(..) => self.lamps_touched = next,
+                Act::PutUp(_) | Act::TakeDown { .. } => self.shelves_touched = next,
+                Act::Buy(_) | Act::Open { .. } => self.parcels_touched = next,
+                _ => {}
             }
             if matches!(act, Act::Lift { .. } | Act::Down { .. }) {
                 self.carried = next;
@@ -226,11 +267,11 @@ impl Visiting {
     }
 
     /// Takes the house as the host says it is, except for what they do not know about yet.
-    pub fn hear(&mut self, world: World, play: &mut Play, house: &House, light: &Light) {
+    pub fn hear(&mut self, mut world: World, play: &mut Play, house: &House, light: &Light) {
         let known = |seq: u32| seq <= world.ack;
         self.touched.retain(|_, seq| *seq > world.ack);
         let mut old: HashMap<u32, Pot> = play.pots.drain(..).map(|p| (p.id, p)).collect();
-        for mut pot in world.pots {
+        for mut pot in std::mem::take(&mut world.pots) {
             if self.touched.contains_key(&pot.id) {
                 // (If it is not there any more, it has just been taken away.)
                 play.pots.extend(old.remove(&pot.id));
@@ -246,8 +287,30 @@ impl Visiting {
         if known(self.lamps_touched) {
             play.lamps = world.lamps;
         }
+        if known(self.stock_touched) {
+            play.stock = world.stock;
+        }
+        let mut moved = false;
+        if known(self.shelves_touched) && play.shelves != world.shelves {
+            (play.shelves, moved) = (world.shelves, true);
+        }
+        if known(self.parcels_touched) && play.parcels != world.parcels {
+            // How long one has been open is counted here as well, more finely.
+            for p in &mut world.parcels {
+                if let (Some(open), Some(Some(was))) = (&mut p.open, play.parcels.iter().find(|w| w.id == p.id).map(|w| w.open)) {
+                    *open = open.max(was);
+                }
+            }
+            if world.parcels.iter().any(|p| p.slot.is_some() && play.parcels.iter().any(|w| w.id == p.id && w.slot.is_none())) {
+                play.heard_from_afar.push(crate::play::Heard::Bell);
+            }
+            (play.parcels, moved) = (world.parcels, true);
+        }
+        if moved {
+            play.rebuild();
+        }
         // Between two words of it the clock goes on by itself; it is only set when it is off.
-        const OFF: f32 = 0.0015;
+        const OFF: f32 = 0.0005;
         if (play.time - world.time).abs() > OFF * crate::play::SPEEDS[play.speed.min(2)] {
             play.time = world.time;
         }

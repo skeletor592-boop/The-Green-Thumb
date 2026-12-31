@@ -88,6 +88,18 @@ behind (`nightpatch::app::edges`). There is no two-sample MSAA everywhere: askin
 draws them only when due. For the sun it is cascades times triangles; three were as good as four.
 Things that throw no useful shadow should carry `NotShadowCaster`.
 
+The Green Thumb has nine lamps that throw shadows. With all of them lit at night, seen from the garden,
+a frame took 2150 ms in lavapipe, and 725 ms with `TurnsPlugin`, just after they were lit; with one, 645 and 515
+(4 threads, 1280x720, the same picture). A lamp that was hidden and is
+shown again takes a new place in the picture all shadows share: `turns` has to draw them all then,
+and again a little later, for the first time the shaders may not have been ready. Its grow lights throw none: six spots without a shadow are cheap.
+
+**Shaders are made the first time something needs them**, and the picture stops meanwhile. A game started by
+itself inserts `oz_shell::LoadsFirst`: its loading screen stays until all are made. While `Curtain::closed`,
+have a crumb of every material before the eye, each with and without a shadow, and a lamp that throws one
+(`games/sill/src/scene/ready.rs`). `RUST_LOG=oz_shell=debug` lists every shader and says when loading was over:
+none but those of a changed setting should come after that line.
+
 **Bloom** is mostly its two largest steps. `swift::glow` makes it from 360 lines instead of 512: a
 third off, and no difference to be seen.
 

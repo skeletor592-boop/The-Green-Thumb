@@ -14,7 +14,7 @@ use oz_input::actions::{Action, ActionMap};
 /// The most rows any page has.
 pub const MOST_ROWS: usize = 6 + Do::ALL.len();
 /// How many stand under one another before a new column begins.
-pub const COLUMN: usize = 14;
+pub const COLUMN: usize = 15;
 /// The most a list that drops down can hold.
 pub const MOST_PICKS: usize = 12;
 /// Games on the local network that are listed.

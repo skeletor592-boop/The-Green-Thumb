@@ -1,9 +1,11 @@
 //! Everything that is written: the clock, the tools, what to do next, how a plant is, and who
 //! somebody is. The menu is in `face/menu.rs`, and all the words in `face/texts.rs`.
 
+mod books;
 mod menu;
 mod texts;
 
+pub use books::PICTURE;
 pub use menu::Pressed;
 
 use crate::{
@@ -23,12 +25,16 @@ const QUIET: Color = Color::srgb(0.80, 0.77, 0.69);
 const CLAY: Color = Color::srgb(0.70, 0.33, 0.19);
 const LEAF: Color = Color::srgb(0.66, 0.77, 0.42);
 const PLATE: Color = Color::srgba(0.09, 0.085, 0.06, 0.80);
+/// As much of the hole of the ring as words may fill.
+const HOLE_WIDE: f32 = 132.0;
 const TROUGH: Color = Color::srgba(0.96, 0.93, 0.87, 0.18);
 
 /// Words that change.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+#[expect(clippy::enum_variant_names, reason = "they are what each of these says")]
 enum Says {
     Clock,
+    Money,
     Place,
     News,
     Hint,
@@ -55,6 +61,22 @@ enum Says {
     LessonTitle,
     LessonSays,
     Keys,
+    BookTitle,
+    BookMoney,
+    /// What turns to the last tab and to the next.
+    BookLast,
+    BookNext,
+    BookTab(usize),
+    BookLine(usize),
+    BookPrice(usize),
+    BookMore,
+    BookName,
+    BookUnder,
+    BookText,
+    BookDoes,
+    BookLess,
+    BookSaid,
+    BookHelp,
 }
 
 /// Bars that fill.
@@ -85,6 +107,12 @@ enum Shows {
     Offer,
     News,
     Card,
+    Book,
+    BookTab(usize),
+    BookLine(usize),
+    BookDoes,
+    /// To take one out of the cart again.
+    BookCount,
     /// Only for a pot with a plant in it.
     Bar(bool),
 }
@@ -118,9 +146,10 @@ fn build(mut commands: Commands) {
     let whole = Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() };
     commands.spawn((Shows::Playing, whole.clone(), Visibility::Hidden)).with_children(|c| {
         c.spawn((Dot, Node { position_type: PositionType::Absolute, left: Val::Percent(50.0), top: Val::Percent(50.0), width: px(7.0), height: px(7.0), margin: UiRect { left: px(-3.5), top: px(-3.5), ..default() }, border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(CREAM)));
-        c.spawn(Node { position_type: PositionType::Absolute, left: px(22.0), top: px(18.0), ..column(4.0) }).with_children(|c| {
+        c.spawn((Node { position_type: PositionType::Absolute, left: px(12.0), top: px(10.0), padding: UiRect::axes(px(12.0), px(8.0)), border_radius: BorderRadius::all(px(10.0)), ..column(4.0) }, BackgroundColor(PLATE))).with_children(|c| {
             words(c, Says::Clock, 26.0, CREAM);
             words(c, Says::Place, 16.0, CREAM);
+            words(c, Says::Money, 18.0, LEAF);
         });
         c.spawn((Shows::News, Node { position_type: PositionType::Absolute, left: px(0.0), right: px(0.0), top: px(18.0), justify_content: JustifyContent::Center, ..default() })).with_children(|c| {
             c.spawn((Node { padding: UiRect::axes(px(16.0), px(9.0)), border_radius: BorderRadius::all(px(8.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::News, 17.0, CREAM));
@@ -140,10 +169,14 @@ fn build(mut commands: Commands) {
         c.spawn((Shows::Held, across(46.0))).with_children(|c| {
             c.spawn((Node { padding: UiRect::axes(px(20.0), px(11.0)), border_radius: BorderRadius::all(px(10.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::ToolName, 18.0, CREAM));
         });
-        c.spawn((Shows::Offer, across(62.0))).with_children(|c| {
-            c.spawn((Node { min_width: px(360.0), padding: UiRect::axes(px(24.0), px(12.0)), align_items: AlignItems::Center, border_radius: BorderRadius::all(px(10.0)), ..column(4.0) }, BackgroundColor(PLATE))).with_children(|c| {
-                words(c, Says::OfferName, 24.0, CREAM);
-                words(c, Says::OfferSays, 15.0, LEAF);
+        c.spawn((Shows::Offer, across(44.0))).with_children(|c| {
+            c.spawn((Node { padding: UiRect::axes(px(18.0), px(7.0)), border_radius: BorderRadius::all(px(10.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::OfferSays, 15.0, LEAF));
+        });
+        // In the hole of the ring.
+        let hole = Node { position_type: PositionType::Absolute, left: px(0.0), right: px(0.0), top: px(0.0), bottom: px(0.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() };
+        c.spawn((Shows::Offer, hole)).with_children(|c| {
+            c.spawn(Node { width: px(HOLE_WIDE), justify_content: JustifyContent::Center, ..default() }).with_children(|c| {
+                c.spawn((Says::OfferName, Text::new(""), TextFont::from_font_size(18.0), TextColor(CREAM), TextLayout::justify(Justify::Center)));
             });
         });
         c.spawn(across(16.0)).with_children(|c| words(c, Says::Keys, 13.0, CREAM));
@@ -160,6 +193,7 @@ fn build(mut commands: Commands) {
         c.spawn(across(330.0)).with_children(|c| words(c, Says::FilmTitle, 64.0, CREAM));
     });
     menu::build(&mut commands, whole);
+    books::build(&mut commands);
 }
 
 /// How the pot that is looked at is doing.
@@ -213,16 +247,18 @@ fn fill(game: Res<Game>, mut bars: Query<(&Fills, &mut Node, &mut BackgroundColo
 fn show(
     game: Res<Game>,
     mut all: Query<(&Shows, &mut Node, &mut Visibility)>,
-    mut menu: Query<(&MenuPlate, &mut BackgroundColor), Without<Dot>>,
-    mut dot: Query<&mut BackgroundColor, (With<Dot>, Without<MenuPlate>)>,
+    mut menu: Query<(&MenuPlate, &mut BackgroundColor), (Without<Dot>, Without<books::Presses>)>,
+    mut dot: Query<&mut BackgroundColor, (With<Dot>, Without<MenuPlate>, Without<books::Presses>)>,
 ) {
     let p = &game.play;
     let pot = p.aimed();
     let rows = game.rows();
     let picks = game.drop.and_then(|(row, _)| game.picks(row)).map_or(0, |p| p.0.len());
+    let lines = game.book.as_ref().map_or(0, |b| b.lines(p, &game.cart).len().saturating_sub(b.top));
+    let (does, counts) = game.book.as_ref().map_or((false, false), |b| (!b.card(p, &game.cart).does.is_empty(), b.counts(p, &game.cart) > 0));
     for (what, mut node, mut seen) in &mut all {
         let yes = match what {
-            Shows::Playing => !game.paused && game.film.is_none(),
+            Shows::Playing => !game.paused && game.film.is_none() && game.book.is_none(),
             Shows::Film => game.film.is_some(),
             Shows::Menu => game.paused,
             Shows::MenuRow(i) => *i < rows.len(),
@@ -234,6 +270,11 @@ fn show(
             Shows::Held => game.chooser.is_none(),
             Shows::Offer => game.chooser.is_some(),
             Shows::News => p.news.1 > 0.0,
+            Shows::Book => game.book.is_some() && !game.paused,
+            Shows::BookTab(i) => game.book.as_ref().is_some_and(|b| *i < b.book.tabs().len()),
+            Shows::BookLine(i) => *i < lines,
+            Shows::BookDoes => does,
+            Shows::BookCount => counts,
             Shows::Card => pot.is_some() && game.chooser.is_none(),
             Shows::Bar(plant_only) => pot.is_some_and(|x| if *plant_only { x.plant.as_ref().is_some_and(|p| !p.dead) } else { true }),
         };
@@ -248,7 +289,7 @@ fn show(
         colour.set_if_neq(BackgroundColor(if row.0 == game.row { CLAY } else { Color::NONE }));
     }
     for mut colour in &mut dot {
-        colour.set_if_neq(BackgroundColor(if pot.is_some() || p.ghost.is_some_and(|g| g.fits) { LEAF } else { CREAM }));
+        colour.set_if_neq(BackgroundColor(if game.chooser.is_some() { Color::NONE } else if pot.is_some() || p.thing.is_some() || p.aim_shelf.is_some() || p.ghost.is_some_and(|g| g.fits) || p.shelf_ghost.is_some_and(|g| g.fits) { LEAF } else { CREAM }));
     }
 }
 
@@ -270,7 +311,7 @@ fn names(
     mut old: Query<(Entity, &NameOver, &mut Node, &mut BackgroundColor, &Children)>,
     mut words: Query<&mut Text>,
 ) {
-    let others = if game.paused { &[][..] } else { &game.play.others };
+    let others = if game.paused || game.book.is_some() { &[][..] } else { &game.play.others };
     let Ok((camera, from)) = eye.single() else { return };
     let from = &GlobalTransform::from(*from);
     const OVER: f32 = 2.0;
@@ -316,6 +357,6 @@ fn scale(windows: Query<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale
 pub fn plugin(app: &mut App) {
     app.init_resource::<Pressed>()
         .add_systems(Startup, build)
-        .add_systems(Update, menu::point.before(Rules))
-        .add_systems(Update, (scale, write, fill, show, menu::arrange, shade, names).after(Rules));
+        .add_systems(Update, (menu::point, books::point).before(Rules))
+        .add_systems(Update, (scale, write, fill, show, menu::arrange, books::light, shade, names).after(Rules));
 }

@@ -1,8 +1,8 @@
 //! Everything heard. The sounds of the house are recordings that anybody may use for anything:
 //! `sounds/SOURCES.md` says whose they are. The tune under the film is made when the game starts.
 
-use crate::{game::{Game, Rules}, play::{Floor, Heard, Pours}, shape::Dice};
-use bevy::{audio::Volume, prelude::*};
+use crate::{game::{Game, Rules}, play::{Floor, Heard, Pours}, shape::{Dice, smooth}};
+use bevy::{audio::Volume, platform::collections::HashMap, prelude::*};
 
 const RATE: usize = 32_000;
 
@@ -42,12 +42,17 @@ struct Clips {
     rug: Takes,
     drop: Takes,
     bird: Takes,
+    bell: Takes,
+    open: Takes,
+    till: Takes,
     tune: Handle<AudioSource>,
     /// Until the next bird, in seconds.
     quiet: f32,
     /// Seconds until the last drops fall from a can that is no longer tipped.
     drops: Vec<f32>,
     dice: Dice,
+    /// How many deeds of everybody else have been heard, by their seats.
+    deeds: HashMap<u8, u8>,
 }
 
 /// The tune under the film.
@@ -61,11 +66,17 @@ struct Goes {
     loud: f32,
     /// How far it has swelled, 0 to 1.
     up: f32,
+    /// How near the nearest who does it is: 1 for the player's own hand.
+    near: f32,
 }
 
 /// One step of swelling or dying away.
 fn swell(up: f32, wanted: bool, dt: f32) -> f32 {
     (up + if wanted { dt / SWELL } else { -dt / DIE_AWAY }).clamp(0.0, 1.0)
+}
+
+fn was_silent(up: f32) -> bool {
+    up <= 0.0
 }
 
 /// Slow at both ends, so that neither is heard as an edge.
@@ -121,6 +132,78 @@ fn tune() -> Vec<f32> {
     out
 }
 
+/// Struck metal: overtones that do not fit one another, the higher the sooner gone.
+fn strike(out: &mut [f32], start: f32, hertz: f32, loud: f32, rings: f32) {
+    const TONES: [(f32, f32); 4] = [(1.0, 1.0), (2.76, 0.45), (5.4, 0.22), (8.93, 0.1)];
+    for (i, x) in out.iter_mut().enumerate().skip((start * RATE as f32) as usize) {
+        let t = i as f32 / RATE as f32 - start;
+        let swell = (t * 700.0).min(1.0);
+        *x += loud * swell * TONES.iter().map(|(by, much)| much * (t * hertz * by * std::f32::consts::TAU).sin() * (-t * by.sqrt() / rings).exp()).sum::<f32>();
+    }
+}
+
+/// Seconds of silence to fill, and no click at the end of them.
+fn blank(seconds: f32) -> Vec<f32> {
+    vec![0.0; (seconds * RATE as f32) as usize]
+}
+
+fn faded(mut out: Vec<f32>) -> Vec<f32> {
+    const FADES: f32 = 0.05;
+    let n = out.len();
+    for (i, x) in out.iter_mut().enumerate() {
+        *x *= ((n - i) as f32 / RATE as f32 / FADES).min(1.0);
+    }
+    out
+}
+
+/// The doorbell: ding, dong.
+fn bell() -> Vec<f32> {
+    let mut out = blank(2.2);
+    strike(&mut out, 0.0, 659.3, 0.42, 0.55);
+    strike(&mut out, 0.42, 523.3, 0.42, 0.75);
+    faded(out)
+}
+
+/// A till: a spring, and a small bright bell.
+fn till() -> Vec<f32> {
+    let mut out = blank(1.1);
+    let mut dice = Dice::new(9);
+    for (i, x) in out.iter_mut().enumerate().take(RATE / 12) {
+        let t = i as f32 / RATE as f32;
+        *x += (dice.roll() - 0.5) * 0.35 * (t * 900.0).min(1.0) * (-t * 60.0).exp();
+    }
+    strike(&mut out, 0.07, 1568.0, 0.30, 0.22);
+    strike(&mut out, 0.13, 2093.0, 0.26, 0.28);
+    faded(out)
+}
+
+/// Tape torn from cardboard, and the flaps knocking open.
+fn tear(seed: u32) -> Vec<f32> {
+    let mut out = blank(0.75);
+    let mut dice = Dice::new(seed);
+    let (mut slow, mut last) = (0.0_f32, 0.0_f32);
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let noise = dice.roll() * 2.0 - 1.0;
+        // Thin and ragged at first, then dull.
+        let rough = 0.6 + 0.4 * (t * 310.0 + (t * 23.0).sin() * 3.0).sin();
+        let rip = (noise - last) * rough * (t * 60.0).min(1.0) * smooth((0.34 - t) / 0.1);
+        last = noise;
+        slow += (noise - slow) * 0.045;
+        let knock = |at: f32| if t < at { 0.0 } else { slow * 3.2 * ((t - at) * 500.0).min(1.0) * (-(t - at) * 38.0).exp() };
+        *x = rip * 0.22 + knock(0.36) + knock(0.47) * 0.8;
+    }
+    faded(out)
+}
+
+/// How much of what is done there gets to an ear here.
+fn from_afar(far: f32) -> f32 {
+    /// Metres at which it is half as loud, and those beyond which nothing is heard.
+    const HALF: f32 = 2.5;
+    const GONE: f32 = 14.0;
+    if far > GONE { 0.0 } else { (1.0 - far / GONE) / (1.0 + far / HALF) }
+}
+
 /// The recordings of these names.
 macro_rules! takes {
     ($sources:ident, $($name:literal),+) => {
@@ -146,11 +229,15 @@ fn make(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
         quiet: 3.0,
         drops: Vec::new(),
         dice: Dice::new(77),
+        deeds: HashMap::default(),
+        bell: Takes { all: vec![sources.add(wav(&bell()))], last: 0 },
+        open: Takes { all: vec![sources.add(wav(&tear(5))), sources.add(wav(&tear(6)))], last: 0 },
+        till: Takes { all: vec![sources.add(wav(&till()))], last: 0 },
     };
     commands.insert_resource(clips);
     let endless = [(Pours::Water, takes!(sources, "water"), 0.55), (Pours::Tap, takes!(sources, "tap"), 0.6), (Pours::Soil, takes!(sources, "soil"), 0.5), (Pours::Nothing, takes!(sources, "air"), 0.16)];
     for (with, clip, loud) in endless {
-        commands.spawn((Goes { with, loud, up: 0.0 }, AudioPlayer(clip.all[0].clone()), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0))));
+        commands.spawn((Goes { with, loud, up: 0.0, near: 1.0 }, AudioPlayer(clip.all[0].clone()), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0))));
     }
 }
 
@@ -163,7 +250,14 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, game: 
     let dt = time.delta_secs();
     for (mut goes, mut sink) in &mut on {
         let air = goes.with == Pours::Nothing;
-        let wanted = awake && (air || goes.with == game.play.pours);
+        // Whoever pours is heard, the nearer the louder.
+        let ear = game.play.eye();
+        let others = game.play.others.iter().filter(|o| o.body.pours == goes.with).map(|o| from_afar(o.body.onto.distance(ear))).fold(0.0, f32::max);
+        let near = if air || goes.with == game.play.pours { 1.0 } else { others };
+        let wanted = awake && near > 0.0;
+        if wanted {
+            goes.near = if was_silent(goes.up) { near } else { goes.near + (near - goes.near) * (1.0 - (-8.0 * dt).exp()) };
+        }
         let was = goes.up;
         goes.up = swell(was, wanted, dt);
         // A can that has been tipped a while drips when it is set upright.
@@ -171,7 +265,7 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, game: 
         if goes.with == Pours::Water && awake && !wanted && was > TIPPED && goes.up <= TIPPED {
             clips.drops = vec![0.25 + clips.dice.roll() * 0.15, 0.7 + clips.dice.roll() * 0.4];
         }
-        sink.set_volume(Volume::Linear(eased(goes.up) * goes.loud * if air { nature } else { effects }));
+        sink.set_volume(Volume::Linear(eased(goes.up) * goes.near * goes.loud * if air { nature } else { effects }));
     }
     if !awake {
         clips.drops.clear();
@@ -180,8 +274,17 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, game: 
     let mut once = |clip: Handle<AudioSource>, loud: f32, fast: f32| {
         commands.spawn((AudioPlayer(clip), PlaybackSettings::DESPAWN.with_volume(Volume::Linear(loud)).with_speed(fast)));
     };
+    // What the others have done since, as loud as it is near.
+    clips.deeds.retain(|seat, _| game.play.others.iter().any(|o| o.seat == *seat));
+    let mut afar = Vec::new();
+    for o in &game.play.others {
+        let known = clips.deeds.insert(o.seat, o.body.deeds);
+        if known.is_some_and(|n| n != o.body.deeds) {
+            afar.extend(o.body.deed.heard().map(|h| (h, from_afar(o.body.onto.distance(game.play.eye())))));
+        }
+    }
     let dice = &mut clips.dice;
-    for heard in &game.play.heard {
+    for (heard, near) in game.play.heard.iter().map(|h| (*h, 1.0)).chain(afar) {
         let (takes, loud) = match heard {
             Heard::Thud => (&mut clips.set_down, 0.40),
             Heard::Lift => (&mut clips.lift, 0.35),
@@ -190,13 +293,16 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, game: 
             Heard::Harvest => (&mut clips.harvest, 0.45),
             Heard::Lamp => (&mut clips.lamp, 0.40),
             Heard::Refuse => (&mut clips.refuse, 0.30),
+            Heard::Bell => (&mut clips.bell, 0.45),
+            Heard::Open => (&mut clips.open, 0.55),
+            Heard::Till => (&mut clips.till, 0.40),
             Heard::Step(Floor::Boards) => (&mut clips.boards, 0.42),
             Heard::Step(Floor::Tiles) => (&mut clips.tiles, 0.42),
             Heard::Step(Floor::Rug) => (&mut clips.rug, 0.36),
         };
         // No two are quite as loud, or as high.
         let (more, fast) = (0.75 + dice.roll() * 0.35, 0.94 + dice.roll() * 0.12);
-        once(takes.next(dice), loud * more * effects, fast);
+        once(takes.next(dice), loud * more * near * effects, fast);
     }
     for left in &mut clips.drops {
         *left -= dt;
@@ -248,6 +354,16 @@ mod tests {
             assert!(i != 59 || now == 1.0);
         }
         assert_eq!(last, 0.0);
+    }
+
+    #[test]
+    fn made_sounds_begin_and_end_in_silence_and_do_not_clip() {
+        for (name, s) in [("bell", bell()), ("till", till()), ("tear", tear(5))] {
+            let most = s.iter().fold(0.0_f32, |m, x| m.max(x.abs()));
+            assert!(most > 0.1 && most < 1.0, "{name}: {most}");
+            assert!(s[0].abs() < 0.02 && s[s.len() - 1].abs() < 0.01, "{name}");
+        }
+        assert!(from_afar(0.0) == 1.0 && from_afar(4.0) < 0.5 && from_afar(20.0) == 0.0);
     }
 
     #[test]

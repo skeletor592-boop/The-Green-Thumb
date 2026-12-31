@@ -17,7 +17,7 @@ fn go(p: &mut Play, w: Wish, frames: usize) {
 fn with(tool: Tool) -> Wish {
     Wish { pick: Some(Pick { tool, kind: None }), ..Default::default() }
 }
-const HOLD: Wish = Wish { using: true, used: true, turn: Vec2::ZERO, walk: Vec2::ZERO, hurry: false, crouch: false, pick: None, kind_by: 0, harvest: false, remove: false, undo: false, lamp: false, faster: false, sleep: false };
+const HOLD: Wish = Wish { using: true, used: true, turn: Vec2::ZERO, walk: Vec2::ZERO, hurry: false, crouch: false, pick: None, kind_by: 0, snap: false, harvest: false, remove: false, undo: false, lamp: false, faster: false, sleep: false };
 
 #[test]
 fn from_an_empty_table_to_ripe_tomatoes() {
@@ -155,4 +155,40 @@ fn steps_sound_like_the_floor() {
     for (x, z, floor) in [(2.0, 7.0, Floor::Rug), (5.5, 5.0, Floor::Boards), (6.5, 3.0, Floor::Tiles), (10.0, 2.5, Floor::Tiles), (6.0, 12.0, Floor::Boards)] {
         assert_eq!(Floor::at(Vec3::new(x, 0.0, z), &house), floor, "{x} {z}");
     }
+}
+
+#[test]
+fn what_snaps_stands_in_rows() {
+    let (h, l) = world();
+    let whole = |x: f32| ((x / GRID).round() * GRID - x).abs() < 0.002;
+    let mut p = Play::new(h, l);
+    p.pots.clear();
+    p.stock = crate::stock::Stock::plenty();
+    p.feet = Vec3::new(9.2, 0.0, 2.1);
+    for i in 0..3 {
+        look_at(&mut p, Vec3::new(8.63 + i as f32 * 0.271, 0.86, 3.2 + i as f32 * 0.009));
+        go(&mut p, with(Tool::Pots), 1);
+        go(&mut p, Wish { snap: true, ..HOLD }, 1);
+    }
+    assert_eq!(p.pots.len(), 3, "{}", p.hint);
+    let [a, b, c] = [0, 1, 2].map(|i| p.pots[i].at);
+    assert!(a.z == b.z && b.z == c.z && whole(b.x - a.x) && whole(c.x - b.x), "{a} {b} {c}");
+    // A pot in the hand turns by eighths, from wherever it was.
+    look_at(&mut p, a + Vec3::Y * 0.1);
+    go(&mut p, with(Tool::Hands), 1);
+    go(&mut p, HOLD, 1);
+    p.carried.as_mut().expect("a pot").pot.turn = 0.2;
+    go(&mut p, Wish { snap: true, kind_by: 1, ..Default::default() }, 1);
+    assert!((p.carried.as_ref().expect("a pot").pot.turn - std::f32::consts::FRAC_PI_4).abs() < 1e-4);
+    // And two shelves on one wall hang level.
+    let mut p = Play::new(h, l);
+    p.stock = crate::stock::Stock::plenty();
+    p.feet = Vec3::new(2.4, 0.0, 6.0);
+    for at in [Vec3::new(2.23, 1.52, 4.2), Vec3::new(3.07, 1.47, 4.2)] {
+        look_at(&mut p, at);
+        go(&mut p, Wish { pick: Some(Pick { tool: Tool::Shelves, kind: Some(0) }), ..Default::default() }, 1);
+        go(&mut p, Wish { snap: true, ..HOLD }, 1);
+    }
+    let put: Vec<Vec3> = p.shelves.iter().filter(|s| s.kind == ShelfKind::SmallWall).map(|s| s.at).collect();
+    assert!(put.len() == 2 && put[0].y == put[1].y && whole(put[1].x - put[0].x), "{put:?} {}", p.hint);
 }

@@ -1,0 +1,508 @@
+//! What is opened to read or to press while the house goes on: the computer, to sell and to buy; the
+//! list of what is in storage; and the encyclopedia. This is what stands in them and what happens;
+//! `face/books.rs` says how it looks.
+
+use crate::{
+    coop::Act,
+    plants::{Chapter, PotKind, Species},
+    play::{Pick, Play, Tool, bright},
+    shelves::{Family, ShelfKind},
+    stock::{Item, List, MOST_ORDERED, cost},
+};
+use oz_input::nav::UiNav;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Book {
+    Computer,
+    Storage,
+    Guide,
+}
+
+/// One part of a book.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tab {
+    Sell,
+    Shop(Goods),
+    Cart,
+    Have(Goods),
+    Harvest,
+    Parcels,
+    Plants(Chapter),
+}
+
+/// Things of a sort.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Goods {
+    Seeds,
+    Pots,
+    Fittings,
+}
+
+impl Goods {
+    fn name(self) -> &'static str {
+        match self {
+            Goods::Seeds => "SEEDS",
+            Goods::Pots => "POTS AND SOIL",
+            Goods::Fittings => "SHELVES AND LIGHTS",
+        }
+    }
+
+    fn of(item: Item) -> Self {
+        match item {
+            Item::Seeds(_) => Goods::Seeds,
+            Item::Pot(_) | Item::Soil => Goods::Pots,
+            Item::Shelf(_) => Goods::Fittings,
+        }
+    }
+
+    fn all(self) -> impl Iterator<Item = Item> {
+        Item::all().filter(move |i| Goods::of(*i) == self)
+    }
+}
+
+impl Book {
+    pub fn tabs(self) -> &'static [Tab] {
+        match self {
+            Book::Computer => &[Tab::Sell, Tab::Shop(Goods::Seeds), Tab::Shop(Goods::Pots), Tab::Shop(Goods::Fittings), Tab::Cart],
+            Book::Storage => &[Tab::Have(Goods::Seeds), Tab::Have(Goods::Pots), Tab::Have(Goods::Fittings), Tab::Harvest, Tab::Parcels],
+            Book::Guide => &[Tab::Plants(Chapter::Kitchen), Tab::Plants(Chapter::Flowers), Tab::Plants(Chapter::Leaves)],
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Book::Computer => "GREEN MARKET",
+            Book::Storage => "STORAGE ROOM",
+            Book::Guide => "PLANT ENCYCLOPEDIA",
+        }
+    }
+}
+
+impl Tab {
+    pub fn name(self, cart: &List) -> String {
+        match self {
+            Tab::Sell => "SELL".into(),
+            Tab::Shop(goods) => goods.name().into(),
+            Tab::Have(goods) => goods.name().into(),
+            Tab::Cart if cart.is_empty() => "CART".into(),
+            Tab::Cart => format!("CART ({})", cart.iter().map(|x| x.1 as u32).sum::<u32>()),
+            Tab::Harvest => "HARVEST".into(),
+            Tab::Parcels => "ON THE WAY".into(),
+            Tab::Plants(chapter) => chapter.name().into(),
+        }
+    }
+}
+
+/// A line that can be chosen.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Line {
+    /// The plant in a pot, by the pot's number.
+    Plant(u32),
+    Harvest(Species),
+    SellAll,
+    Item(Item),
+    Order,
+    Parcel(u32),
+    Species(Species),
+    /// There is nothing here, and what to do about it.
+    Empty(&'static str),
+}
+
+/// What is shown of what is chosen.
+pub struct Card {
+    pub title: String,
+    pub under: String,
+    pub text: String,
+    /// What a press does.
+    pub does: String,
+}
+
+/// An open book.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Reading {
+    pub book: Book,
+    pub tab: usize,
+    pub row: usize,
+    /// The first line that is shown.
+    pub top: usize,
+    /// What came of the last press.
+    pub said: String,
+}
+
+/// Lines that fit under one another.
+pub const SHOWN: usize = 12;
+
+/// Changes how many of a thing are wanted.
+fn want(cart: &mut List, item: Item, by: i32) {
+    let i = cart.iter().position(|x| x.0 == item).unwrap_or_else(|| {
+        cart.push((item, 0));
+        cart.len() - 1
+    });
+    cart[i].1 = (cart[i].1 as i32 + by).clamp(0, MOST_ORDERED as i32) as u8;
+    cart.retain(|x| x.1 > 0);
+}
+
+fn wanted(cart: &List, item: Item) -> u8 {
+    cart.iter().find(|x| x.0 == item).map_or(0, |x| x.1)
+}
+
+impl Reading {
+    pub fn open(book: Book) -> Self {
+        Self { book, tab: 0, row: 0, top: 0, said: String::new() }
+    }
+
+    /// The encyclopedia, at a plant.
+    pub fn about(species: Species) -> Self {
+        let mut r = Self::open(Book::Guide);
+        let chapter = species.entry().chapter;
+        r.tab = Chapter::ALL.iter().position(|c| *c == chapter).unwrap_or(0);
+        r.row = Species::ALL.iter().filter(|s| s.entry().chapter == chapter).position(|s| *s == species).unwrap_or(0);
+        r
+    }
+
+    pub fn now(&self) -> Tab {
+        self.book.tabs()[self.tab.min(self.book.tabs().len() - 1)]
+    }
+
+    pub fn lines(&self, p: &Play, cart: &List) -> Vec<Line> {
+        let or = |lines: Vec<Line>, else_: &'static str| if lines.is_empty() { vec![Line::Empty(else_)] } else { lines };
+        match self.now() {
+            Tab::Sell => {
+                let grown = p.pots.iter().filter(|x| Play::worth(x).is_some()).map(|x| Line::Plant(x.id));
+                let picked = Species::ALL.into_iter().zip(p.stock.goods).filter(|x| x.1 > 0).map(|x| Line::Harvest(x.0));
+                let mut lines: Vec<Line> = picked.chain(grown).collect();
+                if lines.iter().filter(|l| matches!(l, Line::Harvest(_))).count() > 1 {
+                    lines.push(Line::SellAll);
+                }
+                or(lines, "NOTHING IS READY TO SELL YET")
+            }
+            Tab::Shop(goods) => goods.all().map(Line::Item).collect(),
+            Tab::Cart => {
+                let mut lines: Vec<Line> = cart.iter().map(|x| Line::Item(x.0)).collect();
+                if !lines.is_empty() {
+                    lines.insert(0, Line::Order);
+                }
+                or(lines, "THE CART IS EMPTY")
+            }
+            Tab::Have(goods) => or(goods.all().filter(|i| p.stock.count(*i) > 0).map(Line::Item).collect(), "NONE LEFT"),
+            Tab::Harvest => or(Species::ALL.into_iter().zip(p.stock.goods).filter(|x| x.1 > 0).map(|x| Line::Harvest(x.0)).collect(), "NOTHING PICKED YET"),
+            Tab::Parcels => or(p.parcels.iter().filter(|x| x.open.is_none()).map(|x| Line::Parcel(x.id)).collect(), "NO PARCELS ON THE WAY"),
+            Tab::Plants(chapter) => Species::ALL.into_iter().filter(|s| s.entry().chapter == chapter).map(Line::Species).collect(),
+        }
+    }
+
+    pub fn chosen(&self, p: &Play, cart: &List) -> Line {
+        let lines = self.lines(p, cart);
+        lines[self.row.min(lines.len() - 1)]
+    }
+
+    /// What stands in a line, on the left and on the right.
+    pub fn says(&self, line: Line, p: &Play, cart: &List) -> (String, String) {
+        match line {
+            Line::Plant(id) => p.pot(id).map_or_else(Default::default, |pot| {
+                let name = pot.plant.as_ref().map_or("", |x| x.species.def().name);
+                let place = crate::house::Room::at(pot.at).map_or("HOUSE", |r| r.name());
+                (format!("{name}, {place}"), format!("${}", Play::worth(pot).unwrap_or(0)))
+            }),
+            Line::Harvest(s) => {
+                let n = p.stock.goods[Species::ALL.iter().position(|x| *x == s).unwrap_or(0)] as u32;
+                let what = s.def().harvest.map_or("", |h| h.0);
+                (format!("{n} X {what}"), if self.book == Book::Computer { format!("${}", n * s.def().harvest_sells) } else { String::new() })
+            }
+            Line::SellAll => ("SELL ALL HARVESTS".into(), format!("${}", Species::ALL.iter().zip(p.stock.goods).map(|(s, n)| s.def().harvest_sells * n as u32).sum::<u32>())),
+            Line::Item(item) if self.book == Book::Computer => (item.name(), match wanted(cart, item) {
+                0 => format!("${}", item.price()),
+                n => format!("< {n} >   ${}", item.price() * n as u32),
+            }),
+            Line::Item(Item::Soil) => ("SOIL".into(), format!("{:.0} L", p.stock.soil)),
+            Line::Item(item) => (item.name(), p.stock.count(item).to_string()),
+            Line::Order => ("PLACE THE ORDER".into(), format!("${}", cost(cart))),
+            Line::Parcel(id) => p.parcels.iter().find(|x| x.id == id).map_or_else(Default::default, |x| {
+                let many: u32 = x.holds.iter().map(|h| h.1 as u32).sum();
+                (format!("PARCEL, {many} THING{}", if many == 1 { "" } else { "S" }), if x.slot.is_some() { "AT THE DOOR".into() } else { due(x.due - p.time) })
+            }),
+            Line::Species(s) => (s.def().name.into(), String::new()),
+            Line::Empty(why) => (why.into(), String::new()),
+        }
+    }
+
+    /// Everything about what is chosen.
+    pub fn card(&self, p: &Play, cart: &List) -> Card {
+        let line = self.chosen(p, cart);
+        let shop = self.book == Book::Computer;
+        let card = |title: &str, under: String, text: String, does: &str| Card { title: title.into(), under, text, does: does.into() };
+        match line {
+            Line::Plant(id) => match p.pot(id).and_then(|pot| Some((pot, pot.plant.as_ref()?))) {
+                Some((pot, plant)) => {
+                    let d = plant.species.def();
+                    let again = if d.harvest.is_some() { "IT COULD ALSO BE HARVESTED, AND GROW BACK." } else { "" };
+                    card(d.name, format!("FULLY GROWN, HEALTH {:.0}%", plant.health * 100.0), format!("SOMEBODY PAYS ${} FOR IT. THE POT AND ITS SOIL STAY WHERE THEY ARE. {again}", Play::worth(pot).unwrap_or(0)), "SELL THIS PLANT")
+                }
+                None => card("", String::new(), String::new(), ""),
+            },
+            Line::Harvest(s) => card(s.def().harvest.map_or("", |h| h.0), format!("${} EACH", s.def().harvest_sells), format!("PICKED FROM {}.", s.def().name), if shop { "SELL THESE" } else { "" }),
+            Line::SellAll => card("EVERYTHING PICKED", String::new(), "ALL HARVESTS AT ONCE. PLANTS IN THEIR POTS ARE SOLD ONE BY ONE.".into(), "SELL ALL HARVESTS"),
+            Line::Item(item) => {
+                let (under, text) = describe(item);
+                let have = if item == Item::Soil { format!("{:.0} LITRES", p.stock.soil) } else { p.stock.count(item).to_string() };
+                let under = if shop { format!("${} EACH.  IN STORAGE: {have}", item.price()) } else { format!("IN STORAGE: {have}.  {under}") };
+                let does = match item {
+                    _ if shop => "PUT ONE IN THE CART",
+                    _ => "TAKE IT IN HAND",
+                };
+                card(&item.name(), under, text, does)
+            }
+            Line::Order => {
+                let (all, money) = (cost(cart), p.stock.money);
+                let text = if all > money { format!("THAT IS ${} MORE THAN THERE IS. SELL SOMETHING FIRST, OR TAKE SOMETHING OUT.", all - money) } else { format!("A PARCEL COMES TO THE FRONT DOOR IN HALF AN HOUR. ${} WILL BE LEFT.", money - all) };
+                card("YOUR ORDER", format!("${all} IN ALL"), text, if all > money { "" } else { "PLACE THE ORDER" })
+            }
+            Line::Parcel(id) => match p.parcels.iter().find(|x| x.id == id) {
+                Some(x) => {
+                    let holds: Vec<String> = x.holds.iter().map(|(item, n)| format!("{n} X {}", item.name())).collect();
+                    let where_ = if x.slot.is_some() { "IT WAITS AT THE FRONT DOOR. OPEN IT THERE.".into() } else { due(x.due - p.time) };
+                    card("PARCEL", where_, holds.join("\n"), "")
+                }
+                None => card("PARCEL", String::new(), String::new(), ""),
+            },
+            Line::Species(s) => {
+                let (d, e) = (s.def(), s.entry());
+                let harvest = d.harvest.map_or("NOTHING TO PICK, BUT IT SELLS".to_string(), |h| format!("{}, ${} EACH TIME", h.0, d.harvest_sells));
+                let water = match d.drinks {
+                    x if x < 0.5 => "VERY LITTLE",
+                    x if x < 1.15 => "SOME",
+                    _ => "A LOT",
+                };
+                let light = if d.light.1 < 0.95 { format!("{} AND UP, NOT FULL SUN", bright(d.light.0)) } else { format!("{} AND UP", bright(d.light.0)) };
+                card(d.name, format!("{}.  FROM {}", e.latin, e.home), format!("{}\n\nLIGHT: {light}\nWATER: {water}\nGROWN IN: ABOUT {} DAYS\nHARVEST: {harvest}\nSEEDS ${}, GROWN PLANT ${}\n\n{}", e.about, d.days, d.seed_price, d.sells, e.tip), "")
+            }
+            Line::Empty(why) => {
+                let what = match self.now() {
+                    Tab::Sell => "PLANTS CAN BE SOLD ONCE THEY ARE FULLY GROWN, AND SO CAN WHATEVER IS HARVESTED.",
+                    Tab::Cart => "CHOOSE SEEDS, POTS OR SHELVES IN THE OTHER TABS.",
+                    Tab::Harvest => "WHAT IS PICKED FROM GROWN PLANTS IS KEPT HERE UNTIL IT IS SOLD.",
+                    _ => "ORDER SOME ON THE COMPUTER IN THE OFFICE. PARCELS COME TO THE FRONT DOOR.",
+                };
+                card(why, String::new(), what.into(), "")
+            }
+        }
+    }
+
+    /// What is chosen, as a thing to be looked at.
+    pub fn shows(&self, p: &Play, cart: &List) -> Option<Item> {
+        match self.chosen(p, cart) {
+            Line::Item(item) => Some(item),
+            Line::Harvest(s) | Line::Species(s) => Some(Item::Seeds(s)),
+            Line::Plant(id) => p.pot(id)?.plant.as_ref().map(|x| Item::Seeds(x.species)),
+            _ => None,
+        }
+    }
+
+    /// Whether it can be said how many are wanted of what is chosen.
+    pub fn can_count(&self, p: &Play, cart: &List) -> bool {
+        self.book == Book::Computer && matches!(self.chosen(p, cart), Line::Item(_))
+    }
+
+    /// How many of what is chosen are in the cart.
+    pub fn counts(&self, p: &Play, cart: &List) -> u8 {
+        match self.chosen(p, cart) {
+            Line::Item(item) if self.book == Book::Computer => wanted(cart, item),
+            _ => 0,
+        }
+    }
+
+    pub fn go(&mut self, tab: usize) {
+        (self.tab, self.row, self.top) = (tab, 0, 0);
+        self.said.clear();
+    }
+
+    /// Chooses a line, and keeps it in sight.
+    pub fn choose(&mut self, row: usize) {
+        self.row = row;
+        self.top = self.top.clamp((row + 1).saturating_sub(SHOWN), row);
+    }
+
+    /// One frame of being read. False once it is closed.
+    pub fn turn(&mut self, nav: &UiNav, p: &mut Play, cart: &mut List) -> bool {
+        if nav.back || nav.alt {
+            return false;
+        }
+        let tabs = self.book.tabs().len();
+        if nav.tab_next != nav.tab_prev {
+            self.go((self.tab + if nav.tab_next { 1 } else { tabs - 1 }) % tabs);
+            p.heard.push(crate::play::Heard::Choose);
+        }
+        // (The list may have grown shorter since.)
+        let many = self.lines(p, cart).len();
+        self.choose(self.row.min(many - 1));
+        if nav.down != nav.up {
+            self.choose((self.row + if nav.down { 1 } else { many - 1 }) % many);
+            self.said.clear();
+            p.heard.push(crate::play::Heard::Choose);
+        }
+        if nav.left != nav.right && let (Book::Computer, Line::Item(item)) = (self.book, self.chosen(p, cart)) {
+            want(cart, item, if nav.right { 1 } else { -1 });
+            p.heard.push(crate::play::Heard::Choose);
+        }
+        !nav.accept || self.press(p, cart)
+    }
+
+    /// Does what the chosen line is for. False if that closes the book.
+    fn press(&mut self, p: &mut Play, cart: &mut List) -> bool {
+        self.said = match self.chosen(p, cart) {
+            Line::Plant(id) => p.trade(Act::Sell { id }),
+            Line::Harvest(s) if self.book == Book::Computer => p.trade(Act::SellGoods(s)),
+            Line::SellAll => {
+                let before = p.stock.money;
+                for (s, n) in Species::ALL.into_iter().zip(p.stock.goods) {
+                    if n > 0 {
+                        p.trade(Act::SellGoods(s));
+                    }
+                }
+                format!("SOLD FOR ${}", p.stock.money.saturating_sub(before))
+            }
+            Line::Order => {
+                let before = p.parcels.len();
+                let said = p.trade(Act::Buy(cart.clone()));
+                if p.parcels.len() > before {
+                    cart.clear();
+                }
+                said
+            }
+            Line::Item(item) if self.book == Book::Computer => {
+                want(cart, item, 1);
+                p.heard.push(crate::play::Heard::Choose);
+                format!("{} IN THE CART", wanted(cart, item))
+            }
+            Line::Item(item) => {
+                if p.carried.is_some() {
+                    return true;
+                }
+                let Pick { tool, kind } = in_hand(item);
+                p.tool = tool;
+                match (tool, kind) {
+                    (Tool::Pots, Some(kind)) => p.pot_kind = kind,
+                    (Tool::Seeds, Some(kind)) => p.seed_kind = kind,
+                    (Tool::Shelves, Some(kind)) => p.shelf_kind = kind,
+                    _ => {}
+                }
+                p.heard.push(crate::play::Heard::Lift);
+                return false;
+            }
+            _ => return true,
+        };
+        true
+    }
+}
+
+/// What to choose to have a thing in the hand.
+fn in_hand(item: Item) -> Pick {
+    match item {
+        Item::Seeds(s) => Pick { tool: Tool::Seeds, kind: Species::ALL.iter().position(|x| *x == s) },
+        Item::Pot(k) => Pick { tool: Tool::Pots, kind: PotKind::ALL.iter().position(|x| *x == k) },
+        Item::Soil => Pick { tool: Tool::Soil, kind: None },
+        Item::Shelf(k) => Pick { tool: Tool::Shelves, kind: ShelfKind::ALL.iter().position(|x| *x == k) },
+    }
+}
+
+fn due(days: f32) -> String {
+    let minutes = (days * crate::play::MINUTES).ceil().max(1.0);
+    format!("COMES IN {minutes:.0} MINUTES")
+}
+
+/// A thing in a few words, and in a few more.
+fn describe(item: Item) -> (String, String) {
+    match item {
+        Item::Seeds(s) => {
+            let d = s.def();
+            (format!("${} ONCE GROWN", d.sells), format!("LIKES {}. GROWN IN ABOUT {} DAYS, AND THEN WORTH ${}.", d.likes, d.days, d.sells))
+        }
+        Item::Pot(k) => (format!("{:.0} LITRES", k.litres()), format!("HOLDS {:.0} LITRES OF SOIL. {}", k.litres(), if k.hangs() { "HANGS FROM A HOOK." } else if k.def().radius > 0.12 { "LARGE POTS STAY DAMP FOR LONGER." } else { "FITS ON ANY SHELF." })),
+        Item::Soil => ("FILLS POTS".into(), format!("ENOUGH FOR {:.0} TERRACOTTA POTS. SOIL STAYS IN A POT WHEN ITS PLANT IS SOLD.", crate::stock::BAG / PotKind::Terracotta.litres())),
+        Item::Shelf(k) => {
+            let d = k.def();
+            let more = if d.family == Family::Lights { " ON A TIMER FROM 6 TO 22: PLANTS UNDER IT GROW AS IF THEY STOOD IN THE SUN." } else { "" };
+            (d.family.name().into(), format!("{}.{more}", d.about))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{game::Home, play::{Plant, Wish}, testing::home};
+
+    fn accept() -> UiNav {
+        UiNav { accept: true, ..Default::default() }
+    }
+
+    #[test]
+    fn a_grown_plant_becomes_seeds_at_the_door() {
+        let Home { house, light } = home();
+        let (mut p, mut cart) = (Play::new(house, light), List::new());
+        let mut r = Reading::open(Book::Computer);
+        assert!(matches!(r.chosen(&p, &cart), Line::Empty(_)));
+        let pot = p.pots[0].id;
+        p.pots[0].plant = Some(Plant::new(Species::Tomato, 1.0, 1));
+        let before = p.stock.money;
+        assert_eq!(r.chosen(&p, &cart), Line::Plant(pot));
+        assert!(r.turn(&accept(), &mut p, &mut cart));
+        assert_eq!(p.stock.money, before + Species::Tomato.def().sells);
+        assert!(p.pot(pot).is_some_and(|x| x.plant.is_none()) && p.acts == [Act::Sell { id: pot }]);
+        // Two packets of the first seeds, and the order is the first line of the cart.
+        r.go(1);
+        r.turn(&UiNav { right: true, ..Default::default() }, &mut p, &mut cart);
+        r.turn(&accept(), &mut p, &mut cart);
+        assert_eq!(cart, [(Item::Seeds(Species::Basil), 2)]);
+        r.turn(&UiNav { tab_prev: true, ..Default::default() }, &mut p, &mut cart);
+        r.turn(&UiNav { tab_prev: true, ..Default::default() }, &mut p, &mut cart);
+        assert_eq!((r.now(), r.chosen(&p, &cart)), (Tab::Cart, Line::Order));
+        let had = p.stock.count(Item::Seeds(Species::Basil));
+        r.turn(&accept(), &mut p, &mut cart);
+        assert!(cart.is_empty() && p.parcels.len() == 1 && p.parcels[0].slot.is_none(), "{}", r.said);
+        // Half a minute later it is at the door, and has to be opened there.
+        for _ in 0..31 * 20 {
+            p.step(&Wish::default(), house, light, 0.05);
+        }
+        let at = p.parcels[0].at().expect("it has come");
+        assert_eq!(p.stock.count(Item::Seeds(Species::Basil)), had);
+        crate::testing::look_from(&mut p, at - glam::Vec3::new(0.9, 0.0, 0.0), at + glam::Vec3::Y * 0.17);
+        p.step(&Wish { using: true, used: true, ..Default::default() }, house, light, 0.05);
+        assert_eq!(p.stock.count(Item::Seeds(Species::Basil)), had + 2, "{}", p.hint);
+    }
+
+    #[test]
+    fn what_cannot_be_paid_is_not_ordered() {
+        let Home { house, light } = home();
+        let (mut p, mut cart) = (Play::new(house, light), vec![(Item::Shelf(ShelfKind::LampBar), 20)]);
+        let mut r = Reading { tab: 4, ..Reading::open(Book::Computer) };
+        r.turn(&accept(), &mut p, &mut cart);
+        assert!(p.parcels.is_empty() && cart.len() == 1 && r.said.contains("NOT ENOUGH"));
+    }
+
+    #[test]
+    fn every_line_says_something_and_can_be_left() {
+        let Home { house, light } = home();
+        let mut p = Play::new(house, light);
+        p.stock = crate::stock::Stock::plenty();
+        p.stock.goods = Species::ALL.map(|s| if s.def().harvest.is_some() { 2 } else { 0 });
+        for book in [Book::Computer, Book::Storage, Book::Guide] {
+            assert!(book.tabs().len() <= 7);
+            for tab in 0..book.tabs().len() {
+                let cart = vec![(Item::Soil, 1)];
+                let mut r = Reading { tab, ..Reading::open(book) };
+                for row in 0..r.lines(&p, &cart).len() {
+                    r.choose(row);
+                    assert!(row >= r.top && row < r.top + SHOWN);
+                    assert!(!r.says(r.chosen(&p, &cart), &p, &cart).0.is_empty());
+                    let card = r.card(&p, &cart);
+                    assert!(!card.title.is_empty() && card.text.len() < 520, "{}: {}", card.title, card.text.len());
+                }
+                assert!(!r.turn(&UiNav { back: true, ..Default::default() }, &mut p, &mut cart.clone()));
+            }
+        }
+        for s in Species::ALL {
+            assert_eq!(Reading::about(s).chosen(&p, &List::new()), Line::Species(s));
+        }
+    }
+}

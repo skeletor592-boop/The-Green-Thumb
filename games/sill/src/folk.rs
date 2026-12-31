@@ -60,14 +60,7 @@ fn along(foot: Vec3, by: Vec3, s: &mut Shape) {
 }
 
 fn add(pile: &mut Pile, look: Look, s: Shape) {
-    let all = pile.entry(look).or_default();
-    let first = all.pos.len() as u32;
-    all.pos.extend(s.pos);
-    all.nor.extend(s.nor);
-    all.uv.extend(s.uv);
-    all.tan.extend(s.tan);
-    all.col.extend(s.col);
-    all.idx.extend(s.idx.iter().map(|i| i + first));
+    pile.entry(look).or_default().join(s);
 }
 
 /// One piece of whoever has that seat.

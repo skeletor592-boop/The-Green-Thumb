@@ -1,0 +1,266 @@
+//! Putting up shelves, hooks and grow lights, and taking them down again.
+
+use super::{Act, Deed, HIGH, Heard, Item, Play, REACH, ShelfGhost, Wish, snapped};
+use crate::{coop::rounded, house::House, plants::PotKind, shelves::{Family, Mount, Shelf, ShelfKind, front, turn_to}};
+use glam::{Vec2, Vec3};
+
+/// Shelves there may be, so that weak machines keep up.
+pub(crate) const MOST_SHELVES: usize = 40;
+/// Between a shelf and the wall behind it.
+const GAP: f32 = 0.004;
+/// What may touch without being in the way.
+const TOUCH: f32 = 0.002;
+
+/// Whether a hanging pot at a place hangs from that hook.
+fn hangs_from(at: Vec3, hook: Vec3) -> bool {
+    const NEAR: f32 = 0.05;
+    (at + Vec3::Y * PotKind::ROPE).distance(hook) < NEAR
+}
+
+fn overlap(a: (Vec3, Vec3), b: (Vec3, Vec3)) -> bool {
+    a.0.cmplt(b.1 - TOUCH).all() && a.1.cmpgt(b.0 + TOUCH).all()
+}
+
+/// The nearest place in line with others: along the wall, and at the same heights.
+fn in_line(kind: ShelfKind, at: Vec3, turn: u8) -> Vec3 {
+    let along = front(turn).z.abs() > 0.5;
+    let (x, z) = (snapped(at.x), snapped(at.z));
+    match kind.def().mount {
+        // How far it is from its wall stays as it is.
+        Mount::Wall | Mount::Floor if along => Vec3::new(x, snapped(at.y), at.z),
+        Mount::Wall | Mount::Floor => Vec3::new(at.x, snapped(at.y), z),
+        Mount::Ceiling => Vec3::new(x, at.y, z),
+    }
+}
+
+impl Play {
+    /// Works out anew what shelves and parcels are in the way of.
+    pub(crate) fn rebuild(&mut self) {
+        self.built = self.shelves.iter().flat_map(|s| s.solids().map(|b| (s.id, b))).chain(self.parcel_solids()).collect();
+    }
+
+    pub(super) fn look_for_shelf(&self, house: &House) -> Option<u32> {
+        let hit = self.cast(house, self.eye(), self.ahead(), REACH);
+        // Hooks are so small that beside them is near enough.
+        const EASY: f32 = 0.06;
+        let far = hit.map_or(REACH, |h| h.far + 0.1);
+        let small = self.shelves.iter().filter(|s| s.kind.def().family == Family::Hooks).find(|s| {
+            let (lo, hi) = s.hull();
+            crate::house::enters(self.eye(), self.ahead(), far, lo - EASY, hi + EASY).is_some()
+        });
+        if let Some(s) = small {
+            return Some(s.id);
+        }
+        let (id, _) = self.built.get(hit?.which.checked_sub(house.solids.len())?)?;
+        self.shelves.iter().any(|s| s.id == *id).then_some(*id)
+    }
+
+    /// All the hooks there are, for the cords of hanging pots.
+    fn hooks(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.shelves.iter().flat_map(Shelf::hooks)
+    }
+
+    /// Where a hanging pot would hang: from the hook nearest to where the player looks.
+    pub(super) fn hook_spot(&self, house: &House) -> Result<Vec3, &'static str> {
+        const NEAR: f32 = 0.45;
+        let (eye, way) = (self.eye(), self.ahead());
+        let far = self.cast(house, eye, way, REACH + 0.6).map_or(REACH + 0.6, |h| h.far);
+        // (Where the pot will be is as good to look at as the hook itself.)
+        let off = |hook: Vec3| {
+            let low = hook - Vec3::Y * PotKind::ROPE;
+            [hook, hook.lerp(low, 0.5), low].into_iter().map(|p| (eye + way * (p - eye).dot(way).clamp(0.0, far)).distance(p)).fold(f32::MAX, f32::min)
+        };
+        let taken = |hook: Vec3| self.pots.iter().any(|p| p.kind.hangs() && hangs_from(p.at, hook));
+        self.hooks().filter(|h| !taken(*h)).map(|h| (off(h), h)).filter(|x| x.0 < NEAR).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1 - Vec3::Y * PotKind::ROPE).ok_or("LOOK AT A FREE HOOK TO HANG IT ON")
+    }
+
+    /// Puts a hook over a hanging pot that has none, as in houses from before there were any.
+    pub(crate) fn hook_for(&mut self, at: Vec3, house: &House) {
+        if !self.hooks().any(|h| hangs_from(at, h)) {
+            self.next_id += 1;
+            let kind = ShelfKind::CeilingHook;
+            let shelf = Shelf { id: self.next_id, kind, at: at + Vec3::new(0.0, PotKind::ROPE, -kind.def().size.z * 0.5), turn: 0 };
+            self.stand_shelf(shelf, house);
+        }
+    }
+
+    /// Where a shelf would go if it were put where the player looks, and how it would be turned.
+    fn shelf_spot(&self, kind: ShelfKind, house: &House) -> Result<(Vec3, u8), &'static str> {
+        const LEVEL: f32 = 0.5;
+        let hit = self.cast(house, self.eye(), self.ahead(), REACH + 0.4);
+        let mount = kind.def().mount;
+        if mount == Mount::Ceiling {
+            let hit = hit.filter(|h| h.normal.y < -LEVEL && h.at.y > HIGH - 0.1).ok_or("LOOK UP AND FIX IT TO THE CEILING")?;
+            // Across the way one looks, about the place that is looked at.
+            let turn = turn_to((self.eye() - hit.at).with_y(0.0));
+            return Ok((hit.at - front(turn) * kind.def().size.z * 0.5, turn));
+        }
+        if mount == Mount::Wall {
+            // How low and how high one can hang. A pot on a hook needs room under it.
+            let lowest = if kind.def().family == Family::Hooks { 1.3 } else { 0.35 };
+            const HIGHEST: f32 = HIGH - 0.35;
+            let hit = hit.filter(|h| h.normal.y.abs() < LEVEL).ok_or("LOOK AT A WALL TO HANG IT ON")?;
+            return Ok(((hit.at + hit.normal * GAP).with_y(hit.at.y.clamp(lowest, HIGHEST)), turn_to(hit.normal)));
+        }
+        let hit = hit.ok_or("LOOK AT THE FLOOR NEARBY")?;
+        let deep = kind.def().size.z;
+        if hit.normal.y.abs() < LEVEL {
+            // At the foot of the wall.
+            return Ok(((hit.at + hit.normal * GAP).with_y(0.0), turn_to(hit.normal)));
+        }
+        if hit.normal.y < 0.0 || hit.at.y > 0.05 {
+            return Err("IT STANDS ON THE FLOOR");
+        }
+        let turn = turn_to((self.eye() - hit.at).with_y(0.0));
+        let back = hit.at.with_y(0.0) - front(turn) * deep * 0.5;
+        // Near a wall, right against it.
+        const NEAR: f32 = 0.35;
+        let wall = self.cast(house, hit.at.with_y(0.3), -front(turn), deep * 0.5 + NEAR).filter(|h| h.normal.dot(front(turn)) > LEVEL);
+        Ok((wall.map_or(back, |h| (h.at + h.normal * GAP).with_y(0.0)), turn))
+    }
+
+    /// Moves a shelf off whatever it touches, if it can go there at all.
+    pub(crate) fn shelf_fits(&self, kind: ShelfKind, at: Vec3, turn: u8, house: &House) -> Result<Vec3, &'static str> {
+        const FURTHEST: f32 = 0.6;
+        const PASSES: usize = 8;
+        let (mut to, out, mount) = (at, front(turn), kind.def().mount);
+        let along = Vec3::new(out.z.abs(), 0.0, out.x.abs());
+        for pass in 0..=PASSES {
+            let hull = kind.hull(to, turn);
+            let Some(s) = self.solids(house).find(|s| !s.flat && overlap(hull, (s.lo, s.hi))) else { break };
+            if pass == PASSES {
+                return Err("NO ROOM HERE");
+            }
+            // The shortest way out; along the wall only, for one that hangs there.
+            let ways = [(s.hi.x - hull.0.x, Vec3::X), (hull.1.x - s.lo.x, Vec3::NEG_X), (s.hi.z - hull.0.z, Vec3::Z), (hull.1.z - s.lo.z, Vec3::NEG_Z)];
+            let way = ways.into_iter().filter(|w| mount != Mount::Wall || w.1.dot(along).abs() > 0.5).min_by(|a, b| a.0.total_cmp(&b.0));
+            let Some((by, way)) = way else { return Err("NO ROOM HERE") };
+            to += way * (by + TOUCH * 0.5);
+        }
+        if to.distance(at) > FURTHEST {
+            return Err("NO ROOM HERE");
+        }
+        let hull = kind.hull(to, turn);
+        if mount != Mount::Floor {
+            // Something to hang it on, from end to end.
+            let (off, on) = if mount == Mount::Wall { (out * 0.05 - Vec3::Y * 0.02, -out) } else { (out * kind.def().size.z * 0.5 - Vec3::Y * 0.05, Vec3::Y) };
+            let half = (kind.def().size.x * 0.5 - 0.03).max(0.0);
+            for side in [-1.0, 0.0, 1.0] {
+                let from = to + along * half * side + off;
+                if crate::house::cast(&house.solids, from, on, 0.12).is_none() {
+                    return Err(if mount == Mount::Wall { "THERE IS NO WALL BEHIND ALL OF IT" } else { "THERE IS NO CEILING OVER ALL OF IT" });
+                }
+            }
+        }
+        if hull.0.y < 0.2 {
+            let (lo, hi) = (Vec2::new(hull.0.x, hull.0.z), Vec2::new(hull.1.x, hull.1.z));
+            if house.doorways.iter().any(|d| lo.cmplt(d.hi).all() && hi.cmpgt(d.lo).all()) {
+                return Err("KEEP THE DOORWAY CLEAR");
+            }
+            if self.eye().y > 0.0 && self.others.iter().map(|o| o.body.feet).chain([self.feet]).any(|p| Vec2::new(p.x, p.z).clamp(lo, hi).distance(Vec2::new(p.x, p.z)) < 0.24) {
+                return Err("SOMEBODY STANDS THERE");
+            }
+        }
+        for p in &self.pots {
+            let d = p.kind.def();
+            if p.kind.hangs() && kind.def().family == Family::Hooks {
+                continue;
+            }
+            let r = Vec3::new(d.radius, 0.0, d.radius);
+            if overlap(hull, (p.at - r, p.at + r + Vec3::Y * d.height)) {
+                return Err("A POT IS IN THE WAY");
+            }
+        }
+        // On a floor, not beyond its edge.
+        if mount == Mount::Floor && [hull.0, hull.1].iter().any(|c| crate::house::cast(&house.solids, c.with_y(0.05), Vec3::NEG_Y, 0.1).is_none()) {
+            return Err("IT STANDS ON THE FLOOR");
+        }
+        Ok(to)
+    }
+
+    /// The shelf in the hand.
+    pub(super) fn put_up(&mut self, w: &Wish, house: &House) {
+        let kind = ShelfKind::ALL[self.shelf_kind];
+        let name = kind.def().name;
+        let fits = if self.stock.count(Item::Shelf(kind)) == 0 {
+            Err(format!("NO {name} LEFT: ORDER ONE ON THE COMPUTER"))
+        } else if self.shelves.len() >= MOST_SHELVES {
+            Err("THERE IS NO MORE ROOM FOR SUCH THINGS".into())
+        } else {
+            self.shelf_spot(kind, house).map(|(at, turn)| (if w.snap { in_line(kind, at, turn) } else { at }, turn)).map_err(String::from).and_then(|(at, turn)| {
+                let fits = self.shelf_fits(kind, at, turn, house);
+                self.shelf_ghost = Some(ShelfGhost { kind, at: fits.unwrap_or(at), turn, fits: fits.is_ok() });
+                fits.map(|at| (rounded(at), turn)).map_err(String::from)
+            })
+        };
+        self.hint = match &fits {
+            Ok(_) => format!("PUT THE {name} HERE"),
+            Err(why) => why.clone(),
+        };
+        if !w.used {
+            return;
+        }
+        let Ok((at, turn)) = fits else { return self.heard.push(Heard::Refuse) };
+        self.next_id += 1;
+        let shelf = Shelf { id: self.next_id, kind, at, turn };
+        self.stock.take(Item::Shelf(kind));
+        self.shelves.push(shelf.clone());
+        self.rebuild();
+        self.acts.push(Act::PutUp(shelf));
+        self.heard.push(Heard::Thud);
+        self.does(Deed::Set, at);
+    }
+
+    /// Puts one up for good, where it can be: from a save, or from somebody else.
+    pub(super) fn stand_shelf(&mut self, shelf: Shelf, house: &House) -> bool {
+        const NEAR: f32 = 0.05;
+        let Shelf { kind, at, turn, .. } = shelf;
+        if self.shelves.len() >= MOST_SHELVES || !at.is_finite() || self.shelves.iter().any(|s| s.id == shelf.id) || !self.shelf_fits(kind, at, turn, house).is_ok_and(|to| to.distance(at) < NEAR) {
+            return false;
+        }
+        self.shelves.push(shelf);
+        self.rebuild();
+        true
+    }
+
+    pub(super) fn put_up_as(&mut self, shelf: Shelf, house: &House) {
+        let item = Item::Shelf(shelf.kind);
+        if self.stock.count(item) > 0 && self.stand_shelf(shelf, house) {
+            self.stock.take(item);
+        }
+    }
+
+    /// Whether anything stands on a shelf.
+    fn in_use(&self, shelf: &Shelf) -> bool {
+        shelf.hooks().any(|h| self.pots.iter().any(|p| p.kind.hangs() && hangs_from(p.at, h))) || self.pots.iter().filter(|p| !p.kind.hangs()).any(|p| {
+            let under = |s: crate::house::Solid| (p.at.y - s.hi.y).abs() < 0.03 && p.at.x > s.lo.x && p.at.x < s.hi.x && p.at.z > s.lo.z && p.at.z < s.hi.z;
+            shelf.solids().any(under)
+        })
+    }
+
+    pub(super) fn take_down_one(&mut self, id: u32, _house: &House) -> Option<Shelf> {
+        let i = self.shelves.iter().position(|s| s.id == id)?;
+        if self.in_use(&self.shelves[i]) {
+            return None;
+        }
+        let shelf = self.shelves.remove(i);
+        self.stock.add(Item::Shelf(shelf.kind), 1);
+        self.rebuild();
+        Some(shelf)
+    }
+
+    /// The shelf that is looked at goes back to the storage room, and is at hand to be put elsewhere.
+    pub(super) fn take_down(&mut self, house: &House) {
+        let Some(id) = self.aim_shelf.take() else { return };
+        let Some(shelf) = self.take_down_one(id, house) else {
+            self.heard.push(Heard::Refuse);
+            return self.tell("TAKE THE POTS OFF IT FIRST");
+        };
+        self.acts.push(Act::TakeDown { id });
+        self.heard.push(Heard::Lift);
+        self.does(Deed::Clear, shelf.at);
+        self.shelf_kind = ShelfKind::ALL.iter().position(|k| *k == shelf.kind).unwrap_or(0);
+        self.tool = super::Tool::Shelves;
+        self.tell("TAKEN DOWN. PUT IT UP ELSEWHERE, OR LEAVE IT IN THE STORAGE ROOM");
+    }
+}

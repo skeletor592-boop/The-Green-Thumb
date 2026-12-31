@@ -35,6 +35,14 @@ const WORDS: f32 = 0.25;
 /// regardless.
 const READY: u32 = 8;
 const PATIENCE: f32 = 12.0;
+/// The same for a game that [`LoadsFirst`]: on a slow machine many shaders take their time.
+const LONG_PATIENCE: f32 = 90.0;
+
+/// For a game that is started by itself and shows, for as long as its loading screen is up, one of everything it
+/// will ever draw: the screen stays until all shaders for that are made, so none is made while playing.
+/// ([`Curtain::closed`] says how long.) Insert it before [`ShellPlugin`].
+#[derive(Resource, Clone, Copy)]
+pub struct LoadsFirst(pub Place);
 
 /// How to leave a place. Games write this and never `AppExit`.
 #[derive(Message, Clone, Copy)]
@@ -65,6 +73,11 @@ impl Curtain {
     pub fn open(&self) -> bool {
         self.leaving.is_none() && self.shut < 0.5
     }
+
+    /// Nothing of the game can be seen, for it is still loading.
+    pub fn closed(&self) -> bool {
+        self.leaving.is_none() && self.shut >= 1.0
+    }
 }
 
 /// For how many frames no shader has been waited for.
@@ -85,7 +98,8 @@ pub struct ShellPlugin;
 impl Plugin for ShellPlugin {
     fn build(&self, app: &mut App) {
         // Coming from somewhere, it starts closed. A game started by itself starts at once.
-        let shut = if frame::here().is_some() { 1.0 } else { 0.0 };
+        let first = app.world().contains_resource::<LoadsFirst>();
+        let shut = if first || frame::here().is_some() { 1.0 } else { 0.0 };
         app.add_message::<Leave>()
             .insert_resource(Curtain { shut, ..default() })
             .add_systems(PreUpdate, deafen.in_set(Deaf).after(InputSystems))
@@ -96,25 +110,41 @@ impl Plugin for ShellPlugin {
         app.add_systems(Last, hush.after(draw));
         let shaders = Shaders::default();
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
-            render.insert_resource(shaders.clone()).add_systems(Render, |cache: Res<PipelineCache>, shaders: Res<Shaders>| {
+            render.insert_resource(shaders.clone()).add_systems(Render, |cache: Res<PipelineCache>, shaders: Res<Shaders>, mut known: Local<usize>| {
+                // `RUST_LOG=oz_shell=debug` tells which shaders come late.
+                for new in cache.pipelines().skip(*known) {
+                    *known += 1;
+                    let label = match &new.descriptor {
+                        PipelineDescriptor::RenderPipelineDescriptor(d) => &d.label,
+                        PipelineDescriptor::ComputePipelineDescriptor(d) => &d.label,
+                        PipelineDescriptor::MeshPipelineDescriptor(d) => &d.label,
+                    };
+                    debug!("shader {}: {}", *known, label.as_deref().unwrap_or("?"));
+                }
                 let waiting = cache.waiting_pipelines().next().is_some();
                 shaders.0.store(if waiting { 0 } else { shaders.0.load(Ordering::Relaxed).saturating_add(1) }, Ordering::Relaxed);
             });
-            if frame::moved() {
-                render.init_resource::<Held>().add_systems(RenderGraph, hold.in_set(RenderGraphSystems::Finish)).add_systems(Render, give_back.in_set(RenderSystems::Cleanup));
+            if first || frame::moved() {
+                render.insert_resource(HoldsFor(Duration::from_secs_f32(if first { LONG_PATIENCE } else { HOLDS }))).init_resource::<Held>().add_systems(RenderGraph, hold.in_set(RenderGraphSystems::Finish)).add_systems(Render, give_back.in_set(RenderSystems::Cleanup));
             }
         }
         app.insert_resource(shaders);
     }
 }
 
+/// Seconds after which a window that was there before shows whatever there is.
+const HOLDS: f32 = 5.0;
+
+/// How long the window waits at most until the loading screen can be drawn.
+#[derive(Resource)]
+struct HoldsFor(Duration);
+
 /// The first frames of an app have no interface yet, since its shaders are still being made. The
 /// window keeps the loading screen of the app before until this one can draw its own.
-fn hold(cache: Res<PipelineCache>, mut held: ResMut<Held>, mut windows: Query<(Entity, &mut ExtractedWindow)>, mut ready: Local<u32>, mut since: Local<Option<Instant>>) {
-    // Frames it must have been ready for, and after how long it no longer waits.
+fn hold(cache: Res<PipelineCache>, mut held: ResMut<Held>, mut windows: Query<(Entity, &mut ExtractedWindow)>, most: Res<HoldsFor>, mut ready: Local<u32>, mut since: Local<Option<Instant>>) {
+    // Frames it must have been ready for.
     const SURE: u32 = 3;
-    const MOST: Duration = Duration::from_secs(5);
-    if *ready >= SURE || since.get_or_insert_with(Instant::now).elapsed() > MOST {
+    if *ready >= SURE || since.get_or_insert_with(Instant::now).elapsed() > most.0 {
         return;
     }
     // The interface itself, and laying the curtain's picture over the others.
@@ -147,10 +177,9 @@ fn give_back(mut held: ResMut<Held>, mut windows: Query<&mut ExtractedWindow>) {
     }
 }
 
-fn hang(mut commands: Commands, curtain: Res<Curtain>) {
-    if curtain.shut > 0.0
-        && let Some(place) = frame::here()
-    {
+fn hang(mut commands: Commands, mut curtain: ResMut<Curtain>, first: Option<Res<LoadsFirst>>) {
+    if let Some(place) = frame::here().or(first.map(|f| f.0)) {
+        curtain.shut = 1.0;
         raise(&mut commands, Some(place));
     }
 }
@@ -200,7 +229,7 @@ struct Look<'w, 's> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw(mut commands: Commands, time: Res<Time<Real>>, shaders: Res<Shaders>, mut leaves: MessageReader<Leave>, mut curtain: ResMut<Curtain>, mut look: Look) {
+fn draw(mut commands: Commands, time: Res<Time<Real>>, shaders: Res<Shaders>, mut leaves: MessageReader<Leave>, mut curtain: ResMut<Curtain>, first: Option<Res<LoadsFirst>>, mut look: Look) {
     if let Some(leave) = leaves.read().last().copied()
         && curtain.leaving.is_none()
     {
@@ -230,7 +259,11 @@ fn draw(mut commands: Commands, time: Res<Time<Real>>, shaders: Res<Shaders>, mu
     } else {
         curtain.waited += time.delta_secs();
         let quiet = shaders.0.load(Ordering::Relaxed);
-        if quiet >= READY || curtain.waited > PATIENCE || curtain.shut < 1.0 {
+        let patience = if first.is_some() { LONG_PATIENCE } else { PATIENCE };
+        if quiet >= READY || curtain.waited > patience || curtain.shut < 1.0 {
+            if curtain.shut >= 1.0 {
+                debug!("loaded after {:.1} seconds", curtain.waited);
+            }
             curtain.shut -= step / OPEN;
         }
         loaded = if curtain.shut < 1.0 { 1.0 } else { 0.4 + 0.5 * (1.0 - (-curtain.waited * 0.8).exp()) };
