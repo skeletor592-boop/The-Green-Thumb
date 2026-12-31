@@ -1,0 +1,17 @@
+[package]
+name = "oz_sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oz_core.workspace = true
+oz_net.workspace = true
+serde.workspace = true
+bevy.workspace = true
+bincode.workspace = true
+# Packs a custom game or a forged map into a code short enough for a chat message.
+miniz_oxide = { version = "0.8", default-features = false, features = ["with-alloc"] }
+
+[lints]
+workspace = true

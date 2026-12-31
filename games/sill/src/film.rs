@@ -1,0 +1,233 @@
+//! The intro: a short film of the game itself, played in the house by the game's own rules of
+//! what is drawn. A pot is set out, filled, sown and watered, and the plant comes up.
+
+use crate::{
+    house::House,
+    light::Light,
+    plants::{PotKind, Species},
+    play::{Ghost, Heard, Play, Plant, Pours, Tool},
+    shape::{mix, smooth},
+};
+use glam::Vec3;
+
+/// Seconds it waits in the dark, while the first pictures are got ready.
+const DARK: f32 = 1.2;
+/// Seconds a cut from one shot to the next takes to go dark, and to clear again.
+const CUT: f32 = 0.35;
+
+/// Where the pot of the film stands: the table under the sunroom's north window.
+const SPOT: Vec3 = Vec3::new(10.6, 0.62, 0.5);
+const POT: PotKind = PotKind::LargeTerracotta;
+const PLANT: Species = Species::Sunflower;
+
+/// The eye goes from one place to another, and so does what it looks at.
+struct Shot {
+    ends: f32,
+    eye: [Vec3; 2],
+    at: [Vec3; 2],
+    /// The hour it is, at the beginning and at the end.
+    hours: [f32; 2],
+    says: &'static str,
+}
+
+const fn v(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+
+/// Before the bench, as somebody who works there sees it.
+const NEAR: Vec3 = v(10.35, 1.42, 1.5);
+const ON_POT: Vec3 = v(10.6, 0.84, 0.5);
+
+const SHOTS: [Shot; 7] = [
+    Shot { ends: 5.5, eye: [v(6.5, 1.55, 5.0), v(6.0, 1.5, 5.6)], at: [v(1.6, 0.9, 8.4), v(1.4, 0.95, 8.0)], hours: [9.0, 9.4], says: "" },
+    Shot { ends: 8.5, eye: [v(10.2, 1.5, 1.75), NEAR], at: [ON_POT, ON_POT], hours: [10.0, 10.1], says: "STAND A POT WHERE THE LIGHT IS GOOD" },
+    Shot { ends: 11.5, eye: [NEAR, NEAR], at: [ON_POT, ON_POT], hours: [10.1, 10.2], says: "FILL IT WITH SOIL" },
+    Shot { ends: 14.0, eye: [NEAR, NEAR], at: [ON_POT, ON_POT], hours: [10.2, 10.3], says: "SOW A SEED" },
+    Shot { ends: 17.5, eye: [NEAR, NEAR], at: [ON_POT, ON_POT], hours: [10.3, 10.4], says: "GIVE IT WATER" },
+    Shot { ends: 27.5, eye: [NEAR, v(9.9, 1.5, 2.75)], at: [ON_POT, v(10.6, 1.3, 0.5)], hours: [8.5, 16.5], says: "AND GIVE IT TIME" },
+    Shot { ends: 33.5, eye: [v(5.2, 1.5, 8.9), v(4.7, 1.5, 8.3)], at: [v(1.4, 0.95, 6.0), v(1.2, 0.95, 5.8)], hours: [15.0, 15.3], says: "THE HOUSE IS YOURS" },
+];
+
+/// Shots that follow one another without a cut: the hand goes on with the same pot.
+const GOES_ON: [usize; 3] = [2, 3, 4];
+
+/// When things are done with the pot, in seconds of the film.
+const SHOWN: f32 = 5.9;
+const SET_DOWN: f32 = 7.2;
+const SOIL: [f32; 2] = [9.0, 11.1];
+const SOWN: f32 = 13.0;
+const WATER: [f32; 2] = [14.6, 17.0];
+const GROWS: [f32; 2] = [17.7, 26.6];
+
+/// Plants that have lived here for a while.
+const HOUSEHOLD: [(PotKind, Vec3, Species); 9] = [
+    (PotKind::Stone, v(0.42, 0.0, 4.75), Species::Monstera),
+    (PotKind::Blue, v(0.455, 0.6, 6.2), Species::SnakePlant),
+    (PotKind::Terracotta, v(0.41, 0.6, 6.75), Species::Basil),
+    (PotKind::White, v(0.43, 0.6, 7.3), Species::Aloe),
+    (PotKind::Blue, v(0.455, 0.6, 7.95), Species::Lavender),
+    (PotKind::Hanging, v(2.9, 2.04, 9.3), Species::Pothos),
+    (PotKind::LargeTerracotta, v(0.75, 0.0, 8.85), Species::Sunflower),
+    (PotKind::White, v(2.55, 0.4, 7.25), Species::Lavender),
+    (PotKind::White, v(1.2, 1.95, 4.29), Species::Pothos),
+];
+
+pub struct Film {
+    /// Seconds since it began.
+    at: f32,
+    pot: u32,
+    /// The player's own house, which waits meanwhile.
+    pub kept: Play,
+}
+
+/// How far `t` is between two moments, 0 to 1.
+fn part(t: f32, [from, to]: [f32; 2]) -> f32 {
+    ((t - from) / (to - from)).clamp(0.0, 1.0)
+}
+
+impl Film {
+    pub fn length() -> f32 {
+        SHOTS[SHOTS.len() - 1].ends
+    }
+
+    /// The film, and the house it plays in, to be shown in place of `kept`.
+    pub fn begin(kept: Play, house: &House, light: &Light) -> (Self, Play) {
+        let mut stage = Play::new(house, light);
+        stage.pots.clear();
+        for (i, (kind, at, species)) in HOUSEHOLD.into_iter().enumerate() {
+            let mut pot = stage.fresh(kind, at);
+            (pot.soil, pot.wet, pot.plant) = (1.0, 0.7, Some(Plant::new(species, 1.0, 11 + i as u32 * 5)));
+            stage.stand(pot, house, light);
+        }
+        let mut film = Self { at: -DARK, pot: 0, kept };
+        film.advance(&mut stage, house, light, 0.0);
+        (film, stage)
+    }
+
+    fn shot(&self) -> (usize, f32) {
+        let i = SHOTS.iter().position(|s| self.at < s.ends).unwrap_or(SHOTS.len() - 1);
+        let from = if i == 0 { 0.0 } else { SHOTS[i - 1].ends };
+        (i, part(self.at, [from, SHOTS[i].ends]))
+    }
+
+    /// What is written under the picture.
+    pub fn says(&self) -> &'static str {
+        SHOTS[self.shot().0].says
+    }
+
+    /// Whether the name of the game stands over the picture.
+    pub fn title(&self) -> bool {
+        self.at > 0.6 && self.at < SHOTS[0].ends - 0.4
+    }
+
+    /// How dark the picture is, 0 to 1: at every cut, and at both ends.
+    pub fn dark(&self) -> f32 {
+        let (i, _) = self.shot();
+        let from = if i == 0 { 0.0 } else { SHOTS[i - 1].ends };
+        let (since, left) = (self.at - from, SHOTS[i].ends - self.at);
+        let opens = if GOES_ON.contains(&i) { 1.0 } else { since / if i == 0 { CUT * 3.0 } else { CUT } };
+        let closes = if GOES_ON.contains(&(i + 1)) { 1.0 } else { left / CUT };
+        1.0 - smooth(opens.min(closes))
+    }
+
+    /// Goes on by `dt` seconds. False once it is over.
+    pub fn advance(&mut self, stage: &mut Play, house: &House, light: &Light, dt: f32) -> bool {
+        let before = self.at;
+        self.at += dt;
+        let t = self.at;
+        let now = |moment: f32| before < moment && t >= moment;
+        stage.heard.clear();
+        (stage.pours, stage.ghost, stage.aim, stage.tool) = (Pours::Nothing, None, Some(self.pot).filter(|id| *id != 0), Tool::Hands);
+
+        let (i, along) = self.shot();
+        let shot = &SHOTS[i];
+        let k = smooth(along);
+        let (eye, at) = (shot.eye[0].lerp(shot.eye[1], k), shot.at[0].lerp(shot.at[1], k));
+        let way = (at - eye).normalize_or(Vec3::NEG_Z);
+        (stage.lens, stage.feet) = (Some(eye), v(eye.x, 0.0, eye.z));
+        (stage.yaw, stage.pitch) = ((-way.x).atan2(-way.z), way.y.asin());
+        stage.time = 1.0 + mix(shot.hours[0], shot.hours[1], along) / 24.0;
+
+        if (SHOWN..SET_DOWN).contains(&t) {
+            stage.ghost = Some(Ghost { kind: POT, at: SPOT, fits: true });
+        }
+        if now(SET_DOWN) {
+            let pot = stage.fresh(POT, SPOT);
+            self.pot = pot.id;
+            stage.stand(pot, house, light);
+            // It would turn its back on us, and bloom for the garden.
+            if let Some(pot) = stage.pots.last_mut() {
+                pot.toward = Vec3::new(NEAR.x - SPOT.x, 0.0, NEAR.z - SPOT.z).normalize_or(Vec3::Z);
+            }
+            stage.heard.push(Heard::Thud);
+        }
+        stage.tool = match i {
+            2 => Tool::Soil,
+            3 => Tool::Seeds,
+            4 => Tool::Water,
+            _ => Tool::Hands,
+        };
+        stage.seed_kind = Species::ALL.iter().position(|s| *s == PLANT).unwrap_or(0);
+        let Some(pot) = stage.pots.iter_mut().find(|p| p.id == self.pot) else { return t < Self::length() };
+        pot.soil = part(t, SOIL);
+        pot.wet = part(t, WATER) * 0.85;
+        if now(SOWN) {
+            pot.plant = Some(Plant::new(PLANT, 0.0, 8));
+            stage.heard.push(Heard::Sow);
+        }
+        if let Some(plant) = &mut pot.plant {
+            plant.age = part(t, GROWS);
+        }
+        if (SOIL[0]..SOIL[1]).contains(&t) {
+            stage.pours = Pours::Soil;
+        } else if (WATER[0]..WATER[1]).contains(&t) {
+            stage.pours = Pours::Water;
+        }
+        t < Self::length()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_seed_becomes_a_flower_and_the_player_gets_their_house_back() {
+        let house = House::new();
+        let light = Light::bake(&house);
+        let mut own = Play::new(&house, &light);
+        own.harvests = 42;
+        let (mut film, mut stage) = Film::begin(own, &house, &light);
+        assert!(film.dark() > 0.99, "it begins in the dark");
+        let (mut frames, mut heard, mut poured) = (0, 0, [false; 2]);
+        while film.advance(&mut stage, &house, &light, 1.0 / 60.0) {
+            frames += 1;
+            heard += stage.heard.len();
+            poured[0] |= stage.pours == Pours::Soil;
+            poured[1] |= stage.pours == Pours::Water;
+            let eye = stage.eye();
+            assert!(!house.solids.iter().any(|s| eye.cmpgt(s.lo).all() && eye.cmplt(s.hi).all()), "the eye is in something at {}", film.at);
+            assert!((0.0..=1.0).contains(&film.dark()));
+        }
+        assert!((frames as f32 / 60.0 - Film::length() - DARK).abs() < 0.1);
+        assert_eq!((heard, poured), (2, [true; 2]));
+        let grown = stage.pot(film.pot).and_then(|p| p.plant.as_ref()).expect("the sunflower");
+        assert!(grown.age >= 1.0 && grown.species == PLANT);
+        assert!(film.dark() > 0.9, "and ends in the dark");
+        assert_eq!(film.kept.harvests, 42);
+    }
+
+    #[test]
+    fn everything_in_it_could_be_done_by_a_player() {
+        let house = House::new();
+        let light = Light::bake(&house);
+        let mut stage = Play::new(&house, &light);
+        stage.pots.clear();
+        for (kind, at, _) in HOUSEHOLD.into_iter().chain([(POT, SPOT, PLANT)]) {
+            let to = stage.fits(kind, at, &house).unwrap_or_else(|why| panic!("{kind:?} at {at:?}: {why}"));
+            assert!(to.distance(at) < 0.03, "{kind:?} at {at:?} belongs at {to:?}");
+            let pot = stage.fresh(kind, at);
+            stage.stand(pot, &house, &light);
+        }
+    }
+}

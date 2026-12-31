@@ -1,0 +1,41 @@
+//! The Green Thumb: a quiet house with good light, and plants to grow in it from seed.
+//!
+//! The rules know nothing of the picture: [`play`] moves everything on, [`plants`] and [`house`]
+//! say what there is to see, and [`light`] how bright it is where. The rest puts that on the
+//! screen, with what Opnix Zone's games share.
+// `Interaction`: Bevy means to replace it in a later version. It works as ever in this one.
+#![allow(deprecated)]
+
+pub mod coop;
+mod face;
+pub mod film;
+mod game;
+pub mod folk;
+mod grain;
+mod hands;
+pub mod house;
+mod keys;
+pub mod lesson;
+pub mod light;
+mod net;
+pub mod plants;
+pub mod play;
+mod scene;
+pub mod shape;
+#[cfg(feature = "audio")]
+mod sound;
+
+use bevy::prelude::*;
+
+pub use game::with_notes;
+
+/// Runs the game until it is left.
+pub fn run() {
+    // The whole screen from the first moment.
+    let window = Window { mode: oz_shell::frame::mode(true), ..oz_shell::window("The Green Thumb") };
+    App::new()
+        .add_plugins((oz_shell::frame::plugins(window, default()), oz_shell::ShellPlugin))
+        .add_plugins((oz_engine::swift::SwiftPlugin, oz_engine::small::SmallPlugin, oz_engine::frugal::FrugalPlugin))
+        .add_plugins((game::plugin, scene::plugin, face::plugin, #[cfg(feature = "audio")] sound::plugin))
+        .run();
+}

@@ -1,0 +1,302 @@
+//! Keyboard, mouse and controller, made into wishes. Everything can be done with either.
+
+use crate::{face::Pressed, game::{Game, Home, Row, sizes_for}, keys::Do, play::{Tool, Wish}};
+use bevy::{
+    input::{keyboard::{Key, KeyboardInput}, mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll}},
+    prelude::*,
+    window::{CursorGrabMode, CursorOptions, Monitor, PresentMode, PrimaryWindow},
+};
+use oz_engine::clipboard;
+use oz_input::{actions::Hands, bind::{Bind, KEYS}, device::{keyboard_touched, pad_touched}, pad::{BUTTONS, Family}};
+use oz_shell::Leave;
+
+/// Radians for each point the mouse moves.
+const MOUSE: f32 = 0.0021;
+/// Radians a second at a stick's full push.
+const STICK: Vec2 = Vec2::new(2.9, 2.0);
+const DEAD: f32 = 0.14;
+
+/// What picks a tool at once, in the order of the tools.
+pub const TOOLS: [Do; 5] = [Do::Pots, Do::Soil, Do::Seeds, Do::Water, Do::Hands];
+
+fn round(v: Vec2) -> Vec2 {
+    let l = v.length();
+    if l <= DEAD { Vec2::ZERO } else { v / l * ((l - DEAD) / (1.0 - DEAD)).min(1.0) }
+}
+
+pub fn read(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    motion: Res<AccumulatedMouseMotion>,
+    scroll: Res<AccumulatedMouseScroll>,
+    pads: Query<(&Gamepad, Option<&Name>)>,
+    mut game: ResMut<Game>,
+    mut held: Local<bool>,
+) {
+    if let Some((pad, name)) = pads.iter().find(|(g, _)| pad_touched(g)) {
+        (game.pad, game.family) = (true, Family::of(pad, name.map(|n| n.as_str())));
+    } else if keyboard_touched(&keys, &mouse, motion.delta) {
+        game.pad = false;
+    }
+    let all: Vec<&Gamepad> = pads.iter().map(|(g, _)| g).collect();
+    let hands = Hands { keys: Some((&keys, &mouse)), pads: &all };
+    let s = &game.settings;
+    let hit = |what: Do| s.binds.just_pressed(what, hands);
+    let down = |what: Do| s.binds.pressed(what, hands);
+    let one = |yes: bool, no: bool| yes as i32 - no as i32;
+
+    let mut w = Wish { turn: motion.delta * MOUSE * s.look_speed, ..default() };
+    w.walk = Vec2::new(s.binds.axis(Do::Left, Do::Right, hands), s.binds.axis(Do::Back, Do::Forward, hands));
+    for g in &all {
+        w.walk += round(g.left_stick());
+        let look = round(g.right_stick());
+        // Slow for a small push, for aiming; fast for a large one.
+        w.turn += look * look.length() * STICK * Vec2::new(1.0, -1.0) * s.look_speed * time.delta_secs();
+    }
+    if s.upside {
+        w.turn.y = -w.turn.y;
+    }
+    w.walk = w.walk.clamp_length_max(1.0);
+    (w.hurry, w.crouch, w.using) = (down(Do::Hurry), down(Do::Crouch), down(Do::Use));
+    w.used = w.using && !*held;
+    *held = w.using;
+    w.tool = TOOLS.iter().position(|t| hit(*t)).map(|i| Tool::ALL[i]);
+    w.tool_by = one(hit(Do::NextTool), hit(Do::LastTool));
+    let wheel = scroll.delta.y;
+    w.kind_by = one(wheel < 0.0 || hit(Do::NextKind), wheel > 0.0 || hit(Do::LastKind));
+    (w.harvest, w.remove, w.undo) = (hit(Do::Harvest), hit(Do::Remove), hit(Do::Undo));
+    (w.lamp, w.faster, w.sleep) = (hit(Do::Lamp), hit(Do::Faster), hit(Do::Sleep));
+    game.wish = w;
+}
+
+/// Waits for the new key or button of an action.
+fn listen(game: &mut Game, what: Do, keys: &ButtonInput<KeyCode>, mouse: &ButtonInput<MouseButton>, pads: &Query<&Gamepad>) {
+    let button = pads.iter().flat_map(|g| g.get_just_pressed()).copied().next();
+    // Escape and Start open the menu, and nothing else.
+    if keys.just_pressed(KeyCode::Escape) || button == Some(GamepadButton::Start) {
+        game.listening = None;
+        return;
+    }
+    let key = keys.get_just_pressed().find(|k| KEYS.iter().any(|(known, _)| known == *k)).map(|k| Bind::Key(*k));
+    let key = key.or_else(|| mouse.get_just_pressed().next().map(|b| Bind::Mouse(*b)));
+    if let Some(key) = key {
+        game.settings.binds.set_key(what, 0, key);
+    } else if let Some(button) = button.filter(|b| BUTTONS.iter().any(|(known, _)| known == b)) {
+        game.settings.binds.set_pad(what, button);
+    } else {
+        return;
+    }
+    game.listening = None;
+    game.keep_settings();
+}
+
+/// Letters into a field. With a controller, up and down change the last one, right adds one and
+/// left takes it away.
+fn write(game: &mut Game, fresh: &[Key], ctrl: bool, pad: impl Fn(GamepadButton) -> bool) {
+    const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-. ";
+    let most = game.room_for_text();
+    let mut more = String::new();
+    for key in fresh {
+        match key {
+            Key::Character(c) if ctrl && c.eq_ignore_ascii_case("v") => more += &clipboard::paste().unwrap_or_default(),
+            Key::Character(c) if !ctrl => more += c.as_str(),
+            Key::Space => more.push(' '),
+            Key::Backspace => drop(game.text.pop()),
+            Key::Enter => return game.typed(),
+            Key::Escape => {
+                game.typing = None;
+                return;
+            }
+            _ => {}
+        }
+    }
+    let more = more.chars().filter(|c| c.is_ascii_graphic() || *c == ' ').map(|c| c.to_ascii_uppercase());
+    game.text.extend(more);
+    game.text.truncate(most);
+    let turn = pad(GamepadButton::DPadUp) as usize + pad(GamepadButton::DPadDown) as usize * (LETTERS.len() - 1);
+    if turn > 0 {
+        let last = game.text.pop().and_then(|c| LETTERS.iter().position(|l| *l as char == c)).map_or(0, |i| (i + turn) % LETTERS.len());
+        game.text.push(LETTERS[last] as char);
+    }
+    if pad(GamepadButton::DPadRight) && game.text.len() < most {
+        game.text.push('A');
+    }
+    if pad(GamepadButton::DPadLeft) {
+        game.text.pop();
+    }
+    if pad(GamepadButton::South) || pad(GamepadButton::Start) {
+        game.typed();
+    } else if pad(GamepadButton::East) {
+        game.typing = None;
+    }
+}
+
+/// The menu: keys, D-pad or stick to choose a row, and what was clicked. These keys are always
+/// the same, so that nobody can lock themselves out of the page that changes them.
+pub fn menu(
+    keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    pads: Query<&Gamepad>,
+    home: Res<Home>,
+    mut pressed: ResMut<Pressed>,
+    mut game: ResMut<Game>,
+    mut leave: MessageWriter<Leave>,
+    mut typed: MessageReader<KeyboardInput>,
+    mut pushed: Local<bool>,
+) {
+    let (clicked, picked) = (pressed.row.take(), pressed.pick.take());
+    let fresh: Vec<Key> = typed.read().filter(|e| e.state.is_pressed()).map(|e| e.logical_key.clone()).collect();
+    let hit = |k: &[KeyCode]| k.iter().any(|k| keys.just_pressed(*k));
+    let pad = |b: GamepadButton| pads.iter().any(|g| g.just_pressed(b));
+    let stop = hit(&[KeyCode::Escape]) || pad(GamepadButton::Start);
+    if game.film.is_some() {
+        // Anything at all ends the film, and does nothing else.
+        let any = keys.get_just_pressed().next().is_some() || mouse.get_just_pressed().next().is_some() || pads.iter().any(|g| g.get_just_pressed().next().is_some());
+        if any {
+            game.end_film();
+        }
+        game.wish = Wish::default();
+        return;
+    }
+    if !game.paused {
+        if stop {
+            game.pause();
+        }
+        return;
+    }
+    // Whatever is pressed in the menu is not also done in the house.
+    game.wish = Wish::default();
+    if let Some(what) = game.listening {
+        return listen(&mut game, what, &keys, &mouse, &pads);
+    }
+    if game.typing.is_some() && clicked.is_none() {
+        let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+        return write(&mut game, &fresh, ctrl, pad);
+    }
+    // One step for one push of the stick.
+    let stick = pads.iter().map(|g| g.left_stick()).find(|s| s.length() > 0.6).unwrap_or(Vec2::ZERO);
+    let push = if *pushed { Vec2::ZERO } else { stick };
+    *pushed = stick != Vec2::ZERO;
+    let down = (hit(&[KeyCode::ArrowDown, KeyCode::KeyS]) || pad(GamepadButton::DPadDown) || push.y < -0.6) as i32;
+    let up = (hit(&[KeyCode::ArrowUp, KeyCode::KeyW]) || pad(GamepadButton::DPadUp) || push.y > 0.6) as i32;
+    let more = (hit(&[KeyCode::ArrowRight, KeyCode::KeyD]) || pad(GamepadButton::DPadRight) || push.x > 0.6) as i32;
+    let less = (hit(&[KeyCode::ArrowLeft, KeyCode::KeyA]) || pad(GamepadButton::DPadLeft) || push.x < -0.6) as i32;
+    let chosen = game.rows().get(game.row).copied();
+    if game.drop.is_some() && clicked.is_none() {
+        // The list that is open has the keys to itself.
+        if let Some(i) = picked {
+            game.pick(i);
+        } else if stop || pad(GamepadButton::East) || hit(&[KeyCode::Backspace]) || mouse.just_pressed(MouseButton::Left) {
+            game.drop = None;
+        } else if hit(&[KeyCode::Enter, KeyCode::Space]) || pad(GamepadButton::South) {
+            let i = game.drop.map_or(0, |d| d.1);
+            game.pick(i);
+        } else if down != up {
+            game.choose_pick(down - up);
+        }
+        return;
+    }
+    if clicked.is_some() && clicked == game.typing {
+        return;
+    }
+    let mut leaves = false;
+    if let Some(row) = clicked {
+        // Whatever was being typed is taken as it is.
+        if game.typing.is_some_and(|t| t != row && t == Row::Called) {
+            game.typed();
+        }
+        game.typing = None;
+        // (A page that has just been left may still have been clicked.)
+        if let Some(i) = game.rows().iter().position(|r| *r == row) {
+            game.row = i;
+            leaves = game.press(row, 0, &home);
+        }
+    } else if stop || pad(GamepadButton::East) || hit(&[KeyCode::Backspace]) {
+        game.back();
+    } else if let Some(row) = chosen.filter(|_| hit(&[KeyCode::Enter, KeyCode::Space]) || pad(GamepadButton::South)) {
+        leaves = game.press(row, 0, &home);
+    } else if down != up {
+        game.choose(down - up, 0);
+    } else if more != less {
+        match chosen.filter(|_| game.turns()) {
+            Some(row) => leaves = game.press(row, more - less, &home),
+            None => game.choose(0, more - less),
+        }
+    }
+    if leaves {
+        leave.write(Leave::Home);
+    }
+}
+
+/// The pointer is held while playing, and shown in the menu if a mouse is in use.
+pub fn window(mut game: ResMut<Game>, mut windows: Query<(&mut Window, &mut CursorOptions), With<PrimaryWindow>>, monitors: Query<&Monitor>, mut focused: Local<bool>, mut was: Local<Option<(bool, Option<(u32, u32)>)>>, mut wait: Local<u32>) {
+    let Ok((mut window, mut pointer)) = windows.single_mut() else { return };
+    // Looking at something else pauses.
+    if *focused && !window.focused && !game.paused {
+        game.pause();
+    }
+    *focused = window.focused;
+    let hold = !game.paused && window.focused;
+    let grab = if hold { CursorGrabMode::Locked } else { CursorGrabMode::None };
+    if pointer.grab_mode != grab {
+        pointer.grab_mode = grab;
+    }
+    let seen = !hold && !game.pad;
+    if pointer.visible != seen {
+        pointer.visible = seen;
+    }
+    let sync = if game.shared.vsync { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
+    if window.present_mode != sync {
+        window.present_mode = sync;
+    }
+    let mode = oz_shell::frame::mode(game.full);
+    if window.mode != mode {
+        window.mode = mode;
+    }
+    // Filling the screen, the window says which monitor it is on; else the largest will do.
+    let own = (window.physical_width(), window.physical_height());
+    let filled = monitors.iter().find(|m| game.full && (m.physical_width, m.physical_height) == own);
+    if let Some(m) = filled.or_else(|| monitors.iter().max_by_key(|m| m.physical_width * m.physical_height)) {
+        let sizes = sizes_for((m.physical_width, m.physical_height), m.video_modes.iter().map(|v| (v.physical_size.x, v.physical_size.y)));
+        if game.sizes != sizes {
+            game.sizes = sizes;
+        }
+    }
+    // A window takes the size that was chosen, a few frames after the screen is let go of, or the
+    // system would put back the size from before.
+    const LET_GO: u32 = 12;
+    let now = (game.full, game.settings.picture.size);
+    if was.replace(now) != Some(now) && !game.full {
+        *wait = LET_GO;
+    }
+    if *wait > 0 && !game.full {
+        *wait -= 1;
+        if *wait == 0 {
+            let (w, h) = window_size(game.settings.picture.size, game.sizes.first().copied());
+            window.resolution.set_physical_resolution(w, h);
+        }
+    }
+}
+
+/// How large a window is for a picture of that size: with room about it on the monitor.
+fn window_size(chosen: Option<(u32, u32)>, monitor: Option<(u32, u32)>) -> (u32, u32) {
+    const MOST: f32 = 0.88;
+    const USUAL: (u32, u32) = (1280, 720);
+    let (w, h) = chosen.or(monitor).unwrap_or(USUAL);
+    let (mw, mh) = monitor.unwrap_or((w, h));
+    let by = (mw as f32 * MOST / w as f32).min(mh as f32 * MOST / h as f32).min(1.0);
+    ((w as f32 * by) as u32, (h as f32 * by) as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_leaves_room_on_the_monitor() {
+        assert_eq!(window_size(Some((1920, 1080)), Some((2560, 1440))), (1920, 1080));
+        let (w, h) = window_size(None, Some((2560, 1440)));
+        assert!(w < 2560 && h < 1440 && w > 2000);
+    }
+}

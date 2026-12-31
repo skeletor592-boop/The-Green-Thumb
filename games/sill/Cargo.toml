@@ -1,0 +1,26 @@
+[package]
+name = "sill"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["audio"]
+audio = ["bevy/bevy_audio", "bevy/wav", "oz_shell/audio"]
+
+[dependencies]
+oz_core.workspace = true
+oz_input.workspace = true
+oz_net.workspace = true
+oz_shell.workspace = true
+oz_engine = { workspace = true, features = ["ui"] }
+glam.workspace = true
+bevy = { workspace = true, features = [
+  "bevy_asset", "bevy_color", "bevy_core_pipeline", "bevy_render", "bevy_pbr",
+  "bevy_camera", "bevy_light", "bevy_mesh", "bevy_image", "bevy_shader", "bevy_material", "bevy_anti_alias", "bevy_post_process",
+  "bevy_winit", "bevy_window", "bevy_gilrs", "bevy_text", "bevy_ui", "bevy_ui_render", "default_font",
+  "x11", "wayland",
+] }
+
+[lints]
+workspace = true

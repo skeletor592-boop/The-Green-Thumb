@@ -1,0 +1,49 @@
+# Builds The Green Thumb alone: one .exe for Windows and one AppImage for Linux. It runs when the game or the
+# engine changes, and from the Actions tab.
+name: Build The Green Thumb
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release -p sill
+      - name: Name it
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/sill.exe dist/TheGreenThumb.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TheGreenThumb-windows
+          path: dist/TheGreenThumb.exe
+
+  linux:
+    # The oldest supported runner: an AppImage needs a glibc at least this old.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev squashfs-tools
+      - name: Zig linker (builds against an old glibc for portability)
+        run: pip install ziglang cargo-zigbuild
+      - name: Build
+        run: packaging/build-appimage.sh sill
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TheGreenThumb-linux
+          path: dist/*.AppImage

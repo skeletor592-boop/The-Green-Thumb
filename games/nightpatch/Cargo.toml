@@ -1,0 +1,35 @@
+[package]
+name = "nightpatch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["audio"]
+# A sound card and MIDI keyboards. Without it the studio still runs, silently.
+audio = ["dep:cpal", "dep:midir"]
+
+[dependencies]
+oz_core.workspace = true
+oz_net.workspace = true
+oz_input.workspace = true
+oz_shell.workspace = true
+oz_engine = { workspace = true, features = ["ui"] }
+oz_rack.workspace = true
+# Iron Town's robots.
+serde.workspace = true
+bincode.workspace = true
+serde_json = "1"
+rtrb = "0.3"
+cpal = { version = "0.17", optional = true }
+midir = { version = "0.11", optional = true }
+bevy = { workspace = true, features = [
+  "bevy_asset", "bevy_color", "bevy_core_pipeline", "bevy_render", "bevy_pbr",
+  "bevy_camera", "bevy_light", "bevy_mesh", "bevy_image", "bevy_shader", "bevy_material", "bevy_anti_alias", "bevy_post_process",
+  "bevy_winit", "bevy_window", "bevy_gilrs", "bevy_text", "bevy_ui", "bevy_ui_render", "default_font",
+  "x11", "wayland", "png",
+] }
+arboard = { version = "3.4", default-features = false, features = ["wayland-data-control"] }
+
+[lints]
+workspace = true

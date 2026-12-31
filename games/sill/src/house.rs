@@ -1,0 +1,841 @@
+//! The house: five rooms and a deck on one floor. Everything solid is a box along the axes,
+//! used for drawing it, walking into it, standing pots on it, and working out its light.
+//! `x` runs west to east, `z` north to south, and the floor is at `y = 0`.
+
+use crate::{
+    plants::Pile,
+    shape::{Cut, Dice, Look, Shape, Stand, hex},
+};
+use glam::{Vec2, Vec3};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+/// From floor to ceiling.
+pub const HIGH: f32 = 2.7;
+/// How far to either side of a wall a doorway is kept clear.
+const DOORSTEP: f32 = 0.9;
+/// Half as thick as a wall.
+const HALF: f32 = 0.1;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Room {
+    Living,
+    Kitchen,
+    Bedroom,
+    Bathroom,
+    Sunroom,
+    Deck,
+}
+
+impl Room {
+    pub const ALL: [Room; 6] = [Room::Living, Room::Kitchen, Room::Bedroom, Room::Bathroom, Room::Sunroom, Room::Deck];
+
+    /// West, north, east, south.
+    pub fn bounds(self) -> [f32; 4] {
+        match self {
+            Room::Living => [0.0, 4.0, 7.0, 10.0],
+            Room::Kitchen => [7.0, 4.0, 13.0, 10.0],
+            Room::Bedroom => [0.0, 0.0, 5.0, 4.0],
+            Room::Bathroom => [5.0, 0.0, 8.0, 4.0],
+            Room::Sunroom => [8.0, 0.0, 13.0, 4.0],
+            Room::Deck => [0.0, 10.0, 13.0, 13.5],
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Room::Living => "LIVING ROOM",
+            Room::Kitchen => "KITCHEN",
+            Room::Bedroom => "BEDROOM",
+            Room::Bathroom => "BATHROOM",
+            Room::Sunroom => "SUNROOM",
+            Room::Deck => "DECK",
+        }
+    }
+
+    pub fn at(p: Vec3) -> Option<Room> {
+        Self::ALL.into_iter().find(|r| {
+            let [w, n, e, s] = r.bounds();
+            p.x >= w && p.x < e && p.z >= n && p.z < s
+        })
+    }
+
+    /// Where its lamp hangs; there is none on the deck.
+    pub fn lamp(self) -> Option<Vec3> {
+        match self {
+            Room::Living => Some(Vec3::new(2.25, 2.1, 7.25)),
+            Room::Kitchen => Some(Vec3::new(10.1, 1.75, 6.7)),
+            Room::Bedroom => Some(Vec3::new(2.5, 2.3, 2.4)),
+            Room::Bathroom => Some(Vec3::new(6.5, 2.45, 2.2)),
+            Room::Sunroom => Some(Vec3::new(10.5, 2.35, 2.0)),
+            Room::Deck => None,
+        }
+    }
+}
+
+/// A box nobody walks through.
+#[derive(Clone, Copy, Debug)]
+pub struct Solid {
+    pub lo: Vec3,
+    pub hi: Vec3,
+    pub colour: Vec3,
+    /// So thin that feet and pots take no notice of its edge.
+    pub flat: bool,
+    /// Large enough to matter to the light.
+    pub shades: bool,
+}
+
+/// A way in for the sun: a middle, half its size, and the axis it faces along.
+#[derive(Clone, Copy, Debug)]
+pub struct Opening {
+    pub at: Vec3,
+    pub half: Vec3,
+    pub axis: usize,
+}
+
+/// The floor in a doorway and a step to either side of it, seen from above.
+#[derive(Clone, Copy, Debug)]
+pub struct Doorway {
+    pub lo: Vec2,
+    pub hi: Vec2,
+}
+
+impl Doorway {
+    /// Whether something round stands in the way there.
+    pub fn blocked_by(&self, at: Vec2, r: f32) -> bool {
+        at.clamp(self.lo, self.hi).distance(at) < r
+    }
+}
+
+pub struct House {
+    pub solids: Vec<Solid>,
+    pub openings: Vec<Opening>,
+    /// What does not move, by what it is covered with.
+    pub looks: Pile,
+    /// The garden, which has light enough of its own.
+    pub garden: Pile,
+    /// The bulbs of each room, drawn only while they are lit.
+    pub bulbs: Vec<(Room, Shape)>,
+    /// The floor that has to stay clear so that one can walk from room to room.
+    pub doorways: Vec<Doorway>,
+    /// Where a can is filled.
+    pub taps: Vec<(Vec3, Vec3)>,
+}
+
+/// What a ray met first.
+#[derive(Clone, Copy, Debug)]
+pub struct Hit {
+    pub far: f32,
+    pub at: Vec3,
+    pub normal: Vec3,
+    pub which: usize,
+}
+
+/// How far along a ray enters a box, and through which axis; none from inside it.
+pub fn enters(from: Vec3, way: Vec3, most: f32, lo: Vec3, hi: Vec3) -> Option<(f32, usize)> {
+    let (mut near, mut far, mut axis) = (0.0, most, None);
+    for k in 0..3 {
+        let inverse = 1.0 / if way[k].abs() < 1e-9 { 1e-9 } else { way[k] };
+        let (a, b) = ((lo[k] - from[k]) * inverse, (hi[k] - from[k]) * inverse);
+        if a.min(b) > near {
+            (near, axis) = (a.min(b), Some(k));
+        }
+        far = far.min(a.max(b));
+        if near > far {
+            return None;
+        }
+    }
+    axis.map(|k| (near, k))
+}
+
+pub fn cast(solids: &[Solid], from: Vec3, way: Vec3, most: f32) -> Option<Hit> {
+    let (mut best, mut found) = (most, None);
+    for (i, s) in solids.iter().enumerate() {
+        if let Some((t, k)) = enters(from, way, best, s.lo, s.hi) {
+            (best, found) = (t, Some((i, k)));
+        }
+    }
+    found.map(|(which, k)| {
+        let mut normal = Vec3::ZERO;
+        normal[k] = -way[k].signum();
+        Hit { far: best, at: from + way * best, normal, which }
+    })
+}
+
+/// The colours of the house.
+mod paint {
+    pub const WALL: u32 = 0xece4d6;
+    pub const CEILING: u32 = 0xf4f1ea;
+    pub const TRIM: u32 = 0xf2eee6;
+    pub const OAK: u32 = 0xb98a58;
+    pub const WALNUT: u32 = 0x6e4a30;
+    pub const PINE: u32 = 0xd2ab78;
+    pub const FLOOR: u32 = 0xa87a4e;
+    pub const SOFA: u32 = 0x5c7065;
+    pub const CUSHION: u32 = 0xc98a4b;
+    pub const LINEN: u32 = 0xe9e2d4;
+    pub const WHITE: u32 = 0xf3f1ec;
+    pub const STEEL: u32 = 0xc9cbcc;
+    pub const BLACK: u32 = 0x24221f;
+    pub const WORKTOP: u32 = 0xd9d5cc;
+    pub const CABINET: u32 = 0x53665a;
+    pub const MUG: u32 = 0x39586e;
+    pub const DECK: u32 = 0x9c7a57;
+    pub const BRASS: u32 = 0xb58d4e;
+}
+use paint::*;
+
+/// What becomes of a box besides being drawn.
+#[derive(Clone, Copy, PartialEq)]
+enum Is {
+    /// In the way of everything.
+    Solid,
+    /// In the way, but too small for the light to notice.
+    Slight,
+    /// A carpet: something to stand on, not to trip over.
+    Flat,
+    /// Only to look at.
+    Air,
+}
+
+/// A hole in a wall, from `a` to `b` along it.
+#[derive(Clone, Copy)]
+struct Hole {
+    a: f32,
+    b: f32,
+    low: f32,
+    high: f32,
+    window: bool,
+    /// Whether the sky is on the other side.
+    outside: bool,
+    /// Which way the sill sticks out, if there is one.
+    sill: f32,
+}
+
+fn window(a: f32, b: f32, low: f32, high: f32, sill: f32) -> Hole {
+    Hole { a, b, low, high, window: true, outside: true, sill }
+}
+fn door(a: f32, b: f32) -> Hole {
+    Hole { a, b, low: 0.0, high: 2.12, window: false, outside: false, sill: 0.0 }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Runs {
+    /// Along x, at a z.
+    East,
+    /// Along z, at an x.
+    South,
+}
+
+fn v(x: f32, y: f32, z: f32) -> Vec3 {
+    Vec3::new(x, y, z)
+}
+
+impl House {
+    pub fn new() -> Self {
+        let mut h = Self { solids: Vec::new(), openings: Vec::new(), looks: Pile::new(), garden: Pile::new(), bulbs: Vec::new(), doorways: Vec::new(), taps: Vec::new() };
+        h.shell();
+        h.deck();
+        h.living_room();
+        h.kitchen();
+        h.bedroom();
+        h.bathroom();
+        h.sunroom();
+        h.lamps();
+        h.outside();
+        h
+    }
+
+    fn of(&mut self, look: Look) -> &mut Shape {
+        self.looks.entry(look).or_default()
+    }
+
+    fn solid(&mut self, lo: Vec3, hi: Vec3, colour: u32, is: Is) {
+        if is != Is::Air {
+            self.solids.push(Solid { lo, hi, colour: hex(colour), flat: is == Is::Flat, shades: is == Is::Solid });
+        }
+    }
+
+    /// A box with its edges broken by a few millimetres.
+    fn put(&mut self, lo: Vec3, hi: Vec3, colour: u32, look: Look, is: Is) {
+        self.of(look).block(lo, hi, hex(colour), 0.005, false);
+        self.solid(lo, hi, colour, is);
+    }
+
+    /// Walls, floors and ceilings, which meet without a seam.
+    fn slab(&mut self, lo: Vec3, hi: Vec3, colour: u32, look: Look) {
+        self.of(look).block(lo, hi, hex(colour), 0.0, false);
+        self.solid(lo, hi, colour, Is::Solid);
+    }
+
+    fn cushion(&mut self, lo: Vec3, hi: Vec3, colour: u32, look: Look, round: f32, is: Is) {
+        self.of(look).block(lo, hi, hex(colour), round, true);
+        self.solid(lo, hi, colour, is);
+    }
+
+    fn wall(&mut self, runs: Runs, at: f32, from: f32, to: f32, holes: &[Hole]) {
+        let place = |a: f32, b: f32, low: f32, high: f32, near: f32, far: f32| match runs {
+            Runs::East => (v(a, low, at + near), v(b, high, at + far)),
+            Runs::South => (v(at + near, low, a), v(at + far, high, b)),
+        };
+        let plain = |h: &mut Self, a: f32, b: f32, low: f32, high: f32| {
+            if b - a > 0.001 && high - low > 0.001 {
+                let (lo, hi) = place(a, b, low, high, -HALF, HALF);
+                h.slab(lo, hi, WALL, Look::Plaster);
+                if low == 0.0 {
+                    for (near, far) in [(-HALF - 0.014, -HALF), (HALF, HALF + 0.014)] {
+                        let (lo, hi) = place(a, b, 0.0, 0.1, near, far);
+                        h.put(lo, hi, TRIM, Look::Paint, Is::Air);
+                    }
+                }
+            }
+        };
+        let trim = |h: &mut Self, a: f32, b: f32, low: f32, high: f32, near: f32, far: f32, is: Is| {
+            let (lo, hi) = place(a, b, low, high, near, far);
+            h.put(lo, hi, TRIM, Look::Paint, is);
+        };
+        const FRAME: f32 = 0.05;
+        const CASING: f32 = 0.07;
+        /// Trims overlap a little, so that no light shows between them.
+        const LAP: f32 = 0.006;
+        let mut done = from;
+        for o in holes {
+            plain(self, done, o.a, 0.0, HIGH);
+            plain(self, o.a, o.b, 0.0, o.low);
+            plain(self, o.a, o.b, o.high, HIGH);
+            let deep = if o.window { 0.06 } else { HALF + 0.02 };
+            trim(self, o.a, o.a + FRAME, o.low, o.high, -deep, deep, Is::Air);
+            trim(self, o.b - FRAME, o.b, o.low, o.high, -deep, deep, Is::Air);
+            trim(self, o.a, o.b, o.high - FRAME, o.high, -deep, deep, Is::Air);
+            for (near, far) in [(-HALF - 0.018, -HALF), (HALF, HALF + 0.018)] {
+                trim(self, o.a - CASING, o.a + LAP, o.low, o.high + CASING, near, far, Is::Air);
+                trim(self, o.b - LAP, o.b + CASING, o.low, o.high + CASING, near, far, Is::Air);
+                trim(self, o.a - CASING, o.b + CASING, o.high - LAP, o.high + CASING, near, far, Is::Air);
+            }
+            if o.window {
+                trim(self, o.a, o.b, o.low, o.low + FRAME, -0.06, 0.06, Is::Air);
+                let panes = ((o.b - o.a) / 0.85).round() as i32;
+                for i in 1..panes {
+                    let m = o.a + (o.b - o.a) * i as f32 / panes as f32;
+                    trim(self, m - 0.02, m + 0.02, o.low, o.high, -0.03, 0.03, Is::Air);
+                }
+                let m = o.low + (o.high - o.low) * 0.62;
+                trim(self, o.a, o.b, m - 0.014, m + 0.014, -0.025, 0.025, Is::Air);
+                let (near, far) = if o.sill > 0.0 { (-HALF, HALF + 0.22) } else { (-HALF - 0.22, HALF) };
+                trim(self, o.a - 0.1, o.b + 0.1, o.low - 0.035, o.low + 0.005, near, far, Is::Slight);
+            } else {
+                let (lo, hi) = place(o.a, o.b, 0.0, 0.012, -HALF - 0.02, HALF + 0.02);
+                self.put(lo, hi, OAK, Look::Wood, Is::Flat);
+                let (lo, hi) = place(o.a, o.b, 0.0, 0.0, -DOORSTEP, DOORSTEP);
+                self.doorways.push(Doorway { lo: Vec2::new(lo.x, lo.z), hi: Vec2::new(hi.x, hi.z) });
+            }
+            if o.outside {
+                let (lo, hi) = place(o.a + FRAME, o.b - FRAME, o.low + FRAME, o.high - FRAME, 0.0, 0.0);
+                self.openings.push(Opening { at: (lo + hi) * 0.5, half: (hi - lo) * 0.5, axis: if runs == Runs::East { 2 } else { 0 } });
+            }
+            done = o.b;
+        }
+        plain(self, done, to, 0.0, HIGH);
+    }
+
+    fn shell(&mut self) {
+        // Holes go from west to east and from north to south.
+        self.wall(Runs::East, 10.0, -0.1, 13.1, &[window(0.7, 2.5, 0.75, 2.25, -1.0), Hole { high: 2.25, outside: true, ..door(3.1, 4.7) }, window(5.2, 6.5, 0.75, 2.25, -1.0), window(8.0, 11.2, 1.12, 2.25, -1.0)]);
+        self.wall(Runs::East, 0.0, -0.1, 13.1, &[window(1.5, 3.5, 0.9, 2.2, 1.0), window(6.0, 7.0, 1.4, 2.2, 1.0), window(8.5, 12.5, 0.75, 2.35, 1.0)]);
+        self.wall(Runs::South, 0.0, 0.1, 9.9, &[window(1.2, 2.8, 0.9, 2.2, 1.0), window(5.8, 8.2, 0.75, 2.25, 1.0)]);
+        self.wall(Runs::South, 13.0, 0.1, 9.9, &[window(0.6, 3.4, 0.75, 2.35, -1.0), window(5.4, 7.4, 0.9, 2.2, -1.0)]);
+        self.wall(Runs::East, 4.0, 0.1, 12.9, &[door(3.6, 4.5), door(5.6, 6.45), door(9.6, 11.2)]);
+        self.wall(Runs::South, 7.0, 4.1, 9.9, &[Hole { high: 2.3, ..door(5.6, 8.4) }]);
+        self.wall(Runs::South, 5.0, 0.1, 3.9, &[]);
+        self.wall(Runs::South, 8.0, 0.1, 3.9, &[]);
+        self.slab(v(0.0, -0.12, 4.0), v(13.0, 0.0, 10.0), FLOOR, Look::Boards);
+        self.slab(v(0.0, -0.12, 0.0), v(5.0, 0.0, 4.0), FLOOR, Look::Boards);
+        self.slab(v(5.0, -0.12, 0.0), v(8.0, 0.0, 4.0), 0xd8d6d0, Look::Tiles);
+        self.slab(v(8.0, -0.12, 0.0), v(13.0, 0.0, 4.0), 0xb4694a, Look::Tiles);
+        // The ceiling, with a skylight over the sunroom.
+        let top = HIGH + 0.2;
+        for (w, n, e, s) in [(-0.1, 3.5, 13.1, 10.1), (-0.1, -0.1, 8.5, 3.5), (8.5, -0.1, 13.1, 0.5), (12.5, 0.5, 13.1, 3.5)] {
+            self.slab(v(w, HIGH, n), v(e, top, s), CEILING, Look::Plaster);
+        }
+        for i in 0..5 {
+            let x = 8.5 + i as f32;
+            self.put(v(x - 0.03, HIGH + 0.06, 0.5), v(x + 0.03, HIGH + 0.14, 3.5), TRIM, Look::Paint, Is::Slight);
+        }
+        for z in [0.53, 2.0, 3.47] {
+            self.put(v(8.5, HIGH + 0.06, z - 0.03), v(12.5, HIGH + 0.14, z + 0.03), TRIM, Look::Paint, Is::Slight);
+        }
+        self.openings.push(Opening { at: v(10.5, HIGH + 0.1, 2.0), half: v(1.95, 0.0, 1.45), axis: 1 });
+    }
+
+    fn deck(&mut self) {
+        self.slab(v(0.0, -0.12, 10.1), v(13.0, 0.0, 13.5), DECK, Look::Boards);
+        for i in 0..9 {
+            let x = 0.05 + i as f32 * 12.9 / 8.0;
+            self.put(v(x - 0.045, 0.0, 13.36), v(x + 0.045, 1.02, 13.45), TRIM, Look::Paint, Is::Slight);
+        }
+        self.put(v(0.0, 1.0, 13.32), v(13.0, 1.05, 13.49), TRIM, Look::Paint, Is::Slight);
+        self.put(v(0.0, 0.12, 13.38), v(13.0, 0.17, 13.43), TRIM, Look::Paint, Is::Slight);
+        for i in 0..104 {
+            let x = 0.06 + i as f32 * 0.124;
+            self.put(v(x, 0.15, 13.395), v(x + 0.025, 1.0, 13.42), TRIM, Look::Paint, Is::Air);
+        }
+        for x in [0.0, 12.92] {
+            self.put(v(x, 1.0, 10.1), v(x + 0.12, 1.05, 13.4), TRIM, Look::Paint, Is::Slight);
+            for i in 0..26 {
+                let z = 10.2 + i as f32 * 0.124;
+                self.put(v(x + 0.05, 0.0, z), v(x + 0.075, 1.0, z + 0.025), TRIM, Look::Paint, Is::Air);
+            }
+            self.solid(v(x, 0.0, 10.1), v(x + 0.1, 1.0, 13.4), TRIM, Is::Slight);
+        }
+        self.table(8.6, 11.4, 10.0, 12.3, 0.72, OAK, 0.04, 0.06);
+        self.put(v(5.6, 0.38, 10.3), v(7.4, 0.43, 10.72), OAK, Look::Wood, Is::Slight);
+        for x in [5.7, 7.24] {
+            self.put(v(x, 0.0, 10.34), v(x + 0.06, 0.38, 10.68), OAK, Look::Wood, Is::Slight);
+        }
+        self.stool(1.2, 10.7, 0.4, 0.2, PINE);
+    }
+
+    fn table(&mut self, w: f32, n: f32, e: f32, s: f32, high: f32, colour: u32, thick: f32, leg: f32) {
+        self.put(v(w, high - thick, n), v(e, high, s), colour, Look::Wood, Is::Solid);
+        for x in [w + 0.03, e - 0.03 - leg] {
+            for z in [n + 0.03, s - 0.03 - leg] {
+                self.put(v(x, 0.0, z), v(x + leg, high - thick, z + leg), colour, Look::Wood, Is::Slight);
+            }
+        }
+        for z in [n + 0.045, s - 0.065] {
+            self.put(v(w + 0.05, high - thick - 0.07, z), v(e - 0.05, high - thick, z + 0.02), colour, Look::Wood, Is::Slight);
+        }
+    }
+
+    fn stool(&mut self, x: f32, z: f32, high: f32, r: f32, colour: u32) {
+        let s = self.of(Look::Wood);
+        s.lathe(v(x, 0.0, z), &[(0.0, high - 0.035), (r - 0.01, high - 0.035), (r, high - 0.025), (r, high - 0.006), (r - 0.008, high), (0.0, high)], hex(colour), 28);
+        for i in 0..3 {
+            let (sin, cos) = (i as f32 * TAU / 3.0 + 0.4).sin_cos();
+            s.tube(&[v(x + cos * r * 1.05, 0.0, z + sin * r * 1.05), v(x + cos * r * 0.6, high - 0.03, z + sin * r * 0.6)], 8, None, |_| 0.014, |_| hex(colour));
+        }
+        // The largest square inside the round, or nearly.
+        let q = r * 0.86;
+        self.solid(v(x - q, high - 0.04, z - q), v(x + q, high, z + q), colour, Is::Slight);
+    }
+
+    /// Open shelves, the longer way along the wall.
+    fn shelves(&mut self, w: f32, n: f32, e: f32, s: f32, high: f32, many: usize, colour: u32) {
+        let east = e - w > s - n;
+        let (ax, az) = if east { (0.03, 0.0) } else { (0.0, 0.03) };
+        if east {
+            self.put(v(w, 0.0, n), v(w + 0.03, high, s), colour, Look::Wood, Is::Solid);
+            self.put(v(e - 0.03, 0.0, n), v(e, high, s), colour, Look::Wood, Is::Solid);
+        } else {
+            self.put(v(w, 0.0, n), v(e, high, n + 0.03), colour, Look::Wood, Is::Solid);
+            self.put(v(w, 0.0, s - 0.03), v(e, high, s), colour, Look::Wood, Is::Solid);
+        }
+        for i in 0..=many {
+            let y = 0.08 + i as f32 * (high - 0.11) / many as f32;
+            self.put(v(w + ax, y, n + az), v(e - ax, y + 0.028, s - az), colour, Look::Wood, Is::Solid);
+        }
+    }
+
+    /// A framed picture on a wall, facing `turn` round from south.
+    fn picture(&mut self, at: Vec3, turn: f32, wide: f32, high: f32, ground: u32, figure: u32) {
+        let stand = Stand::turned(at, turn, 0.0);
+        let (x, y) = (wide * 0.5, high * 0.5);
+        let frame = self.of(Look::Wood);
+        frame.stand = stand;
+        frame.block(v(-x, -y, 0.0), v(x, y, 0.025), hex(WALNUT), 0.004, false);
+        frame.stand = Stand::HERE;
+        let s = self.of(Look::Paint);
+        s.stand = stand;
+        s.block(v(0.03 - x, 0.03 - y, 0.02), v(x - 0.03, y - 0.03, 0.028), hex(ground), 0.0, false);
+        // A round thing low down and a smaller one above it.
+        for (cx, cy, r, c) in [(-0.04, -0.12, 0.26, figure), (0.12, 0.2, 0.1, 0xe8d9b8)] {
+            let k = wide.min(high);
+            let first = s.point(v(cx * k, cy * k, 0.0295), Vec3::Z, Vec2::ZERO, Vec3::X, hex(c));
+            for i in 0..=32 {
+                let (sin, cos) = (i as f32 / 32.0 * TAU).sin_cos();
+                s.point(v((cx + cos * r) * k, (cy + sin * r) * k, 0.0295), Vec3::Z, Vec2::ZERO, Vec3::X, hex(c));
+            }
+            for i in 1..=32 {
+                s.tri(first, first + i, first + i + 1);
+            }
+        }
+        s.stand = Stand::HERE;
+    }
+
+    fn living_room(&mut self) {
+        self.put(v(0.7, 0.0, 6.1), v(3.8, 0.014, 8.3), 0xffffff, Look::Rug, Is::Flat);
+        // The sofa stands out in the room: there is a way behind it to the shelves, and east of it
+        // from the bedroom to the deck.
+        let (w, n, long) = (1.1, 5.25, 2.3);
+        let e = w + long;
+        self.cushion(v(w + 0.05, 0.12, n + 0.05), v(e - 0.05, 0.3, n + 0.9), SOFA, Look::Cloth, 0.03, Is::Solid);
+        self.cushion(v(w, 0.1, n), v(e, 0.78, n + 0.24), SOFA, Look::Cloth, 0.05, Is::Solid);
+        self.cushion(v(w, 0.1, n), v(w + 0.2, 0.6, n + 0.93), SOFA, Look::Cloth, 0.05, Is::Solid);
+        self.cushion(v(e - 0.2, 0.1, n), v(e, 0.6, n + 0.93), SOFA, Look::Cloth, 0.05, Is::Solid);
+        let seat = (long - 0.4) * 0.5;
+        for i in 0..2 {
+            let x = w + 0.2 + i as f32 * seat;
+            self.cushion(v(x + 0.004, 0.28, n + 0.22), v(x + seat - 0.004, 0.46, n + 0.94), SOFA, Look::Cloth, 0.06, Is::Solid);
+            self.cushion(v(x + 0.01, 0.44, n + 0.2), v(x + seat - 0.01, 0.86, n + 0.4), SOFA, Look::Cloth, 0.08, Is::Solid);
+        }
+        for (x, turn, c) in [(w + 0.42, 0.2, CUSHION), (e - 0.44, -0.25, LINEN)] {
+            let s = self.of(Look::Cloth);
+            s.stand = Stand::turned(v(x, 0.63, n + 0.48), turn, -0.35);
+            s.block(v(-0.2, -0.2, -0.06), v(0.2, 0.2, 0.06), hex(c), 0.055, true);
+            s.stand = Stand::HERE;
+        }
+        for x in [w + 0.08, e - 0.13] {
+            for z in [n + 0.06, n + 0.82] {
+                self.put(v(x, 0.0, z), v(x + 0.05, 0.11, z + 0.05), WALNUT, Look::Wood, Is::Air);
+            }
+        }
+        self.table(1.6, 6.95, 2.9, 7.6, 0.4, WALNUT, 0.04, 0.045);
+        self.put(v(1.67, 0.13, 7.02), v(2.83, 0.15, 7.53), WALNUT, Look::Wood, Is::Slight);
+        let s = self.of(Look::Paint);
+        s.stand = Stand::turned(v(1.95, 0.4, 7.2), 0.3, 0.0);
+        s.block(v(-0.13, 0.0, -0.09), v(0.13, 0.025, 0.09), hex(0x9a4632), 0.003, false);
+        s.block(v(-0.12, 0.025, -0.085), v(0.11, 0.047, 0.085), hex(0xd8c9a4), 0.003, false);
+        s.stand = Stand::HERE;
+        self.table(0.62, 5.2, 1.04, 5.64, 0.55, WALNUT, 0.03, 0.035);
+        // The bookcase, with books on some of its shelves.
+        self.shelves(0.72, 4.11, 2.0, 4.46, 1.95, 5, OAK);
+        let mut dice = Dice::new(7);
+        const SPINES: [u32; 8] = [0x7c3b2e, 0x2f4858, 0xc9a35a, 0x58684e, 0xdcd2bd, 0x38302b, 0x9a6a4a, 0x54708a];
+        for (row, from, to) in [(4, 0.78, 1.3), (2, 1.35, 1.93), (1, 0.78, 1.2)] {
+            let y = 0.108 + row as f32 * 0.368;
+            let mut x = from;
+            while x < to {
+                let (wide, tall, deep) = (0.018 + dice.roll() * 0.03, 0.2 + dice.roll() * 0.08, dice.roll() * 0.03);
+                let spine = SPINES[(dice.roll() * 8.0) as usize % 8];
+                self.put(v(x, y, 4.14), v(x + wide, y + tall, 4.33 + deep), spine, Look::Paint, Is::Air);
+                x += wide + 0.001;
+            }
+            self.solid(v(from, y, 4.14), v(x, y + 0.26, 4.35), WALNUT, Is::Slight);
+        }
+        // A long low cabinet under the west window: made for pots.
+        self.put(v(0.14, 0.08, 5.7), v(0.56, 0.6, 8.3), OAK, Look::Wood, Is::Solid);
+        for i in 0..4 {
+            let z = 5.73 + i as f32 * 0.645;
+            self.put(v(0.555, 0.11, z), v(0.575, 0.57, z + 0.62), OAK, Look::Wood, Is::Slight);
+        }
+        // The armchair, in the corner by the window and clear of the kitchen.
+        const RUST: u32 = 0xb5694a;
+        self.cushion(v(5.75, 0.14, 8.75), v(6.6, 0.44, 9.6), RUST, Look::Cloth, 0.055, Is::Solid);
+        self.cushion(v(6.4, 0.14, 8.7), v(6.65, 0.88, 9.65), RUST, Look::Cloth, 0.07, Is::Solid);
+        for z in [8.67, 9.54] {
+            self.cushion(v(5.8, 0.3, z), v(6.6, 0.6, z + 0.14), RUST, Look::Cloth, 0.055, Is::Solid);
+        }
+        for x in [5.82, 6.5] {
+            for z in [8.77, 9.53] {
+                self.put(v(x, 0.0, z), v(x + 0.04, 0.15, z + 0.04), WALNUT, Look::Wood, Is::Air);
+            }
+        }
+        self.stool(1.9, 9.6, 0.5, 0.17, PINE);
+        self.stool(5.3, 9.65, 0.32, 0.15, PINE);
+        self.stool(0.45, 9.45, 0.45, 0.18, WALNUT);
+        self.picture(v(3.02, 1.6, 4.1), 0.0, 0.62, 0.8, 0x9c5a3a, 0x2c4a3c);
+        self.picture(v(6.9, 1.55, 4.9), -FRAC_PI_2, 0.6, 0.45, 0x5d7b86, 0x2f3f4a);
+        self.picture(v(0.1, 1.55, 4.95), FRAC_PI_2, 0.5, 0.65, 0xb08a4a, 0x7a3a26);
+    }
+
+    fn kitchen(&mut self) {
+        // Units under the south window; the worktop leaves a hole for the sink.
+        self.put(v(7.12, 0.1, 9.32), v(11.9, 0.86, 9.88), CABINET, Look::Paint, Is::Solid);
+        self.put(v(7.12, 0.0, 9.38), v(11.9, 0.1, 9.88), BLACK, Look::Paint, Is::Slight);
+        for (w, n, e, s) in [(7.1, 9.27, 9.05, 9.9), (9.65, 9.27, 11.93, 9.9), (9.05, 9.27, 9.65, 9.37), (9.05, 9.78, 9.65, 9.9)] {
+            self.put(v(w, 0.86, n), v(e, 0.9, s), WORKTOP, Look::Stone, Is::Solid);
+        }
+        self.put(v(9.06, 0.862, 9.38), v(9.64, 0.868, 9.77), STEEL, Look::Metal, Is::Slight);
+        self.of(Look::Metal).tube(&[v(9.35, 0.9, 9.83), v(9.35, 1.13, 9.83), v(9.35, 1.2, 9.79), v(9.35, 1.21, 9.7), v(9.35, 1.15, 9.64)], 10, None, |_| 0.012, |_| hex(STEEL));
+        self.taps.push((v(9.0, 0.84, 9.3), v(9.7, 1.24, 9.9)));
+        for i in 0..8 {
+            let x = 7.14 + i as f32 * 0.595;
+            self.put(v(x + 0.006, 0.13, 9.302), v(x + 0.589, 0.835, 9.322), CABINET, Look::Paint, Is::Slight);
+            self.put(v(x + 0.22, 0.75, 9.275), v(x + 0.375, 0.762, 9.287), BRASS, Look::Metal, Is::Air);
+        }
+        self.cushion(v(12.05, 0.0, 9.2), v(12.86, 1.85, 9.88), 0xe4e3de, Look::Paint, 0.02, Is::Solid);
+        self.put(v(12.12, 0.7, 9.17), v(12.14, 1.25, 9.185), STEEL, Look::Metal, Is::Air);
+        // Sideboard and two shelves on the west wall.
+        self.put(v(7.12, 0.08, 4.2), v(7.55, 0.86, 5.45), CABINET, Look::Paint, Is::Solid);
+        self.put(v(7.1, 0.86, 4.18), v(7.58, 0.9, 5.48), PINE, Look::Wood, Is::Solid);
+        for y in [1.45, 1.85] {
+            self.put(v(7.12, y, 4.3), v(7.36, y + 0.035, 5.4), OAK, Look::Wood, Is::Solid);
+        }
+        for i in 0..5 {
+            self.of(Look::Glaze).lathe(v(7.24, 1.885, 4.42 + i as f32 * 0.11), &[(0.0, 0.0), (0.03, 0.0), (0.037, 0.01), (0.04, 0.09), (0.036, 0.09), (0.033, 0.015), (0.0, 0.012)], hex(if i % 2 == 1 { LINEN } else { MUG }), 20);
+        }
+        self.table(9.0, 6.2, 11.2, 7.2, 0.75, OAK, 0.04, 0.06);
+        for (x, z, turn) in [(9.6, 5.95, PI), (10.6, 5.98, PI + 0.1), (9.55, 7.5, 0.0), (10.65, 7.46, -0.15)] {
+            let s = self.of(Look::Wood);
+            s.stand = Stand::turned(v(x, 0.0, z), turn, 0.0);
+            s.block(v(-0.21, 0.43, -0.2), v(0.21, 0.46, 0.2), hex(WALNUT), 0.01, false);
+            for a in [-0.18, 0.15] {
+                for b in [-0.18, 0.15] {
+                    s.block(v(a, 0.0, b), v(a + 0.032, if b > 0.0 { 0.9 } else { 0.44 }, b + 0.032), hex(WALNUT), 0.005, false);
+                }
+            }
+            for y in [0.62, 0.78] {
+                s.block(v(-0.18, y, 0.155), v(0.18, y + 0.07, 0.175), hex(WALNUT), 0.005, false);
+            }
+            s.stand = Stand::HERE;
+            self.solid(v(x - 0.2, 0.42, z - 0.2), v(x + 0.2, 0.46, z + 0.2), WALNUT, Is::Slight);
+        }
+    }
+
+    fn bedroom(&mut self) {
+        self.put(v(1.6, 0.12, 0.5), v(3.4, 0.3, 2.6), WALNUT, Look::Wood, Is::Solid);
+        self.cushion(v(1.63, 0.28, 0.35), v(3.37, 0.52, 2.56), LINEN, Look::Cloth, 0.07, Is::Solid);
+        self.put(v(1.55, 0.1, 0.24), v(3.45, 0.86, 0.34), WALNUT, Look::Wood, Is::Solid);
+        self.cushion(v(1.6, 0.34, 1.1), v(3.4, 0.57, 2.6), 0x8797a0, Look::Cloth, 0.06, Is::Solid);
+        for x in [2.08, 2.93] {
+            let s = self.of(Look::Cloth);
+            s.stand = Stand::turned(v(x, 0.62, 0.62), 0.0, -0.3);
+            s.block(v(-0.33, -0.07, -0.2), v(0.33, 0.07, 0.2), hex(WHITE), 0.068, true);
+            s.stand = Stand::HERE;
+        }
+        for x in [1.05, 3.52] {
+            self.table(x, 0.3, x + 0.42, 0.72, 0.5, WALNUT, 0.03, 0.035);
+        }
+        self.put(v(4.42, 0.1, 1.3), v(4.88, 0.85, 2.9), OAK, Look::Wood, Is::Solid);
+        for i in 0..6 {
+            let (z, y) = (1.32 + (i % 2) as f32 * 0.79, 0.14 + (i / 2) as f32 * 0.235);
+            self.put(v(4.402, y, z), v(4.422, y + 0.225, z + 0.77), OAK, Look::Wood, Is::Slight);
+            self.of(Look::Metal).ball(v(4.39, y + 0.115, z + 0.385), 0.014, hex(BRASS), 10, 1.0);
+        }
+        self.stool(0.5, 3.4, 0.55, 0.2, PINE);
+        self.picture(v(4.9, 1.62, 2.1), -FRAC_PI_2, 0.75, 0.55, 0x6f8f86, 0x24443c);
+    }
+
+    fn bathroom(&mut self) {
+        const TILE: u32 = 0xc5d2cc;
+        self.cushion(v(5.12, 0.0, 0.14), v(5.95, 0.56, 1.95), WHITE, Look::Glaze, 0.05, Is::Solid);
+        self.put(v(5.22, 0.555, 0.26), v(5.85, 0.563, 1.84), 0xa9b4b6, Look::Glaze, Is::Air);
+        self.put(v(5.1, 0.0, 0.1), v(5.115, 1.9, 2.2), TILE, Look::Tiles, Is::Air);
+        self.put(v(5.1, 0.0, 0.1), v(7.9, 1.36, 0.112), TILE, Look::Tiles, Is::Air);
+        self.put(v(7.35, 0.12, 1.3), v(7.88, 0.8, 2.4), OAK, Look::Wood, Is::Solid);
+        self.put(v(7.32, 0.8, 1.27), v(7.9, 0.84, 2.43), WHITE, Look::Glaze, Is::Solid);
+        self.of(Look::Glaze).lathe(v(7.6, 0.835, 1.85), &[(0.0, 0.02), (0.13, 0.03), (0.19, 0.11), (0.2, 0.125), (0.19, 0.12), (0.12, 0.045), (0.0, 0.035)], hex(WHITE), 32);
+        self.of(Look::Metal).tube(&[v(7.83, 0.84, 1.85), v(7.83, 1.04, 1.85), v(7.79, 1.09, 1.85), v(7.7, 1.08, 1.85)], 10, None, |_| 0.011, |_| hex(STEEL));
+        self.taps.push((v(7.38, 0.8, 1.6), v(7.9, 1.1, 2.1)));
+        self.put(v(7.88, 1.15, 1.4), v(7.895, 1.95, 2.3), 0xdde4e6, Look::Metal, Is::Air);
+        self.cushion(v(7.42, 0.0, 0.2), v(7.85, 0.42, 0.72), WHITE, Look::Glaze, 0.06, Is::Solid);
+        self.cushion(v(7.66, 0.4, 0.18), v(7.88, 0.82, 0.74), WHITE, Look::Glaze, 0.04, Is::Solid);
+    }
+
+    fn sunroom(&mut self) {
+        // The potting bench.
+        self.table(8.15, 2.85, 9.45, 3.8, 0.86, PINE, 0.045, 0.06);
+        self.put(v(8.2, 0.25, 2.9), v(9.4, 0.28, 3.75), PINE, Look::Wood, Is::Slight);
+        self.put(v(8.15, 1.28, 3.68), v(9.45, 1.31, 3.88), PINE, Look::Wood, Is::Slight);
+        for x in [8.17, 9.4] {
+            self.put(v(x, 0.86, 3.82), v(x + 0.035, 1.55, 3.86), PINE, Look::Wood, Is::Slight);
+        }
+        self.cushion(v(8.3, 0.28, 3.0), v(8.8, 0.48, 3.55), 0x3d4a35, Look::Cloth, 0.09, Is::Air);
+        self.cushion(v(8.86, 0.28, 3.05), v(9.3, 0.43, 3.6), 0x8b5b3a, Look::Cloth, 0.07, Is::Air);
+        // Steps for pots under the east window, shelves on the west wall, a table to the north.
+        for i in 0..3 {
+            let (n, high) = (1.35 - i as f32 * 0.42, 0.26 * (i + 1) as f32);
+            self.put(v(11.9, high - 0.03, n), v(12.75, high, n + 0.4), PINE, Look::Wood, Is::Slight);
+            for x in [11.93, 12.68] {
+                self.put(v(x, 0.0, n + 0.35), v(x + 0.04, high - 0.03, n + 0.39), PINE, Look::Wood, Is::Slight);
+            }
+        }
+        self.shelves(8.12, 0.5, 8.45, 2.2, 1.5, 3, PINE);
+        self.table(9.9, 0.3, 11.4, 0.72, 0.62, PINE, 0.03, 0.04);
+    }
+
+    fn lamps(&mut self) {
+        for room in Room::ALL {
+            let Some(at) = room.lamp() else { continue };
+            let mut bulbs = Shape::default();
+            match room {
+                Room::Bathroom => {
+                    bulbs.lathe(v(at.x, HIGH - 0.045, at.z), &[(0.0, -0.06), (0.1, -0.05), (0.16, -0.01), (0.17, 0.04)], Vec3::ONE, 32);
+                }
+                Room::Sunroom => {
+                    self.put(v(8.6, 2.4, 1.97), v(12.4, 2.43, 2.03), BLACK, Look::Paint, Is::Air);
+                    for x in [9.2, 10.5, 11.8] {
+                        let s = self.of(Look::Paint);
+                        s.tube(&[v(x, HIGH + 0.08, 2.0), v(x, 2.42, 2.0)], 6, None, |_| 0.004, |_| hex(BLACK));
+                        s.lathe(v(x, 2.4, 2.0), &[(0.02, 0.0), (0.05, -0.01), (0.09, -0.09), (0.085, -0.09), (0.045, -0.02)], hex(BLACK), 24);
+                        bulbs.ball(v(x, 2.34, 2.0), 0.034, Vec3::ONE, 14, 1.0);
+                    }
+                }
+                _ => {
+                    let (r, colour, look) = if room == Room::Kitchen { (0.24, 0x3f5449, Look::Paint) } else { (0.2, LINEN, Look::Cloth) };
+                    self.of(Look::Paint).tube(&[v(at.x, HIGH, at.z), at + Vec3::Y * 0.16], 6, None, |_| 0.004, |_| hex(BLACK));
+                    self.of(look).lathe(at, &[(0.02, 0.18), (0.06, 0.17), (r * 0.8, 0.07), (r, -0.03), (r - 0.006, -0.03), (r * 0.78, 0.06), (0.055, 0.16)], hex(colour), 36);
+                    bulbs.ball(at + Vec3::Y * 0.03, 0.045, Vec3::ONE, 16, 1.0);
+                }
+            }
+            self.bulbs.push((room, bulbs));
+        }
+    }
+
+    fn outside(&mut self) {
+        const LOW: f32 = -0.16;
+        let mut garden = Pile::new();
+        {
+            // Finer near the house than far off.
+            const SQUARES: u32 = 40;
+            const REACH: f32 = 70.0;
+            let g = garden.entry(Look::Grass).or_default();
+            let far = |i: u32| { let t = i as f32 / SQUARES as f32 - 0.5; t * t.abs() * 4.0 * REACH };
+            for j in 0..=SQUARES {
+                for i in 0..=SQUARES {
+                    let p = v(6.5 + far(i), LOW, 6.0 + far(j));
+                    g.point(p, Vec3::Y, Vec2::new(p.x, p.z), Vec3::X, hex(0x6d8f42));
+                }
+            }
+            for j in 0..SQUARES {
+                for i in 0..SQUARES {
+                    let a = j * (SQUARES + 1) + i;
+                    g.quad(a, a + 1, a + SQUARES + 2, a + SQUARES + 1);
+                }
+            }
+        }
+        let fence = garden.entry(Look::Wood).or_default();
+        for i in 0..150 {
+            let (x, z) = (-9.0 + i as f32 * 0.21, -10.0 + i as f32 * 0.215);
+            for side in [22.0, -10.0] {
+                fence.block(v(x, LOW, side), v(x + 0.18, 1.65, side + 0.03), hex(0x8a6b4c), 0.0, false);
+            }
+            for side in [-9.0, 22.4] {
+                fence.block(v(side, LOW, z), v(side + 0.03, 1.65, z + 0.18), hex(0x8a6b4c), 0.0, false);
+            }
+        }
+        for (x, z, tall, seed) in [(-4.5, 16.5, 6.0, 3), (2.5, 19.5, 5.0, 5), (17.5, 17.5, 7.0, 9), (17.0, 4.5, 5.5, 12), (-5.2, 3.0, 6.0, 15), (4.0, -6.8, 6.4, 21), (11.5, -7.2, 5.4, 27)] {
+            tree(&mut garden, v(x, LOW, z), tall, seed);
+        }
+        border(&mut garden, LOW);
+        self.garden = garden;
+    }
+}
+
+fn oval(t: f32) -> f32 {
+    (PI * t.powf(0.8)).sin().max(0.0)
+}
+
+fn leafy(droop: f32, pieces: usize) -> Cut {
+    Cut { droop, fold: 0.2, pieces, ..Cut::new(oval) }
+}
+
+fn tree(garden: &mut Pile, foot: Vec3, tall: f32, seed: u32) {
+    let mut dice = Dice::new(seed);
+    let bark = hex(0x5b4735);
+    let up = |by: f32| foot + Vec3::Y * tall * by;
+    let wood = garden.entry(Look::Wood).or_default();
+    wood.tube(&[foot, up(0.25) + v(0.05, 0.0, 0.0), up(0.55) + v(-0.06, 0.0, 0.08), up(0.85)], 9, None, |t| 0.17 * (1.0 - t * 0.75) * tall / 5.0, |_| bark);
+    let mut ends = Vec::new();
+    for _ in 0..13 {
+        let (a, y, l) = (dice.roll() * TAU, 0.38 + dice.roll() * 0.5, tall * (0.2 + dice.roll() * 0.17));
+        let l = l * (1.2 - y * 0.6);
+        let end = up(y) + v(a.cos() * l, l * 0.55, a.sin() * l);
+        wood.tube(&[up(y * 0.86), up(y).lerp(end, 0.5), end], 5, None, |t| 0.05 * (1.0 - t * 0.8) * tall / 5.0, |_| bark);
+        ends.push(up(y).lerp(end, 0.75));
+    }
+    let leaves = garden.entry(Look::Leaf).or_default();
+    for end in ends {
+        for _ in 0..95 {
+            let (u, w, q) = (dice.roll() * TAU, (2.0 * dice.roll() - 1.0).acos(), dice.roll().cbrt() * tall * 0.17);
+            let at = end + v(w.sin() * u.cos(), w.cos() * 0.8, w.sin() * u.sin()) * q;
+            let green = hex([0x4f7a2e, 0x5f8a35, 0x3f6a2a, 0x74953f][(dice.roll() * 4.0) as usize % 4]);
+            leaves.leaf(at, dice.roll() * TAU, dice.roll() * 1.2 - 0.5, 0.24 + dice.roll() * 0.12, 0.085, leafy(0.6, 2), |_, _| green);
+        }
+    }
+}
+
+/// Flowers along the front of the deck.
+fn border(garden: &mut Pile, low: f32) {
+    let mut dice = Dice::new(44);
+    let cut = leafy(0.6, 3);
+    for k in 0..26 {
+        let (x, z) = (k as f32 * 0.62 - 1.0, 14.4 + dice.roll() * 0.8);
+        for _ in 0..26 {
+            let at = v(x + (dice.roll() - 0.5) * 0.5, low + dice.roll() * 0.45, z + (dice.roll() - 0.5) * 0.5);
+            let green = hex([0x587a34, 0x6c8c40, 0x48682f][(dice.roll() * 3.0) as usize % 3]);
+            garden.entry(Look::Leaf).or_default().leaf(at, dice.roll() * TAU, 0.4 + dice.roll() * 1.1, 0.2 + dice.roll() * 0.16, 0.028 + dice.roll() * 0.03, cut, |_, _| green);
+        }
+        for _ in 0..4 {
+            let at = v(x + (dice.roll() - 0.5) * 0.5, 0.4 + dice.roll() * 0.25, z + (dice.roll() - 0.5) * 0.5);
+            let c = hex([0xe9e4f2, 0xb86a9a, 0xe6b93e, 0xc9503a][(dice.roll() * 4.0) as usize % 4]);
+            for j in 0..7 {
+                garden.entry(Look::Petal).or_default().leaf(at, j as f32 * TAU / 7.0, 0.35, 0.05, 0.016, leafy(0.6, 2), |_, _| c);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_ray_stops_at_the_first_thing() {
+        let h = House::new();
+        let down = cast(&h.solids, v(2.2, 1.6, 7.2), Vec3::NEG_Y, 5.0).expect("the coffee table");
+        assert!((down.at.y - 0.4).abs() < 0.001 && down.normal == Vec3::Y);
+        let up = cast(&h.solids, v(4.5, 1.6, 9.0), Vec3::Y, 5.0).expect("the ceiling");
+        assert!((up.at.y - HIGH).abs() < 0.001 && up.normal == Vec3::NEG_Y);
+        assert!(cast(&h.solids, v(4.0, 1.6, 9.0), Vec3::Z, 3.0).is_none(), "out through the open door");
+    }
+
+    #[test]
+    fn nothing_stands_in_a_doorway() {
+        let h = House::new();
+        assert_eq!(h.doorways.len(), 5);
+        for d in &h.doorways {
+            for s in h.solids.iter().filter(|s| !s.flat && s.lo.y < 1.9 && s.hi.y > 0.02) {
+                // (Walls end where the doorway begins.)
+                const TOUCH: f32 = 0.001;
+                let apart = s.hi.x <= d.lo.x + TOUCH || s.lo.x >= d.hi.x - TOUCH || s.hi.z <= d.lo.y + TOUCH || s.lo.z >= d.hi.y - TOUCH;
+                assert!(apart, "{s:?} is in {d:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn one_can_walk_to_every_room() {
+        const STEP: f32 = 0.1;
+        /// Wider than the player, so that no way is a squeeze.
+        const BODY: f32 = 0.3;
+        let h = House::new();
+        let (wide, deep) = (130_usize, 134_usize);
+        let at = |i: usize| Vec2::new((i % wide) as f32 * STEP, (i / wide) as f32 * STEP);
+        let free: Vec<bool> = (0..wide * deep).map(|i| {
+            let p = at(i);
+            !h.solids.iter().any(|s| s.hi.y > 0.2 && s.lo.y < 1.7 && p.clamp(Vec2::new(s.lo.x, s.lo.z), Vec2::new(s.hi.x, s.hi.z)).distance(p) < BODY)
+        }).collect();
+        let start = 19 * wide + 100;
+        assert!(free[start], "the middle of the sunroom");
+        let (mut seen, mut next) = (vec![false; free.len()], vec![start]);
+        while let Some(i) = next.pop() {
+            if seen[i] || !free[i] {
+                continue;
+            }
+            seen[i] = true;
+            next.extend([i + 1, i - 1, i + wide, i.saturating_sub(wide)].into_iter().filter(|j| *j < free.len()));
+        }
+        for room in Room::ALL {
+            let floor = (0..free.len()).filter(|i| seen[*i] && Room::at(Vec3::new(at(*i).x, 0.0, at(*i).y)) == Some(room)).count();
+            assert!(floor > 80, "{room:?} has {floor} places to stand");
+        }
+    }
+
+    #[test]
+    fn every_place_is_in_one_room() {
+        assert_eq!(Room::at(v(10.0, 1.0, 2.0)), Some(Room::Sunroom));
+        assert_eq!(Room::at(v(3.0, 1.0, 12.0)), Some(Room::Deck));
+        assert_eq!(Room::at(v(30.0, 1.0, 12.0)), None);
+    }
+
+    #[test]
+    fn everything_drawn_is_sound() {
+        let h = House::new();
+        for s in h.looks.values().chain(h.garden.values()).chain(h.bulbs.iter().map(|b| &b.1)) {
+            assert!(!s.is_empty());
+            assert!(s.pos.iter().chain(&s.nor).flatten().all(|x| x.is_finite()));
+            assert!(s.nor.iter().all(|n| (Vec3::from_array(*n).length() - 1.0).abs() < 0.01));
+            assert!(s.idx.iter().all(|i| (*i as usize) < s.pos.len()));
+        }
+    }
+}

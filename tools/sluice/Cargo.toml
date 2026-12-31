@@ -1,0 +1,49 @@
+[package]
+name = "sluice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["audio"]
+audio = ["bevy/bevy_audio", "bevy/wav", "oz_shell/audio"]
+
+[dependencies]
+oz_core.workspace = true
+oz_net.workspace = true
+oz_input.workspace = true
+oz_shell.workspace = true
+serde.workspace = true
+bincode.workspace = true
+bevy = { workspace = true, features = [
+  "bevy_asset", "bevy_color", "bevy_core_pipeline", "bevy_render",
+  "bevy_camera", "bevy_image", "bevy_shader",
+  "bevy_winit", "bevy_window", "bevy_gilrs", "bevy_text", "bevy_ui", "bevy_ui_render", "default_font", "system_font_discovery",
+  "x11", "wayland",
+] }
+# File names in any script are drawn with the fonts of the system, found while running: nothing
+# to install for building.
+fontique = { version = "0.11", default-features = false, features = ["fontconfig-dlopen"] }
+# (The version the engine has, for asking the taskbar to blink.)
+winit = { version = "0.30", default-features = false }
+arboard = { version = "3.6", default-features = false, features = ["wayland-data-control", "image-data"] }
+
+# The transport: QUIC, so fast, encrypted and well behaved on any line.
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+quinn-udp = "0.5"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros", "fs"] }
+socket2 = "0.6"
+bytes = "1"
+# The room's code becomes a strong key without ever being sent.
+spake2 = "0.4"
+ring = "0.17"
+blake3 = "1.8"
+zstd = { version = "0.13", default-features = false }
+fs4 = { version = "0.13", default-features = false, features = ["sync"] }
+# Little pictures of the pictures people share.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp"] }
+
+[lints]
+workspace = true

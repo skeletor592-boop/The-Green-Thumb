@@ -1,0 +1,53 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "games/*", "tools/*"]
+exclude = ["vendor"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+license = "MIT"
+
+[workspace.dependencies]
+oz_core = { path = "crates/oz_core" }
+oz_net = { path = "crates/oz_net" }
+oz_input = { path = "crates/oz_input" }
+oz_rack = { path = "crates/oz_rack" }
+oz_shell = { path = "crates/oz_shell" }
+oz_sim = { path = "crates/oz_sim" }
+oz_sound = { path = "crates/oz_sound" }
+oz_engine = { path = "crates/oz_engine", default-features = false }
+oz_client = { path = "crates/oz_client" }
+oz_arcade = { path = "crates/oz_arcade", default-features = false }
+oz_brick = { path = "crates/oz_brick" }
+glam = { version = "0.33", features = ["serde"] }
+serde = { version = "1", features = ["derive", "rc"] }
+bincode = "1.3"
+# Headless subset: enough for the simulation and dedicated servers.
+bevy = { version = "=0.20.1", default-features = false, features = ["std", "async_executor", "multi_threaded", "bevy_state", "bevy_log"] }
+
+# Bevy systems naturally take many parameters and use rich query types.
+[workspace.lints.clippy]
+type_complexity = "allow"
+too_many_arguments = "allow"
+# Rigs, slots and grid columns walk several parallel arrays by index on purpose.
+needless_range_loop = "allow"
+
+# One window for the shelf and every game; see the README there.
+[patch.crates-io]
+bevy_winit = { path = "vendor/bevy_winit" }
+
+[profile.dev]
+opt-level = 1
+# Enough for a backtrace. All of it is more than a gigabyte for each program and each test.
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.release]
+lto = "thin"
+# One codegen unit: slower release builds, a faster game.
+codegen-units = 1

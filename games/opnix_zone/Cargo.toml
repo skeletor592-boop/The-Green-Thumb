@@ -1,0 +1,35 @@
+[package]
+name = "opnix_zone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["audio"]
+audio = ["iron_town/audio", "slipstone/audio", "nightpatch/audio", "reflex/audio", "ledge/audio", "starbreak/audio", "ripcord/audio", "hush/audio", "gapworks/audio", "sluice/audio", "oz_client/audio"]
+
+# `OPNIX_PROFILE=secs`: where a frame goes, in every game.
+profile = ["oz_shell/profile"]
+
+[dependencies]
+iron_town = { path = "../iron_town", default-features = false }
+gapworks = { path = "../gapworks", default-features = false }
+slipstone = { path = "../slipstone", default-features = false }
+nightpatch = { path = "../nightpatch", default-features = false }
+reflex = { path = "../reflex", default-features = false }
+ledge = { path = "../ledge", default-features = false }
+starbreak = { path = "../starbreak", default-features = false }
+ripcord = { path = "../ripcord", default-features = false }
+hush = { path = "../hush", default-features = false }
+sluice = { path = "../../tools/sluice", default-features = false }
+oz_arcade.workspace = true
+oz_core.workspace = true
+oz_engine.workspace = true
+oz_input.workspace = true
+oz_shell.workspace = true
+oz_sim.workspace = true
+oz_client.workspace = true
+bevy.workspace = true
+
+[lints]
+workspace = true

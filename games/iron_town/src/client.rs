@@ -1,0 +1,60 @@
+//! The game with a window. Its command line is described in `oz_client::launch`, plus
+//! `--theater FILE` to watch a recording and `--replay-info FILE` to print what is in one.
+
+use crate::IronTownPlugin;
+use bevy::prelude::*;
+use oz_client::{ClientPlugin, launch::launch_from_args, menu::LobbyFirstMenu, theater::{Theater, TheaterPlugin}};
+use oz_sim::prelude::*;
+use std::{io, path::Path};
+
+pub fn run() {
+    if let Some(path) = std::env::args_os().skip_while(|arg| arg != "--replay-info").nth(1) {
+        if let Err(error) = replay_info(Path::new(&path)) {
+            eprintln!("Could not read replay ({error})");
+            std::process::exit(1);
+        }
+        return;
+    }
+    let mut app = App::new();
+    if let Some(path) = std::env::args_os().skip_while(|arg| arg != "--theater").nth(1) {
+        match Theater::open(Path::new(&path)) {
+            Ok(theater) => { app.insert_resource(theater); }
+            Err(error) => {
+                eprintln!("Could not open replay ({error})");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        if let Some(archive) = oz_sim::replay::archive::ArchiveCapture::from_args() {
+            app.insert_resource(archive);
+        }
+        app.add_systems(Startup, launch_from_args);
+    }
+    app.insert_resource(LobbyFirstMenu)
+        .add_plugins((ClientPlugin { title: "IRON TOWN".into() }, SimPlugin, IronTownPlugin, oz_client::zombies_hud::HordeHudPlugin, oz_client::extraction_hud::ExtractionHudPlugin))
+        .add_plugins(TheaterPlugin)
+        .run();
+}
+
+fn replay_info(path: &Path) -> io::Result<()> {
+    use oz_sim::replay::archive::{ArchiveReader, Packet};
+    let mut replay = ArchiveReader::open(path)?;
+    let mut latest = replay.header.started_at;
+    let mut frames = 0;
+    let mut events = 0;
+    while let Some(packet) = replay.next_packet()? {
+        match packet {
+            Packet::Frame(frame) | Packet::Scene(oz_sim::replay::archive::SceneFrame { frame, .. }) | Packet::Posed(oz_sim::replay::archive::SceneFrame { frame, .. }, _) => {
+                frames += 1;
+                latest = latest.max(frame.time);
+            }
+            Packet::Events(batch) => events += batch.len(),
+            Packet::End(phase) => {
+                let duration = latest - replay.header.started_at;
+                let map = replay.header.rules.recipe.layout.title();
+                println!("{map} | {duration:.1} s | {frames} state frames | {events} events | {phase:?}");
+            }
+        }
+    }
+    Ok(())
+}

@@ -1,0 +1,36 @@
+[package]
+name = "oz_engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["audio"]
+audio = ["bevy/bevy_audio", "oz_shell/audio"]
+# Bevy's own UI, with the engine's typeface. A game that draws its words on a `canvas` needs none.
+ui = ["bevy/bevy_text", "bevy/bevy_ui", "bevy/bevy_ui_render", "bevy/default_font"]
+# `OPNIX_PROFILE=secs` prints what each system and render pass takes.
+profile = ["oz_shell/profile"]
+
+[dependencies]
+oz_core.workspace = true
+oz_shell.workspace = true
+oz_sound.workspace = true
+bevy = { workspace = true, features = [
+  "bevy_asset", "bevy_color", "bevy_camera", "bevy_image", "bevy_mesh", "bevy_light", "bevy_material", "bevy_shader",
+  "bevy_core_pipeline", "bevy_post_process", "bevy_render", "bevy_pbr",
+  "bevy_winit", "bevy_window", "bevy_gilrs",
+  "keyboard", "mouse",
+  "x11", "wayland",
+] }
+# Copy a lobby's code, paste it again (Windows, X11 and Wayland).
+arboard = { version = "3.4", default-features = false, features = ["wayland-data-control"] }
+
+[dev-dependencies]
+oz_input.workspace = true
+# Reads the typeface the engine makes for itself.
+ttf-parser = "0.25"
+
+[lints]
+workspace = true

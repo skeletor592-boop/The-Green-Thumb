@@ -1,0 +1,15 @@
+[package]
+name = "api_docs"
+description = "Writes docs/api from the engine's own source"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+prettyplease = "0.2"
+proc-macro2 = "1"
+syn = { version = "2", features = ["full"] }
+
+[lints]
+workspace = true
