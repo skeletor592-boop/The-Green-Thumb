@@ -368,7 +368,7 @@ fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
 /// What came of knocking so far.
 enum Answer {
     Not(&'static str),
-    Welcome { seat: u8, host: String, world: World },
+    Welcome { seat: u8, host: String, world: Box<World> },
     No(String),
 }
 
@@ -377,7 +377,7 @@ fn knocks(knock: &mut Knock, token: u64, game: &Game) -> Answer {
     for event in way.poll() {
         match event {
             ClientEvent::Message(words) => match Hears::read(&words) {
-                Some(Hears::Welcome { seat, host, world }) => return Answer::Welcome { seat, host, world },
+                Some(Hears::Welcome { seat, host, world }) => return Answer::Welcome { seat, host, world: Box::new(world) },
                 Some(Hears::No(why)) => return Answer::No(why),
                 _ => {}
             },
@@ -406,7 +406,7 @@ fn joining(knock: &mut Knock, token: u64, game: &mut Game, home: &Home) -> Optio
             None
         }
         Answer::Welcome { seat, host, world } => {
-            let me = game.visit(seat, world, home);
+            let me = game.visit(seat, *world, home);
             game.play.tell(format!("WELCOME TO THE HOUSE OF {host}"));
             Some(Next::Enter(Box::new(me)))
         }
@@ -433,7 +433,7 @@ fn mend(m: &mut Mending, token: u64, to: &str, game: &mut Game, home: &Home, dt:
         match knocks(new, token, game) {
             Answer::Not(_) => {}
             Answer::Welcome { seat, world, .. } => {
-                game.visit_again(&mut m.me, seat, world, home);
+                game.visit_again(&mut m.me, seat, *world, home);
                 return m.new.take().map(|new| Next::Back(new.way));
             }
             Answer::No(why) => {

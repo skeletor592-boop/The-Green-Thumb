@@ -7,7 +7,7 @@ use crate::{
     ails::Cure,
     foods::Food,
     soils::Earth,
-    books::{Line, Reading, SHOWN, Tab},
+    books::{Line, Reading, SHOWN},
     game::{Company, Game, NAME_OF_GAME},
     house::called,
     keys::Do,
@@ -195,12 +195,8 @@ fn of_book(says: Says, g: &Game, b: &Reading) -> String {
     let label = |button: GamepadButton| g.family.label(button);
     match says {
         Says::BookFind => b.search.says(search_key(g)),
-        Says::BookTitle if b.search.on() => b.book.title().into(),
-        Says::BookTitle => match b.chapter() {
-            Some(c) => format!("{}: {}", b.book.title(), c.whole_name()),
-            None if b.now() == Tab::Ails => format!("{}: BUGS & DISEASES", b.book.title()),
-            None => b.book.title().into(),
-        },
+        // (The page is said by its tab: with that beside it, the line would be too long for the clock.)
+        Says::BookTitle => b.book.title().into(),
         Says::BookMoney => format!("{}   ${}", say(Says::Clock, g), p.stock.money),
         Says::BookTab(i) => b.book.tabs().get(i).map_or(String::new(), |t| t.name(cart)),
         Says::BookLine(i) => line(i).0,

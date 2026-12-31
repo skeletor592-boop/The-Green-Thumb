@@ -13,11 +13,11 @@ cargo run --release -p sill
 |---|---|---|
 | Walk, look | W A S D, mouse | sticks |
 | Use the tool | click (hold for soil and water) or E | RT |
-| Choose pots, soil, seeds, cans, fertilizer, hands, shelves, hooks or lights | right click or Q: the bag opens; click on a thing. Wheel scrolls, Q and E turn the pages, right click closes | LB: the bag opens; stick or D-pad, A takes, LB and RB turn the pages, B closes |
+| Choose pots, soil, seeds, cans, fertilizer, hands, shelves, hooks or lights | right click or Tab: the bag opens; click on a thing. Wheel scrolls, Q and E turn the pages, right click closes | LB: the bag opens; stick or D-pad, A takes, LB and RB turn the pages, B closes |
 | Search the bag, the shop, the storage list or the encyclopedia | F or a click on the field at the top, then type; arrows choose, Esc stops | Y, then the D-pad writes: up and down a letter, right the next, left back; A done, B stops |
 | The next of the ten boxes; turn the pot in your hands | wheel, or [ and ] | D-pad left, right |
 | Snapping on or off: pots and shelves line up in rows, pots turn by eighths | V | A |
-| Plant encyclopedia | G or Tab | RB |
+| Plant encyclopedia | G | RB |
 | Straight to a box, or put away what is in it; in the bag: put the thing in that box | 1 to 0 | in the bag: X, for the box that is chosen |
 | Harvest, remove (it asks first), undo | H, X, Z | X, Y, B |
 | Lamp of this room | F | D-pad up |

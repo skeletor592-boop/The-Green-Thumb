@@ -39,6 +39,7 @@ mod shelves;
 mod shots;
 mod soils;
 mod stock;
+mod trailer;
 #[cfg(feature = "audio")]
 mod music;
 #[cfg(feature = "audio")]

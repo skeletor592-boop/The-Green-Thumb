@@ -17,7 +17,7 @@ use crate::{
     net,
     play::{Heard, Play, Thing, Wish},
     settings::Settings,
-    shots,
+    shots, trailer,
     stock::List,
 };
 use bevy::prelude::*;
@@ -112,6 +112,8 @@ pub struct Game {
     away: Option<Play>,
     /// Another house than the last frame: everything has to be drawn anew.
     pub fresh: bool,
+    /// The trailer is taken: it moves everything itself, and nothing is written over the picture.
+    pub filmed: bool,
     since_save: f32,
 }
 
@@ -225,6 +227,7 @@ impl Game {
             said: String::new(),
             away: None,
             fresh: true,
+            filmed: false,
             since_save: 0.0,
         };
         if game.settings.intro {
@@ -564,6 +567,9 @@ fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Optio
         }
         return;
     }
+    if game.filmed {
+        return;
+    }
     let wish = if game.paused { Wish::default() } else { game.wish };
     if game.coop.state != Company::Visiting {
         game.play.still = game.stops_the_clock();
@@ -599,5 +605,5 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<net::Net>()
         .insert_resource(Game::open(&home))
         .insert_resource(home)
-        .add_systems(Update, (hands::read, hands::menu, hands::window, shots::direct, step, net::talk, last_words).chain().in_set(Rules));
+        .add_systems(Update, (hands::read, hands::menu, hands::window, shots::direct, trailer::direct, step, net::talk, last_words).chain().in_set(Rules));
 }

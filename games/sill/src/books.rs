@@ -514,11 +514,6 @@ impl Reading {
         was
     }
 
-    /// The part of the encyclopedia that is open.
-    pub fn chapter(&self) -> Option<Chapter> {
-        if let Tab::Plants(c) = self.now() { Some(c) } else { None }
-    }
-
     /// Whether what is open can be put in another order.
     pub fn sorts(&self) -> bool {
         if self.search.on() { self.book == Book::Computer } else { matches!(self.now(), Tab::Shop(_)) }

@@ -336,7 +336,7 @@ fn show(
     let does = game.book.as_ref().is_some_and(|b| !b.card(p, &game.cart).does.is_empty());
     for (what, mut node, mut seen) in &mut all {
         let yes = match what {
-            Shows::Playing => !game.paused && game.film.is_none() && game.book.is_none(),
+            Shows::Playing => !game.paused && !game.filmed && game.film.is_none() && game.book.is_none(),
             Shows::Film => game.film.is_some(),
             Shows::Menu => game.paused,
             Shows::MenuRow(i) => *i < rows.len() && !game.page.pictured(),

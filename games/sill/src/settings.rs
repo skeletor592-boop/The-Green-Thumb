@@ -1,12 +1,12 @@
 //! What the player has set: the picture, the sound, the keys. Kept in a file of the game's own.
 
 use crate::{files::{self, MOST_SAVES}, keys::Do};
-use bevy::prelude::KeyCode;
+use bevy::prelude::{KeyCode, MouseButton};
 use oz_input::{actions::{Action, ActionMap}, bind::Bind};
 
 const SETTINGS: &str = "settings.txt";
 /// Which keys were the usual ones when a file was written.
-const CONTROLS: u32 = 2;
+const CONTROLS: u32 = 3;
 
 /// Degrees of view, from the lower edge of the picture to the upper: the least and the most.
 pub const VIEW: [f32; 2] = [65.0, 110.0];
@@ -123,9 +123,18 @@ impl Settings {
         }
         // Before the bag and the ring, choosing was on two keys. Whoever left it so gets the right button too.
         let before = [KeyCode::KeyQ, KeyCode::Tab].map(|k| Some(Bind::Key(k)));
-        if controls < CONTROLS && [0, 1].map(|slot| s.binds.key(Do::Choose, slot)) == before {
+        if controls < 2 && [0, 1].map(|slot| s.binds.key(Do::Choose, slot)) == before {
             for (slot, key) in Do::Choose.default_keys().into_iter().flatten().enumerate() {
                 s.binds.set_key(Do::Choose, slot, key);
+            }
+        }
+        // Then Tab opened the encyclopedia, and now it opens the bag, for whoever had both as they were.
+        let keys = |s: &Self, what| [0, 1].map(|slot| s.binds.key(what, slot));
+        let were = [[Some(Bind::Key(KeyCode::KeyG)), Some(Bind::Key(KeyCode::Tab))], [Some(Bind::Mouse(MouseButton::Right)), Some(Bind::Key(KeyCode::KeyQ))]];
+        if controls == 2 && [keys(&s, Do::Guide), keys(&s, Do::Choose)] == were {
+            let usual = ActionMap::<Do>::default().save_lines();
+            for (key, value) in usual.lines().filter_map(|l| l.split_once('=')).filter(|l| ["key.guide", "key.choose"].contains(&l.0)) {
+                s.binds.load_line(key, value);
             }
         }
         s
@@ -179,7 +188,6 @@ pub fn sizes_for(own: (u32, u32), modes: impl Iterator<Item = (u32, u32)>) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::prelude::MouseButton;
 
     #[test]
     fn settings_survive_their_file() {
@@ -199,6 +207,14 @@ mod tests {
         assert_eq!(choose("key.choose=Q TAB"), Some(Bind::Mouse(MouseButton::Right)));
         assert_eq!(choose("key.choose=G TAB"), Some(Bind::Key(KeyCode::KeyG)));
         assert_eq!(choose("controls=2\nkey.choose=Q TAB"), Some(Bind::Key(KeyCode::KeyQ)));
+        // Tab goes from the encyclopedia to the bag, and nothing else changes places.
+        let mut old = Settings::default();
+        old.binds.load_line("key.guide", "G TAB");
+        old.binds.load_line("key.choose", &format!("{} Q", Bind::Mouse(MouseButton::Right).name()));
+        let old = old.text().replace(&format!("controls={CONTROLS}"), "controls=2");
+        assert!(old.contains("key.guide=G TAB") && Settings::parse(&old).binds == ActionMap::default());
+        let own = old.replace("key.guide=G TAB", "key.guide=J TAB");
+        assert_eq!(Settings::parse(&own).binds.key(Do::Guide, 1), Some(Bind::Key(KeyCode::Tab)));
         assert_eq!(Settings::parse("view=NaN\nnonsense\nsize=9xpotato").picture, Settings::default().picture);
     }
 
