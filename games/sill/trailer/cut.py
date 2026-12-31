@@ -11,6 +11,8 @@ from multiprocessing import Pool
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageEnhance
 
 RATE = 30
+# The film is this large, however large the pictures are: words are sharp in any case.
+SIZE = (1920, 1080)
 BEAT = 15
 CREAM, LEAF = (252, 244, 226), (178, 214, 112)
 # In the order they are shown, with how many beats each is long. (The same as in `games/sill/src/trailer.rs`.)
@@ -48,6 +50,8 @@ def ease(k):
 def frame(job):
     path, number, font = job
     picture = Image.open(path).convert('RGB')
+    if picture.size != SIZE:
+        picture = picture.resize(SIZE, Image.LANCZOS).filter(ImageFilter.UnsharpMask(2, 60, 2))
     (w, h), beat = picture.size, number / BEAT
     # A little more colour than a room has by itself.
     picture = ImageEnhance.Color(picture).enhance(1.08)
@@ -93,7 +97,7 @@ def main(folder, music, font, out):
             jobs.append((found.get(i), len(jobs), font))
     if missing:
         sys.exit(f'{len(missing)} pictures are missing: {missing[:5]}')
-    w, h = Image.open(jobs[0][0]).size
+    w, h = SIZE
     film = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-r', str(RATE), '-i', '-', '-i', music,
             '-af', 'loudnorm=I=-14:TP=-1.2:LRA=9', '-ar', '48000', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '224k', '-movflags', '+faststart', '-shortest', out]
     with subprocess.Popen(film, stdin=subprocess.PIPE) as p, Pool(3) as pool:
