@@ -19,6 +19,8 @@ pub struct Bar {
     pub boxes: [Option<Item>; BOXES],
     /// The box that is chosen.
     pub at: usize,
+    /// What is in it was put away, and the hands are free. The box keeps it.
+    pub away: bool,
 }
 
 /// What a save calls an empty box.
@@ -32,12 +34,16 @@ impl Bar {
         for (to, what) in boxes.iter_mut().zip(first) {
             *to = Some(what);
         }
-        Self { boxes, at: 0 }
+        Self { boxes, at: 0, away: false }
     }
 
     /// Has something in the hand: from the box it lies in, or else in a free one. If none is free it
-    /// takes the place of what was in the hand.
+    /// takes the place of what was in the hand. (Free hands take no place: that is only put away.)
     pub fn take(&mut self, what: Option<Item>) {
+        self.away = what.is_none() && self.boxes.iter().all(Option::is_some);
+        if self.away {
+            return;
+        }
         let free = || self.boxes.iter().position(Option::is_none);
         let own = self.boxes[self.at] == what;
         self.at = if own { self.at } else { self.boxes.iter().position(|b| *b == what).or_else(|| if self.boxes[self.at].is_none() { None } else { free() }).unwrap_or(self.at) };
@@ -50,7 +56,7 @@ impl Bar {
         if what.is_some() && let Some(from) = self.boxes.iter().position(|b| *b == what) {
             self.boxes[from] = self.boxes[to];
         }
-        (self.boxes[to], self.at) = (what, to);
+        (self.boxes[to], self.at, self.away) = (what, to, false);
     }
 
     /// As a line of a save.
@@ -66,7 +72,7 @@ impl Bar {
     pub fn parse(text: &str) -> Option<Self> {
         let mut parts = text.split(',');
         let at = parts.next()?.parse::<usize>().ok()?.min(BOXES - 1);
-        let mut bar = Self { boxes: [None; BOXES], at };
+        let mut bar = Self { boxes: [None; BOXES], at, away: false };
         for (to, word) in bar.boxes.iter_mut().zip(parts) {
             *to = stock::called(word);
         }
@@ -93,7 +99,7 @@ impl Play {
         fn at<T: PartialEq>(all: &[T], one: T) -> usize {
             all.iter().position(|x| *x == one).unwrap_or(0)
         }
-        self.tool = match self.bar.boxes[self.bar.at] {
+        self.tool = match self.bar.boxes[self.bar.at].filter(|_| !self.bar.away) {
             None => Tool::Hands,
             Some(Item::Can(k)) => {
                 self.grab_can(at(&CanKind::ALL, k));
@@ -146,9 +152,21 @@ impl Play {
 
     /// Goes to a box.
     pub fn go_to_box(&mut self, to: usize) {
-        self.bar.at = to % BOXES;
+        (self.bar.at, self.bar.away) = (to % BOXES, false);
         self.hold();
         self.heard.push(Heard::Choose);
+    }
+
+    /// The key of a box: goes to it, or puts away what is in the hand if it came from there.
+    pub fn press_box(&mut self, to: usize) {
+        let own = self.bar.boxes[self.bar.at];
+        if to == self.bar.at && own.is_some() && own == self.meant(Pick { tool: self.tool, kind: None }) {
+            self.bar.away = true;
+            self.hold();
+            self.heard.push(Heard::Choose);
+        } else {
+            self.go_to_box(to);
+        }
     }
 }
 
@@ -171,6 +189,8 @@ mod tests {
         bar.at = 2;
         bar.take(Some(Item::Pot(PotKind::Stone)));
         assert_eq!((bar.at, bar.boxes[2]), (2, Some(Item::Pot(PotKind::Stone))), "all full: instead of what was in the hand");
+        bar.take(None);
+        assert!(bar.away && bar.boxes[2] == Some(Item::Pot(PotKind::Stone)), "free hands take nobody's place");
     }
 
     #[test]

@@ -270,6 +270,13 @@ fn the_wheel_goes_along_the_boxes() {
     assert_eq!((p.bar.at, p.tool), (BOXES - 1, Tool::Hands), "round from the first to the last, which is empty");
     go(&mut p, Wish { to_box: Some(4), ..Default::default() }, 1);
     assert_eq!((p.tool, Species::ALL[p.seed_kind]), (Tool::Seeds, Species::Tomato));
+    // Its key again puts it away, and once more takes it out; the box keeps it. Another key just goes there.
+    for tool in [Tool::Hands, Tool::Seeds, Tool::Hands] {
+        go(&mut p, Wish { to_box: Some(4), ..Default::default() }, 1);
+        assert_eq!((p.tool, p.bar.at, p.bar.boxes[4]), (tool, 4, Some(crate::stock::Item::Seeds(Species::Tomato))));
+    }
+    go(&mut p, Wish { to_box: Some(3), ..Default::default() }, 1);
+    assert_eq!(p.tool, Tool::Water);
     go(&mut p, Wish { keep: Some((9, Pick { tool: Tool::Seeds, kind: Some(3) })), ..Default::default() }, 1);
     let back = Play::load(&p.save(), h, l).expect("a house");
     assert_eq!((back.bar.clone(), back.seed_kind, back.tool), (p.bar.clone(), 3, Tool::Seeds));

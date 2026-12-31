@@ -106,10 +106,6 @@ pub fn build(commands: &mut Commands) {
     });
 }
 
-fn seen(yes: bool) -> Visibility {
-    if yes { Visibility::Inherited } else { Visibility::Hidden }
-}
-
 /// Puts labels and lines where they belong.
 pub fn arrange(
     game: Res<Game>,
@@ -130,7 +126,7 @@ pub fn arrange(
         }
     };
     for (Tag(i), mut node, mut shown) in &mut tags {
-        shown.set_if_neq(seen(*i < all.len()));
+        shown.set_if_neq(crate::scene::visible(*i < all.len()));
         if let Some(label) = all.get(*i) {
             put(&mut node, label.at);
         }
@@ -143,7 +139,7 @@ pub fn arrange(
     let colour = |i: usize| BackgroundColor(if i == game.row { CHOSEN } else { LINE });
     for (Line(i, k), mut node, mut turned, mut shown, mut back) in &mut lines {
         let run = runs(*i, *k);
-        shown.set_if_neq(seen(run.is_some()));
+        shown.set_if_neq(crate::scene::visible(run.is_some()));
         if let Some((from, to)) = run {
             let thick = if *i == game.row { THICK } else { THIN };
             put(&mut node, Rect::from_center_size((from + to) * 0.5, Vec2::new(from.distance(to), thick)));
@@ -153,7 +149,7 @@ pub fn arrange(
     }
     for (Dot(i, k), mut node, mut shown, mut back) in &mut dots {
         let run = runs(*i, *k);
-        shown.set_if_neq(seen(run.is_some()));
+        shown.set_if_neq(crate::scene::visible(run.is_some()));
         if let Some((_, to)) = run {
             put(&mut node, Rect::from_center_size(to, Vec2::splat(DOT)));
             back.set_if_neq(colour(*i));

@@ -6,6 +6,7 @@
 // `Interaction`: Bevy means to replace it in a later version. It works as ever in this one.
 #![allow(deprecated)]
 
+mod asks;
 mod bar;
 mod board;
 mod books;

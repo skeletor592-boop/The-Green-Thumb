@@ -225,9 +225,7 @@ fn piece(middle: f32, wide: f32, near: f32, far: f32, edge: f32) -> (Shape, Shap
 }
 
 fn parts(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, root: Entity, thing: Sized) {
-    for (look, shape) in thing.pile {
-        commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.looks[&look].clone()), Transform::default(), NotShadowCaster, ChildOf(root)));
-    }
+    super::shadowless(commands, meshes, kit, root, thing.pile);
     if let Some(shape) = thing.glow {
         commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.grow.clone()), Transform::default(), NotShadowCaster, ChildOf(root)));
     }
@@ -319,7 +317,7 @@ pub fn sway(
         let there = it.kind.is_none() || own;
         let chosen = own && it.kind.map(|k| k.0) == c.inside;
         let show = there && (it.part != Part::Mark || chosen);
-        seen.set_if_neq(if show { Visibility::Inherited } else { Visibility::Hidden });
+        seen.set_if_neq(super::visible(show));
         if !show {
             it.chosen = 0.0;
             continue;
@@ -377,7 +375,7 @@ pub fn show(
     let per = (game.settings.picture.view.to_radians() * 0.5).tan() * BEFORE * 2.0 * scale.0 / window.height().max(1.0);
     let middle = Vec3::new(PICTURE.min.x + PICTURE.max.x, -PICTURE.min.y - PICTURE.max.y, 0.0) * 0.5 * per;
     for (mut place, mut seen) in &mut behind {
-        seen.set_if_neq(if book.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        seen.set_if_neq(super::visible(book.is_some()));
         // Further away it has to be larger, to be as large.
         const BACK: f32 = BEHIND / BEFORE;
         *place = Transform::from_translation((middle - Vec3::Z * BEFORE) * BACK).with_scale((PICTURE.size() * per * BACK).extend(1.0));

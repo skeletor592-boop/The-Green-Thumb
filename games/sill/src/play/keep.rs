@@ -8,6 +8,9 @@ impl Play {
     /// Everything worth keeping, as text.
     pub fn save(&self) -> String {
         let mut out = format!("version=2\ntime={}\ncan={}\nharvests={}\nat={},{},{},{}\n", self.time, self.can, self.harvests, self.feet.x, self.feet.z, self.yaw, self.pitch);
+        if !self.name.is_empty() {
+            out += &format!("name={}\n", self.name);
+        }
         for r in &self.lamps {
             out += &format!("lamp={}\n", Room::ALL.iter().position(|x| x == r).unwrap_or(0));
         }
@@ -47,15 +50,16 @@ impl Play {
             Some(("version", "2")) => true,
             _ => return None,
         };
-        let mut p = Self::new(house, light);
-        p.pots.clear();
-        p.shelves.clear();
-        p.rebuild();
+        let mut p = Self::bare();
         if kept_stock {
             p.stock = Stock::EMPTY;
         }
         let number = |s: &str| s.parse::<f32>().ok().filter(|x| x.is_finite());
         for (key, value) in lines {
+            if key == "name" {
+                p.name = crate::files::tidy(value, crate::files::MOST_LETTERS);
+                continue;
+            }
             if key == "bar" {
                 p.bar = Bar::parse(value).unwrap_or(p.bar);
                 p.hold();

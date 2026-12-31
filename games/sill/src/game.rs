@@ -1,6 +1,7 @@
 //! What is going on: whose house is played in, and going from one to another.
 
 use crate::{
+    asks::Asks,
     books::{Book, Reading},
     chooser::Chooser,
     coop::{Visiting, World, name_of},
@@ -59,6 +60,9 @@ pub struct Game {
     /// What was pressed in it in this frame, and with the pointer.
     pub nav: UiNav,
     pub click: Option<Click>,
+    /// What is asked before something is taken away, and what the pointer answered.
+    pub asks: Option<Asks>,
+    pub answered: Option<bool>,
     /// What is about to be ordered.
     pub cart: List,
     /// How far the player has sat down at the computer: from 0, standing, to 1, reading.
@@ -67,8 +71,6 @@ pub struct Game {
     pub paused: bool,
     pub page: Page,
     pub row: usize,
-    /// A new game has been asked for once, and has to be asked for again.
-    pub sure: bool,
     /// The action whose new key is waited for.
     pub listening: Option<Do>,
     /// Whether there is a game to go on with.
@@ -177,12 +179,13 @@ impl Game {
             book: None,
             nav: UiNav::default(),
             click: None,
+            asks: None,
+            answered: None,
             cart: List::new(),
             seat: 0.0,
             paused: true,
             page: Page::Main,
             row: 0,
-            sure: false,
             listening: None,
             begun,
             pad: false,
@@ -210,7 +213,7 @@ impl Game {
 
     /// Whether nothing is before the player's eyes but the house, and their hands are free to act.
     pub fn hands_free(&self) -> bool {
-        !self.paused && self.chooser.is_none() && self.book.is_none()
+        !self.paused && self.chooser.is_none() && self.book.is_none() && self.asks.is_none()
     }
 
     /// Near enough to the computer's screen to read what is on it.
@@ -257,6 +260,27 @@ impl Game {
         !self.begun || files::write(&files::file_of(self.settings.slot), &own.save())
     }
 
+    /// What a save file is called.
+    pub fn file_name(&self, slot: usize) -> String {
+        self.saves.iter().find(|s| s.slot == slot).map(|s| s.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("SAVE {slot}"))
+    }
+
+    /// Calls a save file something else, or nothing. False if that could not be written.
+    pub fn rename(&mut self, slot: usize, name: &str, home: &Home) -> bool {
+        let name = files::tidy(name, files::MOST_LETTERS);
+        let done = if self.begun && slot == self.settings.slot {
+            self.away.as_mut().unwrap_or(&mut self.play).name = name;
+            self.save()
+        } else if let Some(mut play) = files::load(slot, home) {
+            play.name = name;
+            files::write(&files::file_of(slot), &play.save())
+        } else {
+            false
+        };
+        self.saves = files::saves(home);
+        done
+    }
+
     /// The first number that no file has.
     pub fn free_slot(&self) -> Option<usize> {
         (1..=MOST_SAVES).find(|n| self.saves.iter().all(|s| s.slot != *n))
@@ -280,8 +304,8 @@ impl Game {
     /// Stops playing and shows the menu.
     pub fn pause(&mut self) {
         self.end_film();
-        (self.paused, self.page, self.row, self.sure, self.listening, self.drop, self.typing) = (true, Page::Main, 0, false, None, None, None);
-        (self.chooser, self.book) = (None, None);
+        (self.paused, self.page, self.row, self.listening, self.drop, self.typing) = (true, Page::Main, 0, None, None, None);
+        (self.chooser, self.book, self.asks) = (None, None, None);
         self.save();
     }
 
@@ -306,9 +330,9 @@ impl Game {
     }
 
     /// Into the house to practise in. Their own waits, saved.
-    pub fn begin_lesson(&mut self, home: &Home) {
+    pub fn begin_lesson(&mut self) {
         self.save();
-        let (lesson, house) = Lesson::begin(&home.house, &home.light);
+        let (lesson, house) = Lesson::begin();
         self.close();
         self.away = Some(std::mem::replace(&mut self.play, house));
         (self.lesson, self.fresh, self.paused, self.row) = (Some(lesson), true, false, 0);
@@ -329,7 +353,7 @@ impl Game {
 
     /// Whatever was open belongs to the house that is left.
     fn close(&mut self) {
-        (self.book, self.chooser) = (None, None);
+        (self.book, self.chooser, self.asks) = (None, None, None);
         self.cart.clear();
     }
 

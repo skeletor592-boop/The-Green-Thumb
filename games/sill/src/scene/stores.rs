@@ -65,9 +65,7 @@ pub fn bag(earth: Earth) -> Pile {
 pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home: &Home) {
     for kind in ShelfKind::ALL {
         let root = commands.spawn((ShelfGhostOf(kind), Transform::default(), Visibility::Hidden)).id();
-        for shape in kind.pile(0).into_values() {
-            commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.ghosts[1].clone()), Transform::default(), NotShadowCaster, NotShadowReceiver, ChildOf(root)));
-        }
+        super::outline(commands, meshes, kit, root, kind.pile(0));
     }
     for i in 0..SPOTS {
         let light = SpotLight { color: Color::srgb(1.0, 0.78, 0.95), intensity: GROW_LUMENS, range: 3.2, radius: 0.1, inner_angle: 0.5, outer_angle: 1.25, shadow_maps_enabled: false, ..default() };
@@ -138,7 +136,7 @@ pub fn grow_lights(game: Res<Game>, kit: Res<Kit>, mut shines: Query<&mut MeshMa
     glows.sort_by(|a, b| a.distance_squared(eye).total_cmp(&b.distance_squared(eye)));
     for (GrowSpot(i), mut at, mut shown) in &mut spots {
         let glow = glows.get(*i);
-        shown.set_if_neq(if glow.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        shown.set_if_neq(super::visible(glow.is_some()));
         if let Some(glow) = glow {
             at.set_if_neq(Transform::from_translation(*glow - Vec3::Y * 0.02).looking_to(Vec3::NEG_Y, Vec3::Z));
         }

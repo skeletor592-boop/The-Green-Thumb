@@ -310,6 +310,8 @@ pub struct Carried {
 }
 
 pub struct Play {
+    /// What its save file is called; empty if it has no name.
+    pub name: String,
     pub pots: Vec<Pot>,
     pub carried: Option<Carried>,
     /// Days since the beginning, which was day 1.
@@ -472,14 +474,21 @@ fn snapped(x: f32) -> f32 {
 const TOUGH: f32 = 0.5;
 
 impl Play {
-    pub fn new(house: &House, light: &Light) -> Self {
-        let mut p = Self {
+    /// A house that nothing stands in.
+    pub fn bare() -> Self {
+        Self {
+            name: String::new(),
             pots: Vec::new(), carried: None, time: 1.0 + 9.5 / 24.0, speed: 0, still: false, can: 1.0, lamps: Vec::new(),
             feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, going: Vec2::ZERO, paces: 0.0,
             bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
             stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, aim_shelf: None, thing: None, called: None, typing: false,
             deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false,
-        };
+        }
+    }
+
+    /// A house as it is found by whoever moves in.
+    pub fn new(house: &House, light: &Light) -> Self {
+        let mut p = Self::bare();
         // Somebody lived here before: two plants that are used to being forgotten, and an empty pot.
         for (kind, at, species, age, seed) in [
             (PotKind::Hanging, Vec3::new(5.35, HIGH - PotKind::ROPE, 8.9), Some(Species::Pothos), 0.7, 4),
@@ -891,7 +900,7 @@ impl Play {
             if self.carried.is_some() {
                 self.tell("PUT THE POT DOWN FIRST");
             } else {
-                self.go_to_box(to);
+                self.press_box(to);
             }
         }
         if let Some(c) = self.carried.as_mut().filter(|_| w.kind_by != 0) {

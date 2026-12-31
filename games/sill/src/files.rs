@@ -14,14 +14,24 @@ fn folder() -> Option<PathBuf> {
 }
 
 /// A save file: its number, and the day and how many plants live there. Nothing, if it cannot be read.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Save {
     pub slot: usize,
+    /// What the player calls it; empty if they never said.
+    pub name: String,
     pub holds: Option<(u32, usize)>,
 }
 
 /// As many as there can be.
 pub const MOST_SAVES: usize = 10;
+/// Letters in the name of one.
+pub const MOST_LETTERS: usize = 16;
+
+/// What was typed or read, as a name: short, and nothing that a line of a save cannot hold.
+pub fn tidy(name: &str, most: usize) -> String {
+    let name: String = name.trim().chars().filter(|c| c.is_ascii_graphic() || *c == ' ').take(most).collect();
+    name.trim_end().to_ascii_uppercase()
+}
 
 /// The first is called as it was when there was only one.
 pub fn file_of(slot: usize) -> String {
@@ -32,11 +42,15 @@ pub fn file_of(slot: usize) -> String {
 pub fn saves(home: &Home) -> Vec<Save> {
     let holds = |text: &str| {
         let play = Play::load(text, &home.house, &home.light)?;
-        Some((play.time as u32, play.pots.iter().filter(|p| p.plant.as_ref().is_some_and(|x| !x.dead)).count()))
+        let counts = (play.time as u32, play.pots.iter().filter(|p| p.plant.as_ref().is_some_and(|x| !x.dead)).count());
+        Some((play.name, counts))
     };
     // (One that is there but is no text is still there, and is not to be written over unasked.)
     let there = |slot: usize| folder().is_some_and(|dir| dir.join(file_of(slot)).exists());
-    (1..=MOST_SAVES).filter(|slot| there(*slot)).map(|slot| Save { slot, holds: read(&file_of(slot)).and_then(|text| holds(&text)) }).collect()
+    (1..=MOST_SAVES).filter(|slot| there(*slot)).map(|slot| match read(&file_of(slot)).and_then(|text| holds(&text)) {
+        Some((name, counts)) => Save { slot, name, holds: Some(counts) },
+        None => Save { slot, name: String::new(), holds: None },
+    }).collect()
 }
 
 pub fn load(slot: usize, home: &Home) -> Option<Play> {

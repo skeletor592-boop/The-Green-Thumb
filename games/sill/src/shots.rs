@@ -3,14 +3,16 @@
 //! and written there as a `.ppm`, and the game closes. (`SILL_SHOTS_ONLY=roof,sink` takes only these.)
 
 use crate::{
+    asks::{Asks, Target},
     cans::CanKind,
+    files::Save,
     soils::Earth,
     books::{Book, Reading},
     chooser::{Chooser, Group},
     coop::Person,
     game::{Game, Home},
     house::{LOW, Room},
-    menu::{Page, Row},
+    menu::{Page, Row, Why},
     plants::{PotKind, Species},
     play::{Body, Pick, Plant, Play, Pot, Pours, Tool, Wish, chevrons},
     shelves::{Shelf, ShelfKind},
@@ -36,6 +38,11 @@ pub fn look_from(p: &mut Play, from: Vec3, at: Vec3) {
     look_at(p, at);
 }
 
+/// A few save files, some of them with a name.
+fn some_saves() -> Vec<Save> {
+    [("ROSE HOUSE", 12, 9), ("", 3, 4), ("WINTER GARDEN 24", 128, 31)].into_iter().zip(1..).map(|((name, day, plants), slot)| Save { slot, name: name.into(), holds: Some((day, plants)) }).collect()
+}
+
 /// One scene: its name, how it is set up, and whether the main button is held.
 type Scene = (&'static str, fn(&mut Game), bool);
 
@@ -53,12 +60,18 @@ fn from_outside(g: &mut Game, eye: Vec3, at: Vec3) {
     g.play.tool = Tool::Hands;
 }
 
-const SCENES: [Scene; 54] = [
+const SCENES: &[Scene] = &[
     ("menu", |g| g.paused = true, false),
     ("graphics", |g| (g.paused, g.page, g.drop) = (true, Page::Graphics, Some((Row::Resolution, 0))), false),
     ("sound", |g| (g.paused, g.page) = (true, Page::Sound), false),
     ("controls", |g| (g.paused, g.page, g.row) = (true, Page::Controls, 7), false),
     ("controls_pad", |g| (g.paused, g.page, g.row) = (true, Page::Pad, 3), false),
+    ("asks", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(1.2, 0.0, 4.86), v(0.42, 0.25, 4.62)); g.asks = Some(Asks { about: Target::Pot(0), title: "REMOVE THE SNAKE PLANT?".into(), text: "THE PLANT IS THROWN AWAY. THE POT AND ITS SOIL STAY.", yes: true }) }, false),
+    ("put_away", |g| { g.play.press_box(0); look_from(&mut g.play, v(6.0, 0.0, 6.0), v(6.0, 0.2, 7.6)) }, false),
+    ("coop", |g| (g.paused, g.page, g.row) = (true, Page::Coop, 4), false),
+    ("saves", |g| { g.saves = some_saves(); (g.begun, g.paused, g.page) = (true, true, Page::Files(Why::Save)) }, false),
+    ("replace", |g| { g.saves = some_saves(); (g.begun, g.paused, g.page, g.row) = (true, true, Page::Files(Why::Save), 3); g.ask_to_replace(3, Why::Save) }, false),
+    ("naming", |g| { g.saves = some_saves(); (g.paused, g.page, g.row, g.typing, g.text) = (true, Page::Names(Why::Load), 1, Some(Row::File(2)), "MY JUNG".into()) }, false),
     ("ring_soil", |g| { g.play.pots[0].soil = 0.0; choose(g, Group::Soil, Some(2)) }, false),
     ("ring_cans", |g| choose(g, Group::Water, Some(0)), false),
     ("shop_soil", |g| { g.cart = vec![(Item::Soil(Earth::Compost), 2), (Item::Can(CanKind::Copper), 1)]; reads(g, Book::Computer, 3, 6) }, false),
@@ -204,7 +217,7 @@ pub fn direct(mut commands: Commands, home: Res<Home>, curtain: Res<Curtain>, mu
         roll.folder = std::env::var("SILL_SHOTS").ok();
         if roll.folder.is_some() {
             let only = std::env::var("SILL_SHOTS_ONLY").ok();
-            roll.scenes = SCENES.into_iter().filter(|s| only.as_ref().is_none_or(|o| o.split(',').any(|o| o == s.0))).collect();
+            roll.scenes = SCENES.iter().copied().filter(|s| only.as_ref().is_none_or(|o| o.split(',').any(|o| o == s.0))).collect();
             commands.insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
             game.end_film();
             (game.full, game.begun) = (false, true);

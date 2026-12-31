@@ -1,21 +1,14 @@
 //! Going through the menu as a player does.
 
 use super::*;
-use crate::{coop::World, files::{MOST_SAVES, Save}, game::Near, testing::home};
+use oz_input::nav::UiNav;
+use crate::{asks::Target, coop::World, files::{MOST_SAVES, Save}, game::Near, testing::{game, home}};
 
 #[test]
 fn turning_stops_at_the_ends_and_pressing_goes_round() {
     assert_eq!(turn(1.0, 1, 0.1, 0.5, 1.0), 1.0);
     assert_eq!(turn(1.0, 0, 0.1, 0.5, 1.0), 0.5);
     assert!((turn(0.8, -1, 0.1, 0.5, 1.0) - 0.7).abs() < 0.001);
-}
-
-/// A game as it is when it was never played, past the intro.
-fn game() -> Game {
-    let mut g = Game::open(home());
-    g.end_film();
-    g.sizes = vec![(2560, 1440), (1920, 1080), (1280, 720)];
-    g
 }
 
 #[test]
@@ -59,14 +52,14 @@ fn sliders_go_from_nothing_to_all() {
 fn every_page_fits_and_has_a_way_back() {
     let mut g = game();
     g.begun = true;
-    g.saves = (1..=MOST_SAVES).map(|slot| Save { slot, holds: Some((3, 1)) }).collect();
+    g.saves = (1..=MOST_SAVES).map(|slot| Save { slot, name: "W".repeat(files::MOST_LETTERS), holds: Some((3, 1)) }).collect();
     g.coop.found = vec![Near { name: "A".into(), people: 1, address: "x".into() }; 9];
     for state in [Company::Alone, Company::HostingOnline, Company::HostingLocal, Company::Joining, Company::Visiting] {
         g.coop.state = state;
-        for page in [Page::Main, Page::Files(Why::New), Page::Files(Why::Save), Page::Files(Why::Load), Page::Coop, Page::Graphics, Page::Sound, Page::Controls, Page::Pad] {
+        for page in [Page::Main, Page::Files(Why::New), Page::Files(Why::Save), Page::Files(Why::Load), Page::Names(Why::Load), Page::Coop, Page::Graphics, Page::Sound, Page::Controls, Page::Pad] {
             g.page = page;
             let rows = g.rows();
-            assert!(if page.pictured() { rows.len() <= crate::board::MOST_LABELS } else { rows.len() <= MOST_ROWS.min(COLUMN) }, "{page:?}");
+            assert!(if page.pictured() { rows.len() <= crate::board::MOST_LABELS } else { rows.len() <= MOST_ROWS }, "{page:?}");
             assert_eq!(*rows.last().expect("one"), if page == Page::Main { Row::Exit } else { Row::Back });
             assert!(rows.iter().all(|r| !r.title(&g).is_empty()), "{page:?} {rows:?}");
         }
@@ -100,16 +93,18 @@ fn a_new_game_goes_where_it_is_told_to() {
     assert_eq!((g.page, g.rows()), (Page::Files(Why::New), vec![Row::NewFile, Row::File(1), Row::Back]));
     assert_eq!(Row::File(1).value(&g), "DAY 9, 2 PLANTS");
     g.press(Row::NewFile, 0, home);
+    g.typed(home);
     assert_eq!((g.settings.slot, g.play.time as u32, g.saves.len()), (2, 1, 2));
-    // Or over the first, but not without asking twice.
+    // Or over the first, but not without being asked about.
     g.play.time = 4.5;
     g.pause();
     g.press(Row::New, 0, home);
     g.row = 1;
     g.press(Row::File(1), 0, home);
-    assert!(g.sure && g.paused && Row::File(1).title(&g).starts_with("SURE"));
+    assert!(g.paused && g.asks.as_ref().is_some_and(|a| a.title == "REPLACE SAVE 1?"));
     assert_eq!(files::load(1, home).expect("still there").time, 9.5);
-    g.press(Row::File(1), 0, home);
+    let Some(Target::Save(1, why)) = g.answer(&UiNav { accept: true, ..default() }) else { panic!("it was to go") };
+    g.take_file(1, why, home);
     assert!(!g.paused && g.settings.slot == 1);
     assert_eq!((files::load(1, home).expect("new").time as u32, files::load(2, home).expect("kept").time), (1, 4.5));
 }
@@ -128,6 +123,7 @@ fn games_are_saved_and_loaded_by_file() {
     assert_eq!((g.page, g.said.as_str()), (Page::Main, "SAVED IN SAVE 1"));
     g.press(Row::Open(Page::Files(Why::Save)), 0, home);
     g.press(Row::NewFile, 0, home);
+    g.typed(home);
     g.play.time = 8.5;
     assert_eq!(g.settings.slot, 2);
     g.pause();
@@ -162,4 +158,57 @@ fn the_tutorial_leaves_the_own_house_alone() {
     g.press(Row::EndLesson, 0, home);
     assert!(g.lesson.is_none() && g.paused && g.play.time == 5.5 && g.play.pots.len() == 3);
     assert!(g.press(Row::Exit, 0, home));
+}
+
+#[test]
+fn save_files_have_names() {
+    let home = home();
+    let mut g = game();
+    g.press(Row::New, 0, home);
+    g.pause();
+    // A new one is asked for its name before it is made.
+    g.press(Row::Open(Page::Files(Why::Save)), 0, home);
+    g.press(Row::NewFile, 0, home);
+    assert_eq!((g.typing, g.saves.len(), g.room_for_text()), (Some(Row::NewFile), 1, files::MOST_LETTERS));
+    g.text = "ROSE HOUSE".into();
+    g.typed(home);
+    assert_eq!((g.said.as_str(), g.play.name.as_str(), g.settings.slot), ("SAVED IN ROSE HOUSE", "ROSE HOUSE", 2));
+    // Others are named without being played, and nothing else of them changes.
+    g.press(Row::Open(Page::Files(Why::Load)), 0, home);
+    g.press(Row::Open(Page::Names(Why::Load)), 0, home);
+    let before = files::load(1, home).expect("it").save();
+    g.press(Row::File(1), 0, home);
+    g.text = " first = one, two and three ".into();
+    g.typed(home);
+    assert_eq!(Row::File(1).title(&g), "FIRST = ONE, TWO");
+    let after = files::load(1, home).expect("still there");
+    assert_eq!(after.save().replace("name=FIRST = ONE, TWO\n", ""), before);
+    // The one that is played too, and it can lose its name again.
+    g.press(Row::File(2), 0, home);
+    assert_eq!(g.text, "ROSE HOUSE");
+    g.text.clear();
+    g.typed(home);
+    assert_eq!(Row::File(2).title(&g), "SAVE 2 (NOW)");
+    g.back();
+    assert_eq!(g.page, Page::Files(Why::Load));
+    assert_eq!(g.rows()[g.row], Row::Open(Page::Names(Why::Load)));
+    // Another game brings its own name, and a new one has none unless it is given one.
+    g.press(Row::File(1), 0, home);
+    assert_eq!(g.play.name, "FIRST = ONE, TWO");
+    g.pause();
+    g.press(Row::New, 0, home);
+    g.press(Row::NewFile, 0, home);
+    g.text = "THIRD".into();
+    g.typed(home);
+    assert!(!g.paused && g.play.name == "THIRD" && files::load(3, home).is_some_and(|p| p.name == "THIRD"));
+    assert_eq!(files::load(1, home).expect("kept").name, "FIRST = ONE, TWO");
+}
+
+#[test]
+fn a_copied_code_is_joined_with() {
+    let mut g = game();
+    g.join_pasted(None);
+    assert!(g.coop.ask.is_none() && g.coop.says.contains("NOTHING"));
+    g.join_pasted(Some("  k7q-4mz ".into()));
+    assert_eq!(g.coop.ask, Some(Ask::Join("K7Q-4MZ".into())));
 }

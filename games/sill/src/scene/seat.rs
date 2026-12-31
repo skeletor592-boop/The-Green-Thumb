@@ -65,7 +65,7 @@ pub fn sit(
         shown.set_if_neq(if reads { Visibility::Hidden } else { Visibility::Inherited });
     }
     for mut shown in &mut in_use {
-        shown.set_if_neq(if reads { Visibility::Inherited } else { Visibility::Hidden });
+        shown.set_if_neq(super::visible(reads));
     }
     let (Ok(mut eye), Ok(window)) = (eyes.single_mut(), windows.single()) else { return };
     if seat <= 0.0 {

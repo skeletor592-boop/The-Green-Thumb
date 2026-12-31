@@ -2,9 +2,7 @@
 //! when the player has done it, however they went about it. Their own house waits meanwhile.
 
 use crate::{
-    house::House,
     keys::Do,
-    light::Light,
     plants::Species,
     stock::Stock,
     play::{Heard, Play, Plant, Pours, SPEEDS, Tool},
@@ -99,11 +97,8 @@ fn marks(p: &Play) -> (f32, f32, Vec3, usize, u32) {
 
 impl Lesson {
     /// The house to practise in: bright, and with nothing in it.
-    pub fn begin(house: &House, light: &Light) -> (Self, Play) {
-        let mut play = Play::new(house, light);
-        play.pots.clear();
-        play.shelves.clear();
-        play.rebuild();
+    pub fn begin() -> (Self, Play) {
+        let mut play = Play::bare();
         (play.tool, play.stock) = (Tool::Hands, Stock::plenty());
         (Self { at: 0, done: None, turned: 0.0, walked: 0.0, read: 0.0, lifted: false, was: marks(&play) }, play)
     }
@@ -209,7 +204,7 @@ mod tests {
     #[test]
     fn somebody_who_does_as_they_are_told_gets_through() {
         let Home { house, light } = home();
-        let (mut lesson, mut p) = Lesson::begin(house, light);
+        let (mut lesson, mut p) = Lesson::begin();
         let (from, spot) = (Vec3::new(10.5, 0.0, 1.5), Vec3::new(10.6, 0.62, 0.5));
         let mut seen = Vec::new();
         let mut frames = 0;
@@ -258,8 +253,7 @@ mod tests {
 
     #[test]
     fn a_pot_that_is_taken_away_is_asked_for_again() {
-        let Home { house, light } = home();
-        let (mut lesson, mut p) = Lesson::begin(house, light);
+        let (mut lesson, mut p) = Lesson::begin();
         lesson.go(5, &mut p);
         assert_eq!(lesson.step(), Step::Water);
         assert!(lesson.watch(&mut p, false, FRAME));

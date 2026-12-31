@@ -117,8 +117,8 @@ pub enum Hears {
 
 /// A name that can be written with our letters.
 pub fn name_of(text: &str) -> String {
-    let name: String = text.trim().chars().filter(|c| c.is_ascii_graphic() || *c == ' ').take(NAME).collect::<String>().to_ascii_uppercase();
-    if name.trim().is_empty() { "GARDENER".into() } else { name }
+    let name = crate::files::tidy(text, NAME);
+    if name.is_empty() { "GARDENER".into() } else { name }
 }
 
 struct Guest {
@@ -224,10 +224,7 @@ pub struct Visiting {
 impl Visiting {
     /// Into the house they were let in to.
     pub fn enter(seat: u8, world: World, house: &House, light: &Light) -> (Self, Play) {
-        let mut play = Play::new(house, light);
-        play.pots.clear();
-        play.shelves.clear();
-        play.rebuild();
+        let mut play = Play::bare();
         play.visit(seat);
         let mut me = Self { seat, seq: 0, waiting: Vec::new(), touched: HashMap::new(), lamps_touched: 0, shelves_touched: 0, parcels_touched: 0, stock_touched: 0, carried: 0 };
         play.time = world.time;

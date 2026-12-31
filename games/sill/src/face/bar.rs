@@ -33,6 +33,8 @@ const SEEN: Color = Color::WHITE;
 /// A thing of which none is left.
 const FAINT: Color = Color::srgba(1.0, 1.0, 1.0, 0.3);
 const REST: Color = Color::srgba(0.95, 0.92, 0.82, 0.14);
+/// The box whose thing was put away.
+const PUT_AWAY: Color = Color::srgba(0.965, 0.933, 0.867, 0.6);
 
 #[derive(Component)]
 pub struct Cell(usize);
@@ -87,7 +89,7 @@ pub fn show(
 ) {
     let bar = &game.play.bar;
     for (cell, mut edge) in &mut cells {
-        edge.set_if_neq(BorderColor::all(if cell.0 == bar.at { CREAM } else { REST }));
+        edge.set_if_neq(BorderColor::all(if cell.0 != bar.at { REST } else if bar.away { PUT_AWAY } else { CREAM }));
     }
     for (_, drawing) in &mut pictures.0 {
         if let Drawing::Begun(task) = drawing && let Some(bytes) = check_ready(task) {

@@ -234,7 +234,7 @@ impl Play {
     }
 
     /// Whether anything stands on a shelf.
-    fn in_use(&self, shelf: &Shelf) -> bool {
+    pub(crate) fn in_use(&self, shelf: &Shelf) -> bool {
         shelf.hooks().any(|h| self.pots.iter().any(|p| p.kind.hangs() && hangs_from(p.at, h))) || self.pots.iter().filter(|p| !p.kind.hangs()).any(|p| {
             let under = |s: crate::house::Solid| (p.at.y - s.hi.y).abs() < 0.03 && p.at.x > s.lo.x && p.at.x < s.hi.x && p.at.z > s.lo.z && p.at.z < s.hi.z;
             shelf.solids().any(under)

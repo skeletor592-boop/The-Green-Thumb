@@ -2,13 +2,13 @@
 //! is pressed, is in `crate::menu`.
 
 use super::{CLAY, CREAM, LEAF, PLATE, QUIET, Says, Shows, TROUGH, column, words};
-use crate::{game::Game, menu::{COLUMN, MOST_PICKS, MOST_ROWS, Row}};
+use crate::{game::Game, menu::{MOST_PICKS, MOST_ROWS, Row}};
 use bevy::{prelude::*, ui::{FocusPolicy, RelativeCursorPosition}};
 
 /// How high a row of the menu is, and the gap under it.
 const ROW: f32 = 30.0;
 const ROW_GAP: f32 = 4.0;
-const ROW_WIDE: f32 = 540.0;
+const ROW_WIDE: f32 = 580.0;
 const ROW_PAD: f32 = 14.0;
 /// What a list drops down from, and how high each line of it is.
 const FIELD: f32 = 290.0;
@@ -54,8 +54,7 @@ pub fn build(commands: &mut Commands, whole: Node) {
     commands.spawn((Shows::Menu, GlobalZIndex(2), page, BackgroundColor(Color::srgba(0.05, 0.047, 0.03, 0.80)))).with_children(|c| {
         words(c, Says::MenuTitle, 48.0, CREAM);
         words(c, Says::MenuNote, 16.0, QUIET);
-        // Rows go down, and on in another column.
-        let rows = Node { height: px(COLUMN as f32 * (ROW + ROW_GAP)), margin: UiRect { top: px(14.0), bottom: px(8.0), ..default() }, flex_wrap: FlexWrap::Wrap, align_content: AlignContent::FlexStart, column_gap: px(28.0), ..column(ROW_GAP) };
+        let rows = Node { height: px(MOST_ROWS as f32 * (ROW + ROW_GAP)), margin: UiRect { top: px(14.0), bottom: px(8.0), ..default() }, ..column(ROW_GAP) };
         c.spawn(rows).with_children(|c| {
             for i in 0..MOST_ROWS {
                 let row = Node { width: px(ROW_WIDE), height: px(ROW), padding: UiRect::axes(px(ROW_PAD), px(0.0)), column_gap: px(12.0), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, border_radius: BorderRadius::all(px(8.0)), ..default() };
@@ -112,7 +111,7 @@ pub fn arrange(
         let high = all.len() as f32 * PICK + PICK_PAD * 2.0;
         let step = ROW + ROW_GAP;
         let under = (i + 1) as f32 * step;
-        let top = px(if under + high <= COLUMN as f32 * step { under } else { i as f32 * step - ROW_GAP - high });
+        let top = px(if under + high <= MOST_ROWS as f32 * step { under } else { i as f32 * step - ROW_GAP - high });
         if node.top != top {
             node.top = top;
         }
@@ -121,7 +120,7 @@ pub fn arrange(
         }
     }
     for (field, mut node, mut colour) in &mut fields {
-        let plate = rows.get(field.0).is_some_and(|r| r.typed() || game.picks(*r).is_some());
+        let plate = rows.get(field.0).is_some_and(|r| r.typed() || game.typing == Some(*r) || game.picks(*r).is_some());
         // (Beside a slider as wide as its longest word, so that sliders stand in line.)
         const PERCENT: f32 = 52.0;
         let (wide, pad) = match rows.get(field.0) {
@@ -155,14 +154,14 @@ pub fn point(
     picks: Query<(&PickPlate, &Interaction), Changed<Interaction>>,
     tracks: Query<(&Track, &Interaction, &RelativeCursorPosition)>,
 ) {
-    if !game.paused || game.listening.is_some() {
+    if !game.paused || game.listening.is_some() || game.asks.is_some() {
         return;
     }
     let all = game.rows();
     for (row, now) in &rows {
         match now {
             Interaction::None => {}
-            Interaction::Hovered => if game.row != row.0 && game.drop.is_none() && row.0 < all.len() { (game.row, game.sure) = (row.0, false) },
+            Interaction::Hovered => if game.row != row.0 && game.drop.is_none() && row.0 < all.len() { game.row = row.0 },
             Interaction::Pressed => pressed.row = all.get(row.0).copied(),
         }
     }

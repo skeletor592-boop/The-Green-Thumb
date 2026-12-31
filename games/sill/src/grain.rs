@@ -24,7 +24,7 @@ fn hash(x: i32, y: i32, s: u32) -> f32 {
 fn noise(u: f32, v: f32, px: i32, py: i32, s: u32) -> f32 {
     let (x, y) = (u * px as f32, v * py as f32);
     let (a, b) = (x - x.floor(), y - y.floor());
-    let (a, b) = (a * a * (3.0 - 2.0 * a), b * b * (3.0 - 2.0 * b));
+    let (a, b) = (crate::shape::smooth(a), crate::shape::smooth(b));
     let at = |i: i32, j: i32| hash((x.floor() as i32 + i).rem_euclid(px), (y.floor() as i32 + j).rem_euclid(py), s);
     let (top, low) = (at(0, 0) + (at(1, 0) - at(0, 0)) * a, at(0, 1) + (at(1, 1) - at(0, 1)) * a);
     top + (low - top) * b

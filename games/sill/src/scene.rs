@@ -207,9 +207,7 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         let root = commands.spawn((GhostOf(kind), Transform::default(), Visibility::Hidden)).id();
         // In a bed, a ring where the seed would go.
         let ring = || Pile::from([(Look::Soil, { let mut s = Shape::default(); s.lathe(Vec3::ZERO, &[(0.08, 0.004), (0.08, 0.03), (0.105, 0.03), (0.105, 0.004)], Vec3::ONE, 32); s })]);
-        for (_, shape) in if kind == PotKind::Ground { ring() } else { plants::pot(kind) } {
-            commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.ghosts[1].clone()), Transform::default(), NotShadowCaster, NotShadowReceiver, ChildOf(root)));
-        }
+        outline(&mut commands, &mut meshes, &kit, root, if kind == PotKind::Ground { ring() } else { plants::pot(kind) });
     }
 
     // The eye, and what the hand before it holds.
@@ -231,9 +229,7 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         if tool == Tool::Water {
             commands.spawn((Level, Mesh3d(meshes.add(mesh(water_level()))), MeshMaterial3d(kit.looks[&Look::Glaze].clone()), Transform::default(), NotShadowCaster, ChildOf(root)));
         }
-        for (look, shape) in pile {
-            commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.looks[&look].clone()), Transform::default(), NotShadowCaster, ChildOf(root)));
-        }
+        shadowless(&mut commands, &mut meshes, &kit, root, pile);
     }
     ring::make(&mut commands, &mut meshes, &kit, eye);
     stores::build(&mut commands, &mut meshes, &kit, &home);
@@ -346,7 +342,7 @@ fn day(
     mut last: Local<Option<f32>>,
 ) {
     for (lamp, mut shown) in &mut lamps {
-        shown.set_if_neq(if game.play.lamps.contains(&lamp.0) { Visibility::Inherited } else { Visibility::Hidden });
+        shown.set_if_neq(visible(game.play.lamps.contains(&lamp.0)));
     }
     // The sun moves so slowly that not every frame has to know.
     const OFTEN: f32 = 0.01;
@@ -524,6 +520,25 @@ fn ghosts(game: Res<Game>, kit: Res<Kit>, mut all: Query<(&GhostOf, &mut Transfo
     }
 }
 
+/// The meshes of something that is before the eye, not in the house: they throw no shadow.
+fn shadowless(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, root: Entity, pile: Pile) {
+    for (look, shape) in pile {
+        commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.looks[&look].clone()), Transform::default(), NotShadowCaster, ChildOf(root)));
+    }
+}
+
+/// The same, as clear as glass, to show where it would go.
+fn outline(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, root: Entity, pile: Pile) {
+    for shape in pile.into_values() {
+        commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.ghosts[1].clone()), Transform::default(), NotShadowCaster, NotShadowReceiver, ChildOf(root)));
+    }
+}
+
+/// For what is only there at times.
+pub fn visible(yes: bool) -> Visibility {
+    if yes { Visibility::Inherited } else { Visibility::Hidden }
+}
+
 /// Green if it fits there, and red if not.
 fn tint(kit: &Kit, fits: bool, parts: &Children, looks: &mut Query<&mut MeshMaterial3d<StandardMaterial>>) {
     let want = &kit.ghosts[fits as usize];
@@ -574,7 +589,6 @@ fn hand(
     reach.tipped = goes(reach.tipped, matches!(p.pours, Pours::Water | Pours::Soil), 10.0);
     reach.sunk = goes(reach.sunk, filling, 7.0);
     let shake = (time.elapsed_secs() * 9.0).sin() * 0.08 * reach.tipped;
-    // Into the sink over its edge, not through it.
     let sunk = smooth(reach.sunk);
     for mut at in &mut level {
         at.translation.y = stands(p.can);
@@ -588,7 +602,7 @@ fn hand(
     let size = CanKind::ALL[p.can_kind].def().size;
     for (tool, mut at, mut shown) in &mut tools {
         let mine = game.hands_free() && game.seat <= 0.0 && p.carried.is_none() && own == *tool;
-        shown.set_if_neq(if mine { Visibility::Inherited } else { Visibility::Hidden });
+        shown.set_if_neq(visible(mine));
         if !mine {
             continue;
         }
@@ -596,12 +610,7 @@ fn hand(
         // What is done in a moment is done with the hand.
         at.translation += Vec3::new(-0.05, 0.02, -0.09) * Deed::reach(p.since_deed);
         if let (Tool::Water, Some(tap)) = (tool.0, reach.tap) {
-            let eye = Transform::from_translation(p.eye()).looking_to(p.ahead(), Vec3::Y);
-            let back = eye.rotation.inverse();
-            const LIFT: f32 = 0.16;
-            let over = Vec3::Y * LIFT * (sunk * std::f32::consts::PI).sin();
-            at.translation = at.translation.lerp(back * (tap.stand + beside(&tap) - eye.translation), sunk) + back * over;
-            at.rotation = at.rotation.slerp(back * Quat::from_rotation_y(tap.turn), sunk);
+            under(&mut at, &Transform::from_translation(p.eye()).looking_to(p.ahead(), Vec3::Y), &tap, sunk);
         }
         if tool.0 == Tool::Water {
             at.scale = Vec3::splat(size);
@@ -609,11 +618,21 @@ fn hand(
     }
     for (mut at, mut shown) in &mut streams {
         let runs = reach.tap.and_then(|tap| stream(&tap, sunk, filling, (p.can, size), time.elapsed_secs()));
-        shown.set_if_neq(if runs.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        shown.set_if_neq(visible(runs.is_some()));
         if let Some(to) = runs {
             *at = to;
         }
     }
+}
+
+/// Moves a can from the hand of whoever stands at `own` to its place under a tap: over the edge of the
+/// sink, not through it.
+fn under(at: &mut Transform, own: &Transform, tap: &Tap, sunk: f32) {
+    const LIFT: f32 = 0.16;
+    let back = own.rotation.inverse();
+    let there = back * (tap.stand + beside(tap) - own.translation);
+    at.translation = at.translation.lerp(there, sunk) + back * Vec3::Y * LIFT * (sunk * std::f32::consts::PI).sin();
+    at.rotation = at.rotation.slerp(back * Quat::from_rotation_y(tap.turn), sunk);
 }
 
 /// How far the can stands beside the water's way, so that its handle is not in it.

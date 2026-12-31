@@ -194,18 +194,11 @@ impl Shape {
         let long = if half.x >= half.y && half.x >= half.z { 0 } else if half.y >= half.z { 1 } else { 2 };
         // Where the grid lines of a side lie, from edge to edge.
         let lines = |h: f32| -> Vec<f32> {
-            if r <= 0.0 || soft {
-                let steps: &[f32] = if soft { &[0.0, 0.25, 0.58, 1.0] } else { &[0.0] };
-                let mut l: Vec<f32> = steps.iter().map(|s| -h + r * s).collect();
-                let n = ((h * 2.0 / PATCH).ceil() as usize).max(1);
-                l.extend((1..n).map(|i| -h + 2.0 * h * i as f32 / n as f32).filter(|x| x.abs() < h - r - 0.001));
-                l.extend(steps.iter().rev().map(|s| h - r * s));
-                return l;
-            }
+            let steps: &[f32] = if soft { &[0.0, 0.25, 0.58, 1.0] } else if r > 0.0 { &[0.0, 1.0] } else { &[0.0] };
+            let mut l: Vec<f32> = steps.iter().map(|s| -h + r * s).collect();
             let n = ((h * 2.0 / PATCH).ceil() as usize).max(1);
-            let mut l = vec![-h, -h + r];
             l.extend((1..n).map(|i| -h + 2.0 * h * i as f32 / n as f32).filter(|x| x.abs() < h - r - 0.001));
-            l.extend([h - r, h]);
+            l.extend(steps.iter().rev().map(|s| h - r * s));
             l
         };
         let axis = [Vec3::X, Vec3::Y, Vec3::Z];

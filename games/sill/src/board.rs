@@ -213,14 +213,8 @@ pub fn next(all: &[Label], from: usize, way: Vec2) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::home;
+    use crate::testing::game;
     use oz_input::{bind::KEYS, pad::BUTTONS};
-
-    fn game() -> Game {
-        let mut g = Game::open(home());
-        g.end_film();
-        g
-    }
 
     const PAGES: [Page; 2] = [Page::Controls, Page::Pad];
 

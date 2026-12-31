@@ -17,8 +17,8 @@ cargo run --release -p sill
 | The next of the ten boxes; turn the pot in your hands | wheel, or [ and ] | D-pad left, right |
 | Snapping on or off: pots and shelves line up in rows, pots turn by eighths | V | A |
 | Plant encyclopedia | G or Tab | RB |
-| Straight to a box; in the ring: put the thing in that box | 1 to 0 | |
-| Harvest, remove, undo | H, X, Z | X, Y, B |
+| Straight to a box, or put away what is in it; in the ring: put the thing in that box | 1 to 0 | |
+| Harvest, remove (it asks first), undo | H, X, Z | X, Y, B |
 | Lamp of this room | F | D-pad up |
 | Faster time | T | D-pad down |
 | Sleep till morning | N | Select |
@@ -35,7 +35,9 @@ while the host has the menu open. T makes it quicker. How bright a spot is count
 dark grow long and pale, dry ones hang and die, and soaked roots suffer too. The lamp in the
 sunroom is one for plants. Cans are filled at the kitchen or the bathroom sink, or at a tap in the yard.
 
-**Ten boxes** at the bottom hold what you want at hand; an empty one is your bare hands. In the ring, what you
+**Ten boxes** at the bottom hold what you want at hand; an empty one is your bare hands. The key of the box you
+hold puts it away and leaves your hands free; once more takes it out again. What is written over the boxes goes away
+after a few seconds, and comes back when there is something new to say. In the ring, what you
 are out of is red and says NONE.
 
 **Soils** (`soils.rs`): potting soil suits everything, cactus mix dries quickly, rich compost makes plants grow
@@ -73,7 +75,8 @@ A loading screen comes first: all shaders are made behind it (`scene/ready.rs`),
 **CO-OP** in the menu. Up to four people in one house, which is the host's and is saved by the host.
 A guest's own house waits for them untouched.
 
-* **HOST ONLINE** gives a code like `K7Q-4MZ`. Friends type it under **JOIN WITH A CODE**. There is no
+* **HOST ONLINE** gives a code like `K7Q-4MZ`. Friends type it under **JOIN WITH A CODE**, or copy it
+  and press **PASTE CODE AND JOIN**. There is no
   server of ours: the games find each other through the public BitTorrent address book (`oz_net::dht`).
   A few strict routers do not let that through.
 * **HOST ON LOCAL NETWORK** asks nobody outside. Others on the network see the game listed on the page.
@@ -81,7 +84,8 @@ A guest's own house waits for them untouched.
 * Everybody needs the same version. Only the host can speed up time or sleep.
 
 It saves by itself to `opnix-zone/sill/` in the user's config folder, and whenever asked under **SAVE GAME**.
-There can be ten save files; a new game asks for a new one or for one to overwrite.
+There can be ten save files; a new game asks for a new one or for one to replace.
+A new file is asked for its name, and **NAME YOUR SAVES** under **LOAD GAME** and **SAVE GAME** changes the names.
 
 The Windows program carries its icon in itself (`build.rs`, from `packaging/sill.ico`, which holds `sill.png` in seven
 sizes); `oz_shell::icon` puts it on the window too.
@@ -98,6 +102,7 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | `books.rs`, `plants/guide.rs` | what the computer, the storage list and the encyclopedia show |
 | `plants.rs`, `house.rs` (`house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes), where, in what light, and how all of it is shaped |
 | `coop.rs` | several people in one house; `coop/wire.rs`: what they say to one another, as bytes |
+| `asks.rs` | the box that asks before something is removed (`face/asks.rs` draws it) |
 | `chooser.rs`, `bar.rs` | the ring that everything is chosen from (`scene/ring.rs` draws it), and the ten boxes |
 | `lesson.rs`, `film.rs` | the tutorial and the intro |
 | **The game around them** | |
@@ -107,7 +112,7 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | `hands.rs`, `net.rs` | what the player presses, and other players |
 | **What is seen and heard** | |
 | `scene.rs`, `grain.rs`, `folk.rs` | the picture, textures, and other people (`scene/people.rs` moves them); `scene/stores.rs`: shelves, parcels, storage and grow lights |
-| `face.rs` | everything written; `face/menu.rs`: how the menu looks; `face/books.rs`: the computer and the encyclopedia; `face/texts.rs`: the words |
+| `face.rs` | everything written; `face/menu.rs`: how the menu looks; `face/books.rs`: the computer and the encyclopedia; `face/fades.rs`: what goes away once it was read; `face/texts.rs`: the words |
 | `sound.rs` | everything heard, from the recordings in `sounds/` (all CC0, see `sounds/SOURCES.md`) |
 
 `SILL_SHOTS=folder` takes pictures of the scenes in `shots.rs` and closes the game; pushed to a branch that

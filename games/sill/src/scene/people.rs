@@ -1,14 +1,14 @@
 //! The other people in the house: walking, reaching, and what they do with what is in their hands.
 //! Everything here follows from what is heard of them (`play::Body`), so all see the same.
 
-use super::{InHand, Kit, beside, mesh, tools, water_level};
+use super::{InHand, Kit, Pile, mesh, tools, water_level};
 use crate::{
     cans::CanKind,
     folk::{self, HAND, Piece},
     game::{Game, Home},
     house::Tap,
     play::{Body, Deed, Pours, Tool},
-    shape::{Look, Shape, mix, smooth},
+    shape::{Look, mix, smooth},
 };
 use bevy::{light::NotShadowCaster, platform::collections::HashMap, prelude::*};
 use std::f32::consts::{PI, TAU};
@@ -176,14 +176,16 @@ type Moves<'w, 's> = (
 fn enters(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, seat: u8, b: &Body) -> Figure {
     let root = commands.spawn((Transform::from_translation(b.feet), Visibility::Inherited)).id();
     // Clothes and skin take the light as walls do, a little under the open sky's.
-    let shade = |shape: &mut Shape| shape.lit(|_, _| Vec3::splat(0.72));
+    let wears = |commands: &mut Commands, meshes: &mut Assets<Mesh>, pile: Pile, on: Entity| {
+        for (look, mut shape) in pile {
+            shape.lit(|_, _| Vec3::splat(0.72));
+            commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.looks[&look].clone()), Transform::default(), ChildOf(on)));
+        }
+    };
     let mut hand = root;
     for which in Piece::ALL {
         let part = commands.spawn((PieceOf(seat, which), Transform::from_translation(which.at()), Visibility::Inherited, ChildOf(root))).id();
-        for (look, mut shape) in folk::piece(which, seat) {
-            shade(&mut shape);
-            commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.looks[&look].clone()), Transform::default(), ChildOf(part)));
-        }
+        wears(commands, meshes, folk::piece(which, seat), part);
         if which == Piece::ArmRight {
             hand = part;
         }
@@ -193,10 +195,7 @@ fn enters(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, seat: u
         if tool == Tool::Water {
             commands.spawn((TheirLevel(seat), Mesh3d(meshes.add(mesh(water_level()))), MeshMaterial3d(kit.looks[&Look::Glaze].clone()), Transform::default(), NotShadowCaster, ChildOf(held)));
         }
-        for (look, mut shape) in pile {
-            shade(&mut shape);
-            commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.looks[&look].clone()), Transform::default(), ChildOf(held)));
-        }
+        wears(commands, meshes, pile, held);
     }
     let stream = commands.spawn((TheirStream(seat), Mesh3d(meshes.add(mesh(super::running()))), MeshMaterial3d(kit.drop.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster)).id();
     Figure {
@@ -234,7 +233,7 @@ pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Re
         let (Some(f), Some(o)) = (folk.0.get_mut(seat), others.iter().find(|o| o.seat == *seat)) else { continue };
         let b = &o.body;
         let yes = b.tool == *tool && o.holds.is_none() && !b.typing && (!matches!(tool, Tool::Seeds | Tool::Water | Tool::Soil) || *kind == b.kind as usize);
-        shown.set_if_neq(if yes { Visibility::Inherited } else { Visibility::Hidden });
+        shown.set_if_neq(super::visible(yes));
         if !yes {
             continue;
         }
@@ -242,13 +241,7 @@ pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Re
         let own = Transform::from_translation(f.feet).with_rotation(Quat::from_rotation_y(f.yaw)) * arm;
         *at = f.held(*tool, f.arms(b, false, t)[1], shake);
         if let (Tool::Water, Some(tap)) = (tool, f.tap) {
-            // Over the edge of the sink, and down under the tap.
-            let sunk = smooth(f.sunk);
-            const LIFT: f32 = 0.16;
-            let back = own.rotation.inverse();
-            let there = back * (tap.stand + beside(&tap) - own.translation);
-            at.translation = at.translation.lerp(there, sunk) + back * Vec3::Y * LIFT * (sunk * PI).sin();
-            at.rotation = at.rotation.slerp(back * Quat::from_rotation_y(tap.turn), sunk);
+            super::under(&mut at, &own, &tap, smooth(f.sunk));
         }
         if *tool == Tool::Water {
             f.size = CanKind::ALL.get(*kind).map_or(1.0, |k| k.def().size);
@@ -267,7 +260,7 @@ pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Re
             let filling = others.iter().any(|o| o.seat == *seat && o.body.pours == Pours::Tap);
             super::stream(&f.tap?, smooth(f.sunk), filling, (f.can, f.size), t)
         });
-        shown.set_if_neq(if runs.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        shown.set_if_neq(super::visible(runs.is_some()));
         if let Some(to) = runs {
             *at = to;
         }

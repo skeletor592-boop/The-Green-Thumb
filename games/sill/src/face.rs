@@ -1,9 +1,11 @@
 //! Everything that is written: the clock, the tools, what to do next, how a plant is, and who
 //! somebody is. The menu is in `face/menu.rs`, and all the words in `face/texts.rs`.
 
+mod asks;
 mod bar;
 mod board;
 mod books;
+mod fades;
 mod left;
 mod menu;
 mod texts;
@@ -21,6 +23,7 @@ use crate::{
     play::BRIMFUL,
 };
 use bevy::{prelude::*, window::PrimaryWindow};
+use fades::Fades;
 use menu::MenuPlate;
 use oz_shell::fit::{DRAWN_FOR, fit, set_scale};
 use texts::say;
@@ -30,6 +33,8 @@ const QUIET: Color = Color::srgb(0.80, 0.77, 0.69);
 const CLAY: Color = Color::srgb(0.70, 0.33, 0.19);
 const LEAF: Color = Color::srgb(0.66, 0.77, 0.42);
 const PLATE: Color = Color::srgba(0.09, 0.085, 0.06, 0.80);
+/// How dark the shadow under words is.
+const SHADOW: f32 = 0.75;
 /// As much of the hole of the ring as words may fill.
 const HOLE_WIDE: f32 = 132.0;
 const TROUGH: Color = Color::srgba(0.96, 0.93, 0.87, 0.18);
@@ -88,6 +93,24 @@ enum Says {
     BookWant(usize),
     BookSaid,
     BookHelp,
+    /// The box that asks, and its two buttons.
+    AsksTitle,
+    AsksText,
+    AsksHelp,
+    Answer(bool),
+}
+
+impl Says {
+    /// Whether it is on something that is shut: the menu, or a book.
+    fn is_hidden(self, g: &Game) -> bool {
+        match self {
+            Says::MenuTitle | Says::MenuRow(_) | Says::MenuValue(_) | Says::MenuArrow(_) | Says::MenuNote | Says::MenuHelp => !g.paused,
+            Says::BoardName(_) | Says::BoardKey(_) => !(g.paused && g.page.pictured()),
+            Says::Pick(_) => g.drop.is_none(),
+            Says::BookTab(_) | Says::BookLine(_) | Says::BookPrice(_) | Says::BookWant(_) | Says::BookName | Says::BookUnder | Says::BookText => g.book.is_none(),
+            _ => false,
+        }
+    }
 }
 
 /// Bars that fill.
@@ -128,6 +151,7 @@ enum Shows {
     BookDoes,
     /// To take one out of the cart again.
     BookSteps(usize),
+    Asks,
     /// Only for a pot with a plant in it.
     Bar(bool),
 }
@@ -144,7 +168,7 @@ struct Shade;
 
 fn words(c: &mut ChildSpawnerCommands, says: Says, size: f32, colour: Color) {
     // A shadow under it, to be read over a bright window as well.
-    let shadow = TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.0, 0.0, 0.75) };
+    let shadow = TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.0, 0.0, SHADOW) };
     c.spawn((says, Text::new(""), TextFont::from_font_size(size), TextColor(colour), TextLayout::justify(Justify::Left), shadow));
 }
 
@@ -188,13 +212,13 @@ fn build(mut commands: Commands) {
         card(c);
         // What can be done here, on a plate: over a bright lawn it could not be read else.
         c.spawn((Shows::Hint, across(bar::OVER + 38.0))).with_children(|c| {
-            c.spawn((Node { align_items: AlignItems::Center, padding: UiRect::axes(px(16.0), px(6.0)), border_radius: BorderRadius::all(px(8.0)), ..column(2.0) }, BackgroundColor(PLATE))).with_children(|c| {
+            c.spawn((Fades::Hint, Node { align_items: AlignItems::Center, padding: UiRect::axes(px(16.0), px(6.0)), border_radius: BorderRadius::all(px(8.0)), ..column(2.0) }, BackgroundColor(PLATE))).with_children(|c| {
                 words(c, Says::Hint, 18.0, CREAM);
                 words(c, Says::Likes, 14.0, CREAM);
             });
         });
         c.spawn((Shows::Held, across(bar::OVER))).with_children(|c| {
-            c.spawn((Node { padding: UiRect::axes(px(12.0), px(3.0)), border_radius: BorderRadius::all(px(7.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::ToolName, 17.0, CREAM));
+            c.spawn((Fades::Held, Node { padding: UiRect::axes(px(12.0), px(3.0)), border_radius: BorderRadius::all(px(7.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::ToolName, 17.0, CREAM));
         });
         bar::build(c);
         c.spawn((Shows::Offer, across(bar::OVER))).with_children(|c| {
@@ -224,6 +248,7 @@ fn build(mut commands: Commands) {
     menu::build(&mut commands, whole);
     books::build(&mut commands);
     left::build(&mut commands);
+    asks::build(&mut commands);
     board::build(&mut commands);
 }
 
@@ -250,6 +275,10 @@ fn card(c: &mut ChildSpawnerCommands) {
 
 fn write(game: Res<Game>, mut all: Query<(&Says, &mut Text)>) {
     for (says, mut text) in &mut all {
+        // What nobody sees is not made anew in every frame.
+        if says.is_hidden(&game) {
+            continue;
+        }
         let now = say(*says, &game);
         if text.0 != now {
             text.0 = now;
@@ -300,8 +329,9 @@ fn show(
             Shows::Picks => game.drop.is_some(),
             Shows::Pick(i) => *i < picks,
             Shows::Lesson => game.lesson.is_some(),
-            Shows::Held => game.chooser.is_none(),
-            Shows::Hint => game.chooser.is_none() && !p.hint.is_empty(),
+            Shows::Asks => game.asks.is_some(),
+            Shows::Held => game.hands_free(),
+            Shows::Hint => game.hands_free() && !p.hint.is_empty(),
             Shows::Offer => game.chooser.is_some(),
             Shows::News => p.news.1 > 0.0,
             Shows::Book => game.reads().is_some(),
@@ -309,7 +339,7 @@ fn show(
             Shows::BookLine(i) => *i < lines,
             Shows::BookDoes => does,
             Shows::BookSteps(i) => game.reads().is_some_and(|b| b.lines(p, &game.cart).get(b.top + *i).is_some_and(|l| b.steps(*l, &game.cart).is_some())),
-            Shows::Card => pot.is_some() && game.chooser.is_none(),
+            Shows::Card => pot.is_some() && game.hands_free(),
             Shows::Bar(plant_only) => pot.is_some_and(|x| if *plant_only { x.plant.as_ref().is_some_and(|p| !p.dead) } else { true }),
         };
         // Bars that are not needed leave no gap.
@@ -392,6 +422,6 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Pressed>()
         .init_resource::<bar::Pictures>()
         .add_systems(Startup, build)
-        .add_systems(Update, (menu::point, books::point).before(Rules))
-        .add_systems(Update, (scale, write, fill, show, menu::arrange, books::light, shade, names, bar::show, left::show, board::arrange, board::light).after(Rules));
+        .add_systems(Update, (menu::point, books::point, asks::point).before(Rules))
+        .add_systems(Update, (scale, write, fill, show, menu::arrange, books::light, shade, names, bar::show, left::show, board::arrange, board::light, asks::light, fades::fade).after(Rules));
 }

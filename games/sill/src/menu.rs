@@ -5,18 +5,19 @@ use crate::{
     coop::{MOST_PEOPLE, NAME, name_of},
     files,
     game::{Ask, Company, Game, Home, NAME_OF_GAME},
+    hands::plain,
     keys::Do,
     settings::{BRIGHTNESS, Shadows, VIEWS},
 };
 use bevy::prelude::*;
 use oz_input::actions::{Action, ActionMap};
 
-/// The most rows any page has.
-pub const MOST_ROWS: usize = 24;
-/// How many stand under one another before a new column begins.
-pub const COLUMN: usize = 15;
+/// The most rows any page with a list has.
+pub const MOST_ROWS: usize = 15;
 /// The most a list that drops down can hold.
 pub const MOST_PICKS: usize = 12;
+/// Letters of an invitation, at most.
+const INVITATION: usize = 400;
 /// Games on the local network that are listed.
 const MOST_FOUND: usize = 6;
 
@@ -25,6 +26,8 @@ const MOST_FOUND: usize = 6;
 pub enum Page {
     Main,
     Files(Why),
+    /// To give save files names, on the way to one of the pages for them.
+    Names(Why),
     Coop,
     Graphics,
     Sound,
@@ -48,6 +51,7 @@ impl Page {
             Page::Files(Why::New) => "NEW GAME",
             Page::Files(Why::Save) => "SAVE GAME",
             Page::Files(Why::Load) => "LOAD GAME",
+            Page::Names(_) => "NAME YOUR SAVES",
             Page::Coop => "CO-OP",
             Page::Graphics => "GRAPHICS",
             Page::Sound => "SOUND",
@@ -103,6 +107,8 @@ pub enum Row {
     Code,
     /// Typed in: a friend's code, and the player's own name.
     Join,
+    /// Joins with the code that was copied.
+    Paste,
     Called,
     /// A game that was found on the local network.
     Found(usize),
@@ -141,17 +147,18 @@ impl Row {
             Row::Continue if g.lesson.is_some() => "BACK TO THE TUTORIAL".into(),
             Row::Continue => "CONTINUE GAME".into(),
             Row::New => "NEW GAME".into(),
-            Row::File(slot) if g.sure && g.rows().get(g.row) == Some(&self) => format!("SURE? SAVE {slot} WILL BE LOST"),
             Row::File(slot) => {
                 let now = if g.begun && g.settings.slot == slot { " (NOW)" } else { "" };
                 let verb = match g.page {
-                    Page::Files(Why::New) => "OVERWRITE ",
-                    Page::Files(Why::Save) if now.is_empty() => "OVERWRITE ",
+                    Page::Files(Why::New) => "REPLACE ",
+                    Page::Files(Why::Save) if now.is_empty() => "REPLACE ",
                     _ => "",
                 };
-                format!("{verb}SAVE {slot}{now}")
+                format!("{verb}{}{now}", g.file_name(slot))
             }
+            Row::NewFile if g.typing == Some(self) => "WHAT IS IT CALLED?".into(),
             Row::NewFile => "NEW SAVE FILE".into(),
+            Row::Open(Page::Names(_)) => "NAME YOUR SAVES".into(),
             Row::Open(Page::Files(Why::Save)) => "SAVE GAME".into(),
             Row::Open(Page::Files(_)) => "LOAD GAME".into(),
             Row::Open(Page::Coop) => "CO-OP".into(),
@@ -193,6 +200,7 @@ impl Row {
             Row::Code if g.coop.state == Company::HostingLocal => "ADDRESS (PRESS TO COPY)".into(),
             Row::Code => "INVITE CODE (PRESS TO COPY)".into(),
             Row::Join => "JOIN WITH A CODE".into(),
+            Row::Paste => "PASTE CODE AND JOIN".into(),
             Row::Called => "YOUR NAME".into(),
             Row::Found(i) => g.coop.found.get(i).map_or(String::new(), |f| format!("JOIN {}", f.name)),
             Row::Part => match g.coop.state {
@@ -208,6 +216,11 @@ impl Row {
     pub fn value(self, g: &Game) -> String {
         if let Some((all, now)) = g.picks(self) {
             return all.get(now).cloned().unwrap_or_default();
+        }
+        if g.typing == Some(self) {
+            // (The end of it, if it is long.)
+            const SHOWN: usize = 22;
+            return format!("{}_", &g.text[g.text.len().saturating_sub(SHOWN)..]);
         }
         match self {
             Row::File(slot) => g.saves.iter().find(|s| s.slot == slot).map_or(String::new(), |s| match s.holds {
@@ -225,11 +238,6 @@ impl Row {
             Row::Always(Fixed::Walk) => String::new(),
             Row::Always(Fixed::Look) => "MOUSE".into(),
             Row::Always(Fixed::Menu) => "ESC".into(),
-            Row::Join | Row::Called if g.typing == Some(self) => {
-                // (The end of it, if it is long.)
-                const SHOWN: usize = 22;
-                format!("{}_", &g.text[g.text.len().saturating_sub(SHOWN)..])
-            },
             Row::Join => "TYPE IT".into(),
             Row::Called => g.name(),
             Row::Code => g.coop.code.clone().unwrap_or_else(|| "...".into()),
@@ -268,7 +276,7 @@ impl Game {
     fn open_page(&mut self, page: Page, home: &Home) {
         (self.page, self.row) = (page, 0);
         self.said.clear();
-        if let Page::Files(why) = page {
+        if let Page::Files(why) | Page::Names(why) = page {
             self.saves = files::saves(home);
             // To save, the file that is played comes first to hand.
             let now = Row::File(self.settings.slot);
@@ -277,19 +285,27 @@ impl Game {
     }
 
     /// A file was pressed on one of the pages for them. Another game is not lost without being asked
-    /// twice.
-    fn press_file(&mut self, slot: usize, sure: bool, home: &Home) {
-        let Page::Files(why) = self.page else { return };
+    /// about.
+    fn press_file(&mut self, slot: usize, home: &Home) {
+        let Page::Files(why) = self.page else {
+            // On the page for names, the name is typed.
+            if self.saves.iter().any(|s| s.slot == slot && s.holds.is_some()) {
+                (self.text, self.typing) = (self.saves.iter().find(|s| s.slot == slot).map_or(String::new(), |s| s.name.clone()), Some(Row::File(slot)));
+            } else {
+                self.said = format!("{} CANNOT BE READ", self.file_name(slot));
+            }
+            return;
+        };
         let loses = why == Why::New || (why == Why::Save && slot != self.settings.slot);
-        if loses && !sure {
-            self.sure = true;
+        if loses {
+            self.ask_to_replace(slot, why);
         } else {
             self.take_file(slot, why, home);
         }
     }
 
     /// A file was chosen, new or not.
-    fn take_file(&mut self, slot: usize, why: Why, home: &Home) {
+    pub fn take_file(&mut self, slot: usize, why: Why, home: &Home) {
         match why {
             Why::New => {
                 self.begin(slot, home);
@@ -299,7 +315,8 @@ impl Game {
                 self.use_slot(slot);
                 let done = self.save();
                 self.open_page(Page::Main, home);
-                self.said = if done { format!("SAVED IN SAVE {slot}") } else { "IT COULD NOT BE SAVED. IS THE DISK FULL?".into() };
+                self.saves = files::saves(home);
+                self.said = if done { format!("SAVED IN {}", self.file_name(slot)) } else { "IT COULD NOT BE SAVED. IS THE DISK FULL?".into() };
             }
             Why::Load => {
                 self.save();
@@ -308,7 +325,7 @@ impl Game {
                         (self.play, self.fresh, self.begun, self.paused, self.page, self.row) = (play, true, true, false, Page::Main, 0);
                         self.use_slot(slot);
                     }
-                    None => self.said = format!("SAVE {slot} CANNOT BE READ"),
+                    None => self.said = format!("{} CANNOT BE READ", self.file_name(slot)),
                 }
             }
         }
@@ -337,10 +354,12 @@ impl Game {
             }
             Page::Files(why) => {
                 let new = (why != Why::Load && self.free_slot().is_some()).then_some(Row::NewFile);
-                new.into_iter().chain(self.saves.iter().map(|s| Row::File(s.slot))).chain([Row::Back]).collect()
+                let names = (why != Why::New && !self.saves.is_empty()).then_some(Row::Open(Page::Names(why)));
+                new.into_iter().chain(self.saves.iter().map(|s| Row::File(s.slot))).chain(names).chain([Row::Back]).collect()
             }
+            Page::Names(_) => self.saves.iter().map(|s| Row::File(s.slot)).chain([Row::Back]).collect(),
             Page::Coop => match self.coop.state {
-                Company::Alone => [Row::Called, Row::HostOnline, Row::HostLocal, Row::Join].into_iter().chain((0..self.coop.found.len().min(MOST_FOUND)).map(Row::Found)).chain([Row::Back]).collect(),
+                Company::Alone => [Row::Called, Row::HostOnline, Row::HostLocal, Row::Join, Row::Paste].into_iter().chain((0..self.coop.found.len().min(MOST_FOUND)).map(Row::Found)).chain([Row::Back]).collect(),
                 Company::Joining => vec![Row::Part, Row::Back],
                 Company::Visiting => vec![Row::Continue, Row::Part, Row::Back],
                 _ => vec![Row::Continue, Row::Code, Row::Part, Row::Back],
@@ -362,7 +381,6 @@ impl Game {
 
     /// One page back; from the first, back to the game if there is one.
     pub fn back(&mut self) {
-        self.sure = false;
         self.said.clear();
         if self.page == Page::Main {
             self.paused = !self.can_play();
@@ -373,23 +391,19 @@ impl Game {
             Page::Pad => Row::Open(Page::Controls),
             page => Row::Open(page),
         };
-        self.page = Page::Main;
+        self.page = if let Page::Names(why) = self.page { Page::Files(why) } else { Page::Main };
         self.row = self.rows().iter().position(|r| *r == from).unwrap_or(0);
     }
 
-    /// Up and down the rows, and from column to column where left and right change nothing.
+    /// Up and down the rows, and any way from label to label around a picture.
     pub fn choose(&mut self, down: i32, right: i32) {
         let many = self.rows().len() as i32;
-        self.sure = false;
         if self.page.pictured() {
             let labels = crate::board::labels(&self.rows(), self);
             self.row = crate::board::next(&labels, self.row, Vec2::new(right as f32, down as f32));
             return;
         }
-        if right != 0 && many <= COLUMN as i32 {
-            return;
-        }
-        self.row = if right == 0 { (self.row as i32 + down).rem_euclid(many) } else { (self.row as i32 + right * COLUMN as i32).clamp(0, many - 1) } as usize;
+        self.row = (self.row as i32 + down).rem_euclid(many) as usize;
     }
 
     /// From one page of the controls to the other. Nothing on any other page.
@@ -408,7 +422,6 @@ impl Game {
 
     /// Presses a row (`by` 0), or turns it a step up or down. True if that leaves the game.
     pub fn press(&mut self, row: Row, by: i32, home: &Home) -> bool {
-        let sure = std::mem::take(&mut self.sure);
         // A list that was open is closed by pressing its row again.
         let open = self.drop.take().map(|d| d.0);
         if by != 0 && !row.turns() {
@@ -434,15 +447,14 @@ impl Game {
             Row::New if self.saves.is_empty() => self.take_file(1, Why::New, home),
             Row::New => self.open_page(Page::Files(Why::New), home),
             Row::NewFile => {
-                if let Some(slot) = self.free_slot() {
-                    self.press_file(slot, true, home);
-                }
+                // Its name first. Nothing is made before that is done.
+                (self.text, self.typing) = (String::new(), Some(Row::NewFile));
             }
-            Row::File(slot) => self.press_file(slot, sure, home),
+            Row::File(slot) => self.press_file(slot, home),
             // The controls open on what is in the hand.
             Row::Open(Page::Controls) if self.page == Page::Main && self.pad => self.open_page(Page::Pad, home),
             Row::Open(page) => self.open_page(page, home),
-            Row::Lesson => self.begin_lesson(home),
+            Row::Lesson => self.begin_lesson(),
             Row::SkipStep => {
                 if let Some(lesson) = &mut self.lesson {
                     lesson.skip(&mut self.play);
@@ -474,6 +486,7 @@ impl Game {
             }
             Row::Found(i) => self.coop.ask = self.coop.found.get(i).map(|f| Ask::Join(f.address.clone())),
             Row::Part => self.coop.ask = Some(Ask::Part),
+            Row::Paste => self.join_pasted(oz_engine::clipboard::paste()),
             Row::Join | Row::Called => {
                 self.text = if row == Row::Called { self.name() } else { String::new() };
                 self.typing = Some(row);
@@ -569,21 +582,50 @@ impl Game {
     }
 
     /// Done typing.
-    pub fn typed(&mut self) {
+    pub fn typed(&mut self, home: &Home) {
         match self.typing.take() {
+            Some(Row::File(slot)) => {
+                let name = std::mem::take(&mut self.text);
+                self.said = if self.rename(slot, &name, home) { format!("IT IS CALLED {} NOW", self.file_name(slot)) } else { "IT COULD NOT BE SAVED. IS THE DISK FULL?".into() };
+            }
+            Some(Row::NewFile) => {
+                let (Some(slot), Page::Files(why), name) = (self.free_slot(), self.page, files::tidy(&self.text, files::MOST_LETTERS)) else { return };
+                if why == Why::Save {
+                    // (The file it was in until now keeps its own name.)
+                    self.play.name = name;
+                    self.take_file(slot, why, home);
+                } else {
+                    self.take_file(slot, why, home);
+                    self.rename(slot, &name, home);
+                }
+            }
             Some(Row::Called) => {
                 self.shared.name = name_of(&self.text);
                 self.keep_settings();
             }
-            Some(_) if !self.text.trim().is_empty() => self.coop.ask = Some(Ask::Join(self.text.trim().into())),
+            Some(Row::Join) if !self.text.trim().is_empty() => self.coop.ask = Some(Ask::Join(self.text.trim().into())),
             _ => {}
+        }
+    }
+
+    /// Joins with what was copied, if that is anything.
+    fn join_pasted(&mut self, copied: Option<String>) {
+        let mut code = plain(&copied.unwrap_or_default());
+        code.truncate(INVITATION);
+        if code.trim().is_empty() {
+            self.coop.says = "NOTHING IS COPIED. COPY THE CODE YOUR FRIEND SENT YOU, THEN PRESS THIS AGAIN".into();
+        } else {
+            self.coop.ask = Some(Ask::Join(code.trim().into()));
         }
     }
 
     /// How much can be typed: a code is short, but a pasted invitation is not.
     pub fn room_for_text(&self) -> usize {
-        const INVITATION: usize = 400;
-        if self.typing == Some(Row::Called) { NAME } else { INVITATION }
+        match self.typing {
+            Some(Row::Called) => NAME,
+            Some(Row::File(_) | Row::NewFile) => files::MOST_LETTERS,
+            _ => INVITATION,
+        }
     }
 }
 

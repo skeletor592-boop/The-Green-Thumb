@@ -90,6 +90,10 @@ pub fn say(says: Says, g: &Game) -> String {
                 tool => tool.name().to_string(),
             }
         }
+        Says::AsksTitle => g.asks.as_ref().map_or(String::new(), |a| a.title.clone()),
+        Says::AsksText => g.asks.as_ref().map_or("", |a| a.text).into(),
+        Says::Answer(yes) => if yes { if g.paused { "REPLACE IT" } else { "REMOVE IT" } } else { "KEEP IT" }.into(),
+        Says::AsksHelp => if g.pad { format!("LEFT RIGHT CHOOSE   {} PRESS   {} KEEP IT", g.family.label(GamepadButton::South), g.family.label(GamepadButton::East)) } else { "LEFT RIGHT CHOOSE   ENTER PRESS   ESC KEEP IT".into() },
         Says::FilmTitle => if g.film.as_ref().is_some_and(|f| f.title()) { NAME_OF_GAME } else { "" }.into(),
         Says::LessonStep => g.lesson.as_ref().map_or(String::new(), |l| format!("TUTORIAL  {} OF {}", l.number().0, l.number().1)),
         Says::LessonTitle => g.lesson.as_ref().map_or("", |l| if l.praised() { "WELL DONE" } else { l.step().title() }).into(),
@@ -98,8 +102,8 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::MenuTitle => g.page.title().into(),
         Says::MenuRow(i) => g.rows().get(i).map_or(String::new(), |r| r.title(g)),
         Says::MenuValue(i) => g.rows().get(i).map_or(String::new(), |r| r.value(g)),
-        Says::BoardName(i) => g.rows().get(i).filter(|_| g.page.pictured()).map_or(String::new(), |r| r.title(g)),
-        Says::BoardKey(i) => g.rows().get(i).filter(|_| g.page.pictured()).map_or(String::new(), |r| super::board::value(*r, g)),
+        Says::BoardName(i) => g.rows().get(i).map_or(String::new(), |r| r.title(g)),
+        Says::BoardKey(i) => g.rows().get(i).map_or(String::new(), |r| super::board::value(*r, g)),
         Says::MenuArrow(i) => if g.rows().get(i).is_some_and(|r| g.picks(*r).is_some()) { "v" } else { "" }.into(),
         Says::Pick(i) => g.drop.and_then(|(row, _)| g.picks(row)?.0.get(i).cloned()).unwrap_or_default(),
         Says::MenuHelp if g.typing.is_some() => if g.pad { "D-PAD UP DOWN TO CHOOSE A LETTER, RIGHT FOR THE NEXT, LEFT TO TAKE ONE BACK" } else { "TYPE IT, OR CTRL V TO PASTE. ENTER WHEN DONE, ESC TO LEAVE IT" }.into(),
@@ -110,6 +114,7 @@ pub fn say(says: Says, g: &Game) -> String {
             (None, Page::Main) => "UP DOWN TO CHOOSE, ENTER TO PRESS, OR USE THE MOUSE".into(),
             (None, Page::Graphics) => "ENTER OR CLICK OPENS A LIST. ESC TO GO BACK".into(),
             (None, Page::Sound) => "DRAG A SLIDER, OR LEFT RIGHT. ESC TO GO BACK".into(),
+            (None, Page::Names(_)) => "ENTER OR CLICK, THEN TYPE THE NAME. ESC TO GO BACK".into(),
             (None, Page::Coop | Page::Files(_)) => "ENTER OR CLICK TO CHOOSE. ESC TO GO BACK".into(),
         },
         Says::MenuNote if g.page.pictured() => String::new(),
@@ -118,16 +123,19 @@ pub fn say(says: Says, g: &Game) -> String {
             Page::Files(Why::New) => "WHERE SHOULD THE NEW GAME BE SAVED? THE ONE YOU PLAY NOW IS KEPT, UNLESS YOU OVERWRITE IT",
             Page::Files(Why::Save) => "FROM THEN ON, THE GAME KEEPS SAVING BY ITSELF IN THE FILE YOU CHOOSE",
             Page::Files(Why::Load) => "WHICH GAME DO YOU WANT TO GO ON WITH? THE ONE YOU PLAY NOW IS SAVED FIRST",
+            Page::Names(_) => "UP TO 16 LETTERS. LEAVE IT EMPTY FOR NO NAME",
             Page::Graphics => "LOWER RESOLUTION AND SHADOWS FIRST IF IT RUNS SLOWLY",
             Page::Sound => "HOW LOUD EVERYTHING IS",
             Page::Coop if g.coop.says.is_empty() && g.coop.state == Company::Alone => "ONE HOUSE FOR UP TO FOUR. GAMES ON YOUR NETWORK SHOW UP HERE BY THEMSELVES",
             Page::Coop => &g.coop.says,
-            _ => "KEYBOARD AND MOUSE IN WHITE, CONTROLLER IN GREEN. THE WHEEL GOES ALONG THE BOXES TOO",
+            // (Above the pictures of the controls there is no room for one.)
+            Page::Main | Page::Controls | Page::Pad => "",
         }.into(),
         Says::MenuNote if g.lesson.is_some() => "A HOUSE TO PRACTISE IN. YOUR OWN IS WAITING FOR YOU".into(),
         Says::MenuNote if g.begun || g.coop.together() => {
             let n = p.pots.iter().filter(|x| x.plant.as_ref().is_some_and(|x| !x.dead)).count();
-            format!("DAY {}.  PLANTS GROWING: {n}.  HARVESTS: {}.", p.time.floor(), p.harvests)
+            let name = if p.name.is_empty() { String::new() } else { format!("{}.  ", p.name) };
+            format!("{name}DAY {}.  PLANTS GROWING: {n}.  HARVESTS: {}.", p.time.floor(), p.harvests)
         }
         Says::MenuNote => "NEW HERE? THE TUTORIAL SHOWS YOU HOW EVERYTHING IS DONE.".into(),
         Says::Keys => {
