@@ -125,6 +125,8 @@ pub enum Click {
     /// The buttons beside a line: one less in the cart, and one more.
     Fewer(usize),
     More(usize),
+    /// The field that is searched by.
+    Search,
     /// A button for the order of the shop, or the key that goes through them all.
     Sort(Option<By>),
 }
@@ -233,9 +235,14 @@ impl Game {
         game
     }
 
+    /// Whether the mouse looks about, and does not point at anything.
+    pub fn looks(&self) -> bool {
+        !self.paused && self.bag.is_none() && self.book.is_none() && self.asks.is_none()
+    }
+
     /// Whether nothing is before the player's eyes but the house, and their hands are free to act.
     pub fn hands_free(&self) -> bool {
-        !self.paused && self.bag.is_none() && self.book.is_none() && self.asks.is_none() && !self.play.asleep()
+        self.looks() && !self.play.asleep()
     }
 
     /// Near enough to the computer's screen to read what is on it.
@@ -491,6 +498,7 @@ impl Game {
                     // (In the shop there are buttons for what goes into the cart.)
                     nav.accept = book.steps(book.chosen(&self.play, &self.cart), &self.cart).is_none();
                 }
+                Some(Click::Search) => book.search.typing = true,
                 Some(Click::Does) => nav.accept = true,
                 Some(Click::Sort(by)) if book.sorts() => {
                     book.sort_by(by);

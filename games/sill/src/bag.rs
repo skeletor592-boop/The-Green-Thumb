@@ -4,6 +4,7 @@
 use crate::{
     books::{Goods, describe, in_hand},
     play::{DRY, Pick, Play, SOIL_FOR_SEED, Tool},
+    search::Search,
     stock::Item,
 };
 use oz_input::nav::UiNav;
@@ -21,6 +22,8 @@ pub type Held = Option<Item>;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Press {
     Tab(usize),
+    /// The field that is searched by.
+    Search,
     /// A box, counted from the first of the page.
     Thing(usize),
 }
@@ -34,12 +37,14 @@ pub enum Outcome {
 }
 
 /// It is open, at a page and a box of it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Bag {
     pub tab: usize,
     pub at: usize,
     /// The first row that is seen.
     pub top: usize,
+    /// While anything is looked for, all that fits is shown, from every page.
+    pub search: Search,
 }
 
 impl Bag {
@@ -67,6 +72,10 @@ impl Bag {
     /// What lies on a page: first what there is, then what has run out.
     pub fn things(&self, p: &Play) -> Vec<Held> {
         let have = |i: &Item| p.stock.count(*i) > 0;
+        if self.search.on() {
+            let (there, gone): (Vec<Item>, Vec<Item>) = TABS.into_iter().flatten().flat_map(sorted).filter(|i| i.fits(&self.search)).partition(have);
+            return there.into_iter().chain(gone).map(Some).collect();
+        }
         match TABS[self.tab] {
             None => std::iter::once(None).chain(TABS.into_iter().flatten().flat_map(|g| sorted(g).into_iter().filter(have).map(Some))).collect(),
             Some(goods) => {
@@ -74,6 +83,22 @@ impl Bag {
                 there.into_iter().chain(gone).map(Some).collect()
             }
         }
+    }
+
+    /// Whether something else is looked for than before: then the first that fits is chosen.
+    pub fn looked_for(&mut self, before: &str) {
+        if self.search.find != before {
+            (self.at, self.top) = (0, 0);
+        }
+    }
+
+    /// Goes back to the page there was before. False if nothing was looked for.
+    pub fn stop_searching(&mut self) -> bool {
+        let was = self.search.stop();
+        if was {
+            (self.at, self.top) = (0, 0);
+        }
+        was
     }
 
     /// The chosen thing.
@@ -111,7 +136,11 @@ impl Bag {
         let many = self.things(p).len();
         self.at = self.at.min(many.saturating_sub(1));
         if nav.back || nav.alt {
-            return Outcome::Closes;
+            // One thing at a time: first what was looked for, then the bag.
+            return if self.stop_searching() { Outcome::Stays } else { Outcome::Closes };
+        }
+        if nav.accept && many == 0 {
+            return Outcome::Stays;
         }
         if nav.accept {
             return Outcome::Takes(self.pick(p));
@@ -141,6 +170,9 @@ impl Bag {
 
     /// Its name, what sort of thing it is, how much there is of it, and what it is good for.
     pub fn says(&self, p: &Play) -> [String; 4] {
+        if self.things(p).is_empty() {
+            return ["NOTHING FOUND".into(), String::new(), String::new(), "TRY FEWER LETTERS, OR A SORT OF THING: HERBS, SPRAY, POT, LIGHT.".into()];
+        }
         let Some(item) = self.held(p) else {
             return ["HANDS".into(), "NOTHING IN THEM".into(), String::new(), "MOVE POTS AND SHELVES, HARVEST, AND OPEN THINGS.".into()];
         };
@@ -199,6 +231,44 @@ mod tests {
             assert_eq!(Bag::default().things(&p).len(), if full { 1 + Item::all().count() } else { 2 });
             assert_eq!(Bag::default().pick(&p).tool, Tool::Hands);
         }
+    }
+
+    fn look_for(bag: &mut Bag, find: &str) {
+        let was = std::mem::replace(&mut bag.search.find, find.into());
+        bag.looked_for(&was);
+    }
+
+    #[test]
+    fn what_is_looked_for_is_found_on_every_page() {
+        let mut p = Play::bare();
+        let mut bag = Bag::default();
+        bag.go(3);
+        let before = bag.clone();
+        let names = |bag: &Bag, p: &Play| bag.things(p).into_iter().flatten().map(Item::name).collect::<Vec<_>>();
+        look_for(&mut bag, "TOM");
+        assert_eq!(names(&bag, &p), ["TOMATO SEEDS"]);
+        // Every word counts, wherever it stands; a sort finds all of it.
+        look_for(&mut bag, "SEEDS LEMON ");
+        assert!(names(&bag, &p).contains(&"LEMON TREE SEEDS".to_string()) && names(&bag, &p).iter().all(|n| n.contains("LEMON")));
+        look_for(&mut bag, "REMEDIES");
+        assert_eq!(bag.things(&p).len(), crate::ails::Cure::ALL.len());
+        // What there is comes first.
+        p.stock = Stock::EMPTY;
+        p.stock.add(Item::Cure(crate::ails::Cure::Traps), 1);
+        assert_eq!(names(&bag, &p)[0], "STICKY TRAPS");
+        assert_eq!(bag.turn(&UiNav { accept: true, ..Default::default() }, &p), Outcome::Takes(in_hand(Item::Cure(crate::ails::Cure::Traps))));
+        // Nothing found: nothing is taken, and that is said.
+        look_for(&mut bag, "XYZ");
+        assert_eq!(bag.turn(&UiNav { accept: true, ..Default::default() }, &p), Outcome::Stays);
+        assert_eq!(bag.says(&p)[0], "NOTHING FOUND");
+        for way in [UiNav { down: true, ..Default::default() }, UiNav { left: true, ..Default::default() }] {
+            bag.turn(&way, &p);
+        }
+        bag.scroll(3, &p);
+        // Back once for the page that was open, and once more to close it.
+        let back = UiNav { back: true, ..Default::default() };
+        assert_eq!((bag.turn(&back, &p), bag.clone()), (Outcome::Stays, before));
+        assert_eq!(bag.turn(&back, &p), Outcome::Closes);
     }
 
     #[test]

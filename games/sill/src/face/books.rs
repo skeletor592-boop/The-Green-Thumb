@@ -4,7 +4,7 @@
 //! The page is several plates with a window between them, where the thing itself turns
 //! (`scene/things.rs` draws it there).
 
-use super::{CLAY, CREAM, LEAF, QUIET, Says, Shows, TROUGH, column, words};
+use super::{CLAY, CREAM, LEAF, QUIET, Says, Shows, TROUGH, column, field, words};
 use crate::{books::{By, SHOWN}, game::{Click, Game}};
 use bevy::{prelude::*, ui::FocusPolicy};
 use oz_shell::fit::DRAWN_FOR;
@@ -63,6 +63,7 @@ pub fn build(commands: &mut Commands) {
         c.spawn((Node { flex_direction: FlexDirection::Column, justify_content: JustifyContent::SpaceBetween, ..plate(LEFT, TOP, WIDE, HEAD) }, BackgroundColor(PAPER))).with_children(|c| {
             c.spawn(between(Node { width: Val::Percent(100.0), ..default() })).with_children(|c| {
                 words(c, Says::BookTitle, 26.0, CREAM);
+                c.spawn((Presses(Click::Search), Interaction::None, FocusPolicy::Block, field(), BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BookFind, 16.0, CREAM));
                 words(c, Says::BookMoney, 18.0, LEAF);
             });
             c.spawn(Node { column_gap: px(6.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
@@ -151,7 +152,8 @@ pub fn light(game: Res<Game>, mut all: Query<(&Presses, &Interaction, &mut Backg
         let on = *now != Interaction::None && !game.pad;
         let want = match what {
             Click::Line(i) if book.top + i == book.row => CLAY,
-            Click::Tab(i) if *i == book.tab => CLAY,
+            Click::Search => if book.search.typing || book.search.on() { CLAY } else if on { LEAF.with_alpha(0.5) } else { TROUGH },
+            Click::Tab(i) if *i == book.tab && !book.search.on() => CLAY,
             Click::Sort(Some(by)) if *by == book.sort.by() => CLAY,
             Click::Does if on => CLAY,
             // (On the line that is chosen they would not be seen in its colour.)

@@ -14,6 +14,7 @@ cargo run --release -p sill
 | Walk, look | W A S D, mouse | sticks |
 | Use the tool | click (hold for soil and water) or E | RT |
 | Choose pots, soil, seeds, cans, fertilizer, hands, shelves, hooks or lights | right click or Q: the bag opens; click on a thing. Wheel scrolls, Q and E turn the pages, right click closes | LB: the bag opens; stick or D-pad, A takes, LB and RB turn the pages, B closes |
+| Search the bag, the shop, the storage list or the encyclopedia | F or a click on the field at the top, then type; arrows choose, Esc stops | Y, then the D-pad writes: up and down a letter, right the next, left back; A done, B stops |
 | The next of the ten boxes; turn the pot in your hands | wheel, or [ and ] | D-pad left, right |
 | Snapping on or off: pots and shelves line up in rows, pots turn by eighths | V | A |
 | Plant encyclopedia | G or Tab | RB |
@@ -147,6 +148,7 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | `plants.rs`, `house.rs` (`house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes; `plants/more.rs` and `plants/wild.rs` draw the later kinds), where, in what light, and how all of it is shaped |
 | `coop.rs` | several people in one house; `coop/wire.rs`: what they say to one another, as bytes |
 | `asks.rs` | the box that asks before something is removed or the game is left (`face/asks.rs` draws it) |
+| `search.rs` | the field that the bag and the books are searched by |
 | `bag.rs`, `bar.rs` | the bag that everything is chosen from, and the ten boxes (`face/bag.rs` and `face/bar.rs` draw them) |
 | `lesson.rs`, `film.rs`, `gallery.rs` | the tutorial, the intro, and the pictures of the main menu |
 | **The game around them** | |

@@ -32,6 +32,7 @@ mod net;
 mod plants;
 mod play;
 mod scene;
+mod search;
 mod settings;
 mod shape;
 mod shelves;

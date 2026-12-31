@@ -1,7 +1,7 @@
 //! How the bag looks (`crate::bag`), and what the pointer does in it: boxes with pictures of the
 //! things, and beside them the chosen one with a few words about it. The ten boxes stay in sight below.
 
-use super::{CLAY, CREAM, LEAF, QUIET, Says, Shows, TROUGH, bar::Pictures, words};
+use super::{CLAY, CREAM, LEAF, QUIET, Says, Shows, TROUGH, field, bar::Pictures, words};
 use crate::{
     bag::{ACROSS, Press, ROWS, TABS},
     game::Game,
@@ -55,6 +55,7 @@ pub fn build(commands: &mut Commands) {
         c.spawn((Node { flex_direction: FlexDirection::Column, justify_content: JustifyContent::SpaceBetween, ..plate(TOP, WIDE, HEAD, 0.0) }, BackgroundColor(PAPER))).with_children(|c| {
             c.spawn(Node { width: Val::Percent(100.0), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|c| {
                 words(c, Says::BagTitle, 24.0, CREAM);
+                c.spawn((Presses(Press::Search), Interaction::None, FocusPolicy::Block, field(), BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BagFind, 16.0, CREAM));
                 words(c, Says::BagMoney, 17.0, LEAF);
             });
             c.spawn(Node { column_gap: px(6.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
@@ -103,7 +104,7 @@ pub fn point(mut game: ResMut<Game>, motion: Res<AccumulatedMouseMotion>, all: Q
     for (Presses(what), now) in &all {
         let what = match *what {
             Press::Thing(i) => Press::Thing(bag.top * ACROSS + i),
-            tab => tab,
+            other => other,
         };
         match (*now, what) {
             (Interaction::Hovered, Press::Thing(i)) if moved && i < many && !game.pad => bag.at = i,
@@ -127,7 +128,8 @@ pub fn light(
     for (Presses(what), now, mut ground, edge) in &mut plates {
         let on = *now != Interaction::None && !game.pad;
         let want = match what {
-            Press::Tab(i) if *i == bag.tab => CLAY,
+            Press::Search => if bag.search.typing || bag.search.on() { CLAY } else if on { CREAM.with_alpha(0.34) } else { TROUGH },
+            Press::Tab(i) if *i == bag.tab && !bag.search.on() => CLAY,
             Press::Tab(_) => if on { TROUGH } else { Color::NONE },
             Press::Thing(i) if out(first + i) => OUT,
             Press::Thing(i) if first + i == bag.at => CREAM.with_alpha(0.34),

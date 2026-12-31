@@ -18,6 +18,7 @@ use crate::{
     plants::{PotKind, Species},
     play::{Body, Pick, Plant, Play, Pot, Pours, Tool, Wish, chevrons},
     shelves::{Shelf, ShelfKind},
+    search::Search,
     stock::{Item, Parcel, Stock},
 };
 use bevy::{prelude::*, render::view::screenshot::Screenshot, time::TimeUpdateStrategy};
@@ -103,6 +104,8 @@ const SCENES: &[Scene] = &[
     ("roof_north", |g| from_outside(g, v(19.0, 9.0, -9.0), v(6.5, 2.0, 5.0)), false),
     ("skylight", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(10.5, 0.0, 1.0), v(10.5, 3.2, 3.4)) }, false),
     ("bag", |g| opens_bag(g, 0, 3), false),
+    ("bag_search", |g| { opens_bag(g, 0, 0); if let Some(b) = &mut g.bag { b.search = Search { find: "HERB".into(), typing: true } } }, false),
+    ("bag_nothing", |g| { opens_bag(g, 0, 0); g.pad = true; if let Some(b) = &mut g.bag { b.search.find = "XYZ".into() } }, false),
     ("bag_seeds", |g| opens_bag(g, 1, 2), false),
     ("bag_plenty", |g| { g.play.stock = Stock::plenty(); g.pad = true; opens_bag(g, 1, 45) }, false),
     ("bag_soil", |g| opens_bag(g, 3, 2), false),
@@ -110,6 +113,9 @@ const SCENES: &[Scene] = &[
     ("shop", |g| { g.cart = vec![(Item::Seeds(Species::ALL[2]), 3)]; reads(g, Book::Computer, 1, 2) }, false),
     ("shop_lights", |g| reads(g, Book::Computer, 9, 1), false),
     ("cart", |g| { g.cart = vec![(Item::Seeds(Species::Tomato), 3), (Item::Soil(Earth::Potting), 1)]; reads(g, Book::Computer, 10, 0) }, false),
+    ("shop_search", |g| { reads(g, Book::Computer, 2, 0); looks_for(g, "TREE", true) }, false),
+    ("shop_nothing", |g| { reads(g, Book::Computer, 2, 0); g.pad = true; looks_for(g, "XYZ", true) }, false),
+    ("guide_search", |g| { reads(g, Book::Guide, 5, 0); looks_for(g, "MI", false) }, false),
     ("shop_food", |g| { reads(g, Book::Computer, 4, 1); g.click = Some(Click::Sort(Some(By::Price))) }, false),
     ("shop_have", |g| { reads(g, Book::Computer, 1, 0); g.click = Some(Click::Sort(Some(By::Have))) }, false),
     ("feeding", |g| { grown_house(g); look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2)); g.play.pots[2].fed = Some(Fed::new(Food::Bloom)); g.play.take(Pick { tool: Tool::Food, kind: Some(1) }) }, false),
@@ -234,6 +240,12 @@ fn lined_up(g: &mut Game, kinds: &[Species]) {
     }
     g.play.time = 2.55;
     from_outside(g, v(2.8, 1.3, 13.3), v(2.8, 0.35, 11.6));
+}
+
+fn looks_for(g: &mut Game, find: &str, typing: bool) {
+    if let Some(book) = &mut g.book {
+        book.search = Search { find: find.into(), typing };
+    }
 }
 
 fn opens_bag(g: &mut Game, tab: usize, at: usize) {

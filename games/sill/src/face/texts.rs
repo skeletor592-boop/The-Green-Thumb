@@ -8,7 +8,7 @@ use crate::{
     foods::Food,
     soils::Earth,
     bar::BOXES,
-    books::{Reading, SHOWN, Tab},
+    books::{Line, Reading, SHOWN, Tab},
     game::{Company, Game, NAME_OF_GAME},
     house::{Room, YARD},
     keys::Do,
@@ -169,28 +169,37 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::BagTitle => "BAG".into(),
         Says::BagMoney => format!("{}   ${}", say(Says::Clock, g), p.stock.money),
         Says::BagTab(i) => bag::TABS[i].map_or("ALL", |t| t.name()).into(),
-        Says::BagMany(_) | Says::BagMore | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagHelp => g.bag.as_ref().map_or(String::new(), |b| of_bag(says, g, b)),
+        Says::BagFind | Says::BagMany(_) | Says::BagMore | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagHelp => g.bag.as_ref().map_or(String::new(), |b| of_bag(says, g, b)),
         _ => g.book.as_ref().map_or(String::new(), |b| of_book(says, g, b)),
     }
+}
+
+/// What opens the field that is searched by.
+fn search_key(g: &Game) -> &'static str {
+    if g.pad { g.family.label(GamepadButton::North) } else { "F" }
 }
 
 /// What stands in the open bag.
 fn of_bag(says: Says, g: &Game, b: &Bag) -> String {
     let p = &g.play;
     let about = |i: usize| b.says(p)[i].clone();
+    let closes = if b.search.on() { "STOP SEARCHING" } else { "CLOSE" };
     match says {
+        Says::BagFind => b.search.says(search_key(g)),
+        Says::BagHelp if b.search.typing && g.pad => format!("D-PAD UP DOWN A LETTER\nRIGHT NEXT, LEFT BACK\n{} DONE\n{} STOP SEARCHING", g.family.label(GamepadButton::South), g.family.label(GamepadButton::East)),
+        Says::BagHelp if b.search.typing => "TYPE WHAT YOU LOOK FOR\nARROWS CHOOSE, ENTER TAKES\nESC STOP SEARCHING".into(),
         Says::BagMany(i) => b.things(p).get(b.top * bag::ACROSS + i).copied().flatten().map_or(String::new(), |item| if p.stock.count(item) == 0 { "NONE".into() } else { super::bar::many(g, item) }),
         Says::BagMore => {
             let (many, first) = (b.things(p).len(), b.top * bag::ACROSS);
             let seen = bag::ACROSS * bag::ROWS;
-            if many <= seen { String::new() } else { format!("{} TO {} OF {many}{}", first + 1, (first + seen).min(many), if g.pad { "" } else { "   WHEEL FOR MORE" }) }
+            if b.search.on() && many <= seen { format!("{many} FOUND") } else if many <= seen { String::new() } else { format!("{} TO {} OF {many}{}", first + 1, (first + seen).min(many), if g.pad { "" } else { "   WHEEL FOR MORE" }) }
         }
         Says::BagName => about(0),
         Says::BagSort => about(1),
         Says::BagLeft => about(2),
         Says::BagAbout => about(3),
-        Says::BagHelp if g.pad => format!("{} TAKE\n{} PUT IN THE BOX BELOW\n{} PLANT GUIDE\n{} CLOSE", g.family.label(GamepadButton::South), g.prompt(Do::Harvest), g.prompt(Do::Guide), g.family.label(GamepadButton::East)).replace(&format!("{} PLANT GUIDE\n", g.family.label(GamepadButton::RightTrigger)), ""),
-        Says::BagHelp => format!("CLICK TAKE\n{} TO {} PUT IN A BOX BELOW\n{} PLANT GUIDE\nRIGHT CLICK CLOSE", g.prompt(Do::Box(0)), g.prompt(Do::Box(BOXES as u8 - 1)), g.prompt(Do::Guide)),
+        Says::BagHelp if g.pad => format!("{} TAKE\n{} PUT IN THE BOX BELOW\n{} PLANT GUIDE\n{} {}", g.family.label(GamepadButton::South), g.prompt(Do::Harvest), g.prompt(Do::Guide), g.family.label(GamepadButton::East), closes).replace(&format!("{} PLANT GUIDE\n", g.family.label(GamepadButton::RightTrigger)), ""),
+        Says::BagHelp => format!("CLICK TAKE\n{} TO {} PUT IN A BOX BELOW\n{} PLANT GUIDE\nRIGHT CLICK {closes}", g.prompt(Do::Box(0)), g.prompt(Do::Box(BOXES as u8 - 1)), g.prompt(Do::Guide)),
         _ => String::new(),
     }
 }
@@ -202,6 +211,8 @@ fn of_book(says: Says, g: &Game, b: &Reading) -> String {
     let line = |i: usize| line_at(i).map(|l| b.says(l, p, cart)).unwrap_or_default();
     let label = |button: GamepadButton| g.family.label(button);
     match says {
+        Says::BookFind => b.search.says(search_key(g)),
+        Says::BookTitle if b.search.on() => b.book.title().into(),
         Says::BookTitle => match b.chapter() {
             Some(c) => format!("{}: {}", b.book.title(), c.whole_name()),
             None if b.now() == Tab::Ails => format!("{}: BUGS & DISEASES", b.book.title()),
@@ -213,7 +224,7 @@ fn of_book(says: Says, g: &Game, b: &Reading) -> String {
         Says::BookPrice(i) => line(i).1,
         Says::BookMore => {
             let (many, last) = (b.lines(p, cart).len(), b.top + SHOWN);
-            if many <= SHOWN { String::new() } else { format!("{} TO {} OF {many}", b.top + 1, last.min(many)) }
+            if b.search.on() && many <= SHOWN && !matches!(line_at(0), Some(Line::Empty(_))) { format!("{many} FOUND") } else if many <= SHOWN { String::new() } else { format!("{} TO {} OF {many}", b.top + 1, last.min(many)) }
         }
         Says::BookName => b.card(p, cart).title,
         Says::BookUnder => b.card(p, cart).under,
@@ -228,10 +239,12 @@ fn of_book(says: Says, g: &Game, b: &Reading) -> String {
         Says::BookSaid => b.said.clone(),
         Says::BookSorts => format!("[{}]  SORT BY", if g.pad { label(GamepadButton::West) } else { "R" }),
         Says::BookSort(by) => b.sort.says(by).into(),
+        Says::BookHelp if b.search.typing && g.pad => format!("D-PAD UP DOWN A LETTER, RIGHT NEXT, LEFT BACK   {} DONE   {} STOP SEARCHING", label(GamepadButton::South), label(GamepadButton::East)),
+        Says::BookHelp if b.search.typing => "TYPE WHAT YOU LOOK FOR   ARROWS CHOOSE   ENTER DONE   ESC STOP SEARCHING".into(),
         Says::BookHelp => {
             let count = if b.can_count(p, cart) { "LEFT RIGHT HOW MANY   " } else { "" };
             let back = if g.pad { label(GamepadButton::East) } else { "ESC OR RIGHT CLICK" };
-            format!("UP DOWN CHOOSE   {count}{back} CLOSE")
+            format!("UP DOWN CHOOSE   {count}{back} {}", if b.search.on() { "STOP SEARCHING" } else { "CLOSE" })
         }
         _ => String::new(),
     }

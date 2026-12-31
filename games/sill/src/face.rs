@@ -58,6 +58,7 @@ enum Says {
     /// The bag: its pages, how much there is in a box, and what is chosen.
     BagTitle,
     BagMoney,
+    BagFind,
     BagTab(usize),
     BagMany(usize),
     BagMore,
@@ -84,6 +85,7 @@ enum Says {
     Keys,
     BookTitle,
     BookMoney,
+    BookFind,
     /// What turns to the last tab and to the next.
     BookLast,
     BookNext,
@@ -118,8 +120,8 @@ impl Says {
             Says::MenuTitle | Says::MenuRow(_) | Says::MenuValue(_) | Says::MenuArrow(_) | Says::MenuNote | Says::MenuHelp => !g.paused,
             Says::BoardName(_) | Says::BoardKey(_) => !(g.paused && g.page.pictured()),
             Says::Pick(_) => g.drop.is_none(),
-            Says::BagTab(_) | Says::BagMany(_) | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagMore | Says::BagHelp | Says::BagTitle | Says::BagMoney => g.bag.is_none(),
-            Says::BookTab(_) | Says::BookLine(_) | Says::BookPrice(_) | Says::BookWant(_) | Says::BookName | Says::BookUnder | Says::BookText => g.book.is_none(),
+            Says::BagTab(_) | Says::BagMany(_) | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagMore | Says::BagHelp | Says::BagTitle | Says::BagMoney | Says::BagFind => g.bag.is_none(),
+            Says::BookFind | Says::BookTab(_) | Says::BookLine(_) | Says::BookPrice(_) | Says::BookWant(_) | Says::BookName | Says::BookUnder | Says::BookText => g.book.is_none(),
             _ => false,
         }
     }
@@ -282,6 +284,12 @@ fn card(c: &mut ChildSpawnerCommands) {
             }
         }
     });
+}
+
+/// The field that is searched by, in the bag and in the books: wide enough for all that can be typed.
+fn field() -> Node {
+    const WIDE: f32 = 260.0;
+    Node { width: px(WIDE), padding: UiRect::axes(px(12.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() }
 }
 
 fn write(game: Res<Game>, mut all: Query<(&Says, &mut Text)>) {

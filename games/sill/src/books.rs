@@ -11,6 +11,7 @@ use crate::{
     plants::{Chapter, PotKind, Species},
     play::{Pick, Play, Tool, bright},
     shelves::{Family, ShelfKind},
+    search::Search,
     stock::{Item, List, MOST_ORDERED, cost},
 };
 use oz_input::nav::UiNav;
@@ -51,6 +52,14 @@ pub enum Goods {
     Lights,
 }
 
+impl Item {
+    /// Whether it is among what is looked for: by its name, or by what sort of thing it is.
+    pub fn fits(self, search: &Search) -> bool {
+        let kind = if let Item::Seeds(s) = self { s.entry().chapter.whole_name() } else { "" };
+        search.fits(&[&self.name(), Goods::of(self).name(), kind])
+    }
+}
+
 impl Goods {
     pub fn name(self) -> &'static str {
         match self {
@@ -66,7 +75,7 @@ impl Goods {
         }
     }
 
-    fn of(item: Item) -> Self {
+    pub fn of(item: Item) -> Self {
         match item {
             Item::Seeds(_) => Goods::Seeds,
             Item::Pot(_) => Goods::Pots,
@@ -240,6 +249,8 @@ pub struct Reading {
     pub top: usize,
     /// The order of the shop.
     pub sort: Sort,
+    /// While anything is looked for, all that fits is shown, from every part.
+    pub search: Search,
     /// What came of the last press.
     pub said: String,
 }
@@ -269,7 +280,7 @@ fn wanted(cart: &List, item: Item) -> u8 {
 
 impl Reading {
     pub fn open(book: Book) -> Self {
-        Self { book, tab: 0, row: 0, top: 0, sort: Sort::default(), said: String::new() }
+        Self { book, tab: 0, row: 0, top: 0, sort: Sort::default(), search: Search::default(), said: String::new() }
     }
 
     /// The encyclopedia, at a plant.
@@ -287,6 +298,27 @@ impl Reading {
 
     pub fn lines(&self, p: &Play, cart: &List) -> Vec<Line> {
         let or = |lines: Vec<Line>, else_: &'static str| if lines.is_empty() { vec![Line::Empty(else_)] } else { lines };
+        if self.search.on() {
+            let stock = || Item::all().filter(|i| i.fits(&self.search));
+            let known = |s: &Species| self.search.fits(&[s.def().name, s.entry().latin, s.entry().chapter.whole_name()]);
+            let found = match self.book {
+                // (Only what is for sale: nothing is sold by mistake here.)
+                Book::Computer => {
+                    let mut items: Vec<Item> = stock().collect();
+                    self.sort.order(&mut items, p);
+                    items.into_iter().map(Line::Item).collect()
+                }
+                Book::Storage => {
+                    let picked = Species::ALL.into_iter().zip(p.stock.goods).filter(|(s, n)| *n > 0 && self.search.fits(&[s.def().harvest.map_or("", |h| h.0), s.def().name, "HARVEST"]));
+                    stock().filter(|i| p.stock.count(*i) > 0).map(Line::Item).chain(picked.map(|x| Line::Harvest(x.0))).collect()
+                }
+                Book::Guide => {
+                    let ails = Ail::ALL.into_iter().filter(|a| self.search.fits(&[a.def().name, if a.def().bug { "BUGS" } else { "DISEASES" }]));
+                    Species::ALL.into_iter().filter(known).map(Line::Species).chain(ails.map(Line::Ail)).collect()
+                }
+            };
+            return or(found, "NOTHING FOUND");
+        }
         match self.now() {
             Tab::Sell => {
                 let grown = p.pots.iter().filter(|x| Play::worth(x).is_some()).map(|x| Line::Plant(x.id));
@@ -338,7 +370,7 @@ impl Reading {
             Line::SellAll => ("SELL ALL HARVESTS".into(), format!("${}", Species::ALL.iter().zip(p.stock.goods).map(|(s, n)| s.def().harvest_sells * n as u32).sum::<u32>())),
             // How many there are already, and what one costs; in the cart, what all of them do.
             Line::Item(item) if self.book == Book::Computer => {
-                let dollars = item.price() * if self.now() == Tab::Cart { wanted(cart, item) as u32 } else { 1 };
+                let dollars = item.price() * if self.now() == Tab::Cart && !self.search.on() { wanted(cart, item) as u32 } else { 1 };
                 (item.name(), format!("HAVE {}  {:>4}", p.stock.amount(item), format!("${dollars}")))
             }
             Line::Item(item) => (item.name(), p.stock.amount(item)),
@@ -410,6 +442,7 @@ impl Reading {
             }
             Line::Empty(why) => {
                 let what = match self.now() {
+                    _ if self.search.on() => "TRY FEWER LETTERS, OR A SORT OF THING: HERBS, POTS, LIGHTS.",
                     Tab::Sell => "PLANTS CAN BE SOLD ONCE THEY ARE FULLY GROWN, AND SO CAN WHATEVER IS HARVESTED.",
                     Tab::Cart => "CHOOSE SEEDS, POTS OR SHELVES IN THE OTHER TABS.",
                     Tab::Harvest => "WHAT IS PICKED FROM GROWN PLANTS IS KEPT HERE UNTIL IT IS SOLD.",
@@ -438,7 +471,26 @@ impl Reading {
 
     pub fn go(&mut self, tab: usize) {
         (self.tab, self.row, self.top) = (tab, 0, 0);
+        self.search.stop();
         self.said.clear();
+    }
+
+    /// Whether something else is looked for than before: then the first that fits is chosen.
+    pub fn looked_for(&mut self, before: &str) {
+        if self.search.find != before {
+            (self.row, self.top) = (0, 0);
+            self.said.clear();
+        }
+    }
+
+    /// Goes back to the part that was open before. False if nothing was looked for.
+    pub fn stop_searching(&mut self) -> bool {
+        let was = self.search.stop();
+        if was {
+            (self.row, self.top) = (0, 0);
+            self.said.clear();
+        }
+        was
     }
 
     /// The part of the encyclopedia that is open.
@@ -448,7 +500,7 @@ impl Reading {
 
     /// Whether what is open can be put in another order.
     pub fn sorts(&self) -> bool {
-        matches!(self.now(), Tab::Shop(_))
+        if self.search.on() { self.book == Book::Computer } else { matches!(self.now(), Tab::Shop(_)) }
     }
 
     /// Puts the shop in another order: that of a button, or the next.
@@ -467,7 +519,8 @@ impl Reading {
     /// One frame of being read. False once it is closed.
     pub fn turn(&mut self, nav: &UiNav, p: &mut Play, cart: &mut List) -> bool {
         if nav.back || nav.alt {
-            return false;
+            // One thing at a time: first what was looked for, then the book.
+            return self.stop_searching();
         }
         let tabs = self.book.tabs().len();
         if nav.tab_next != nav.tab_prev {
@@ -671,6 +724,51 @@ mod tests {
         r.sort_by(None);
         assert_eq!(r.sort, Sort::Name);
         assert!(r.sorts() && !Reading::open(Book::Storage).sorts());
+    }
+
+    fn look_for(r: &mut Reading, find: &str) {
+        let was = std::mem::replace(&mut r.search.find, find.into());
+        r.looked_for(&was);
+    }
+
+    #[test]
+    fn what_is_looked_for_is_found_in_every_part() {
+        let mut p = Play::bare();
+        let mut cart = List::new();
+        // In the shop, from the page of the cart: what it costs, and into the cart with it.
+        let mut r = Reading { tab: Book::Computer.tabs().len() - 1, ..Reading::open(Book::Computer) };
+        assert!(!r.sorts());
+        look_for(&mut r, "LEMON TREE");
+        let lemon = Line::Item(Item::Seeds(Species::Lemon));
+        assert_eq!((r.lines(&p, &cart), r.sorts()), (vec![lemon], true));
+        assert!(r.says(lemon, &p, &cart).1.contains(&format!("${}", Species::Lemon.def().seed_price)));
+        assert!(r.turn(&accept(), &mut p, &mut cart));
+        assert_eq!(cart, [(Item::Seeds(Species::Lemon), 1)]);
+        look_for(&mut r, "REMEDIES");
+        assert_eq!(r.lines(&p, &cart).len(), Cure::ALL.len());
+        r.sort_by(Some(By::Price));
+        assert!(r.lines(&p, &cart).iter().map(|l| if let Line::Item(i) = l { i.price() } else { 0 }).is_sorted());
+        look_for(&mut r, "XYZ");
+        assert!(r.turn(&accept(), &mut p, &mut cart) && cart.len() == 1);
+        assert_eq!(r.lines(&p, &cart), [Line::Empty("NOTHING FOUND")]);
+        // Back once for the cart that was open, and once more to get up.
+        let back = UiNav { back: true, ..Default::default() };
+        assert!(r.turn(&back, &mut p, &mut cart) && r.now() == Tab::Cart && r.lines(&p, &cart)[0] == Line::Order);
+        assert!(!r.turn(&back, &mut p, &mut cart));
+        // In the storage room only what there is, and what was picked.
+        let mut r = Reading::open(Book::Storage);
+        p.stock = crate::stock::Stock::EMPTY;
+        look_for(&mut r, "TOMATO");
+        assert_eq!(r.lines(&p, &cart), [Line::Empty("NOTHING FOUND")]);
+        p.stock.add(Item::Seeds(Species::Tomato), 1);
+        p.stock.goods[Species::ALL.iter().position(|s| *s == Species::Tomato).expect("it")] = 2;
+        assert_eq!(r.lines(&p, &cart), [Line::Item(Item::Seeds(Species::Tomato)), Line::Harvest(Species::Tomato)]);
+        // In the encyclopedia plants, and what ails them. Another part ends it.
+        let mut r = Reading::open(Book::Guide);
+        look_for(&mut r, "MILDEW");
+        assert_eq!(r.lines(&p, &cart), [Line::Ail(Ail::Mildew)]);
+        r.turn(&UiNav { tab_next: true, ..Default::default() }, &mut p, &mut cart);
+        assert!(!r.search.on() && r.tab == 1);
     }
 
     #[test]
