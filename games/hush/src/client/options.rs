@@ -562,7 +562,7 @@ mod tests {
     #[test]
     fn what_is_set_for_every_game_counts_here() {
         let mut o = Options::default();
-        let theirs = Shared { name: "ROWAN".into(), volume: 0.35, fullscreen: true, vsync: false };
+        let theirs = Shared { name: "ROWAN".into(), volume: 0.35, fullscreen: true, vsync: false, ..Shared::default() };
         o.take(&theirs);
         assert_eq!((o.n(Set::Volume), o.on(Set::Full), o.on(Set::Vsync)), (35, true, false));
         let mut back = Shared { name: "ROWAN".into(), ..Shared::default() };

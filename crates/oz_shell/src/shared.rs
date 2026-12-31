@@ -14,11 +14,13 @@ pub struct Shared {
     pub volume: f32,
     pub fullscreen: bool,
     pub vsync: bool,
+    /// The device that is heard, by its name; empty for the system's own.
+    pub speaker: String,
 }
 
 impl Default for Shared {
     fn default() -> Self {
-        Self { name: String::new(), volume: 0.8, fullscreen: false, vsync: true }
+        Self { name: String::new(), volume: 0.8, fullscreen: false, vsync: true, speaker: String::new() }
     }
 }
 
@@ -52,6 +54,7 @@ impl Shared {
                 "volume" => s.volume = value.parse().ok().filter(|v: &f32| v.is_finite()).unwrap_or(s.volume).clamp(0.0, 1.0),
                 "fullscreen" => s.fullscreen = matches!(value, "true" | "1"),
                 "vsync" => s.vsync = matches!(value, "true" | "1"),
+                "speaker" => s.speaker = value.trim().into(),
                 _ => {}
             }
         }
@@ -59,7 +62,7 @@ impl Shared {
     }
 
     fn text(&self) -> String {
-        format!("name={}\nvolume={}\nfullscreen={}\nvsync={}\n", self.name, self.volume, self.fullscreen, self.vsync)
+        format!("name={}\nvolume={}\nfullscreen={}\nvsync={}\nspeaker={}\n", self.name, self.volume, self.fullscreen, self.vsync, self.speaker.replace(['\n', '\r'], " "))
     }
 
     pub fn save(&self) {
@@ -91,7 +94,7 @@ mod tests {
 
     #[test]
     fn they_survive_their_file_and_bad_ones_do_no_harm() {
-        let s = Shared { name: "ROLLER".into(), volume: 0.3, fullscreen: true, vsync: false };
+        let s = Shared { name: "ROLLER".into(), volume: 0.3, fullscreen: true, vsync: false, speaker: "Speakers (USB = loud)".into() };
         assert_eq!(Shared::parse(&s.text()), s);
         assert_eq!(Shared::parse("volume=NaN\nnonsense"), Shared::default());
         assert_eq!(Shared::parse("volume=99").volume, 1.0);
@@ -100,7 +103,7 @@ mod tests {
     #[test]
     fn a_players_old_settings_carry_over() {
         let shooter = Shared::parse("sensitivity=1\nfullscreen=true\nvsync=false\nvolume=0.5\ncallsign=RUSTY\n");
-        assert_eq!(shooter, Shared { name: "RUSTY".into(), volume: 0.5, fullscreen: true, vsync: false });
+        assert_eq!(shooter, Shared { name: "RUSTY".into(), volume: 0.5, fullscreen: true, vsync: false, speaker: String::new() });
         assert_eq!(Shared::parse("version=3\nname=ROLLER\nfullscreen=1\nvsync=0").name, "ROLLER");
         assert_eq!(Shared::parse("callsign=OPERATOR").name, "", "never chosen");
     }

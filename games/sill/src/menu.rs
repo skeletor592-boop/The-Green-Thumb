@@ -105,6 +105,8 @@ pub enum Row {
     Music,
     /// Which piece is played.
     Song,
+    /// The device that sound comes from.
+    Speaker,
     LookSpeed,
     Upside,
     Bind(Do),
@@ -214,6 +216,7 @@ impl Row {
             Row::Nature => "BIRDS AND AIR".into(),
             Row::Music => "BACKGROUND MUSIC".into(),
             Row::Song => "WHAT IS PLAYED".into(),
+            Row::Speaker => "OUTPUT DEVICE".into(),
             Row::LookSpeed => "LOOK SPEED".into(),
             Row::Upside => "INVERT LOOK".into(),
             Row::Bind(what) => what.title().into(),
@@ -291,6 +294,14 @@ impl Row {
             _ => String::new(),
         }
     }
+}
+
+/// A device's name as it fits in the list, in letters that there are.
+fn shown(device: &str) -> String {
+    const LETTERS: usize = 22;
+    let plain: String = device.chars().map(|c| if c.is_ascii_graphic() || c == ' ' { c.to_ascii_uppercase() } else { '?' }).collect();
+    // (Two outlets of one card often differ only at the end.)
+    if plain.len() <= LETTERS { plain } else { format!("{}..{}", plain[..13].trim_end(), plain[plain.len() - 7..].trim_start()) }
 }
 
 /// The next step up or down. Pressed rather than turned (`by` 0), the least comes after the most.
@@ -412,7 +423,7 @@ impl Game {
                 _ => vec![Row::Continue, Row::Code, Row::Part, Row::Back],
             },
             Page::Graphics => vec![Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::Brightness, Row::View, Row::UiSize, Row::Toasts, Row::IntroFirst, Row::Back],
-            Page::Sound => vec![Row::Master, Row::Music, Row::Effects, Row::Nature, Row::Song, Row::Back],
+            Page::Sound => vec![Row::Master, Row::Music, Row::Effects, Row::Nature, Row::Song, Row::Speaker, Row::Back],
             Page::Controls => Do::ALL.iter().map(|d| Row::Bind(*d)).chain([Row::Always(Fixed::Look), Row::Always(Fixed::Menu), Row::LookSpeed, Row::Upside, Row::Defaults, Row::Open(Page::Pad), Row::Back]).collect(),
             Page::Pad => {
                 // (Walking is always the stick. Boxes have no button, unless somebody gave them one.)
@@ -581,8 +592,21 @@ impl Game {
                 let now = all.iter().skip(1).position(|s| *s == self.settings.song).map_or(0, |i| i + 1);
                 (all, now)
             }
+            Row::Speaker => {
+                let devices = self.devices();
+                let now = devices.iter().position(|d| *d == self.shared.speaker).unwrap_or(0);
+                (devices.iter().map(|d| if d.is_empty() { "SYSTEM DEFAULT".into() } else { shown(d) }).collect(), now)
+            }
             _ => return None,
         })
+    }
+
+    /// The devices for sound that can be chosen, the system's own first, as an empty name. The one that was
+    /// chosen is among them even while it is unplugged.
+    fn devices(&self) -> Vec<String> {
+        let chosen = Some(&self.shared.speaker).filter(|s| !s.is_empty());
+        let others = self.speakers.iter().filter(|s| Some(*s) != chosen);
+        std::iter::once(String::new()).chain(chosen.into_iter().chain(others).take(MOST_PICKS - 1).cloned()).collect()
     }
 
     /// Takes something from the list that is open, and closes it.
@@ -603,6 +627,7 @@ impl Game {
             Row::Brightness => p.brightness = BRIGHTNESS.get(i).copied().unwrap_or(p.brightness),
             Row::IntroFirst => self.settings.intro = on,
             Row::Toasts => self.settings.notices = Shown::ALL.get(i).copied().unwrap_or(self.settings.notices),
+            Row::Speaker => self.shared.speaker = self.devices().get(i).cloned().unwrap_or_default(),
             Row::Song => self.settings.song = if on { String::new() } else { self.songs.get(i - 1).cloned().unwrap_or_default() },
             _ => {}
         }

@@ -187,6 +187,8 @@ pub struct Shared {
     pub volume: f32,
     pub fullscreen: bool,
     pub vsync: bool,
+    /// The device that is heard, by its name; empty for the system's own.
+    pub speaker: String,
 }
 ```
 
@@ -201,6 +203,26 @@ pub fn config_dir() -> Option<PathBuf>
 ```
 
 Opnix Zone's folder in the user's config directory.
+
+
+## `oz_shell::speaker`
+
+Which device is heard. The player's choice is kept with what is set once for all games
+([`Shared::speaker`]). A game's settings write [`Speaker::chosen`], and show [`Speaker::all`].
+
+```rust
+pub struct Speaker {
+    /// By its name; empty for the system's own. What is written here is opened at once.
+    pub chosen: String,
+    /// All that there are, as of the last [`Speaker::look`].
+    pub all: Vec<String>,
+    // and private fields
+}
+```
+
+The device that sound comes from.
+
+* `pub fn look(&mut self)` - Asks for all devices anew. The list is there a little later.
 
 
 ## `oz_shell::typeface`

@@ -1,7 +1,8 @@
 //! Everything heard. The sounds of the house are recordings that anybody may use for anything:
 //! `sounds/SOURCES.md` says whose they are. The tune under the film is made when the game starts.
 
-use crate::{game::{Game, Home, Rules}, house::House, notices::Kind, play::{Deed, Floor, Heard, Pours}, shape::{Dice, smooth}};
+use crate::{game::{Game, Home, Rules}, house::House, menu::Page, notices::Kind, play::{Deed, Floor, Heard, Pours}, shape::{Dice, smooth}};
+use oz_shell::speaker::Speaker;
 use bevy::{audio::Volume, platform::collections::HashMap, prelude::*};
 
 const RATE: usize = 32_000;
@@ -435,8 +436,24 @@ fn score(mut commands: Commands, game: Res<Game>, clips: Res<Clips>, on: Query<E
     }
 }
 
+/// What was chosen in the menu is opened, and what there is is shown there.
+fn device(mut game: ResMut<Game>, mut speaker: ResMut<Speaker>, mut open: Local<bool>) {
+    // (Asked for whenever the page is opened: something may have been plugged in.)
+    let now = game.paused && game.page == Page::Sound;
+    if now && !std::mem::replace(&mut *open, now) {
+        speaker.look();
+    }
+    *open = now;
+    if !speaker.all.is_empty() && game.speakers != speaker.all {
+        game.speakers = speaker.all.clone();
+    }
+    if speaker.chosen != game.shared.speaker {
+        speaker.chosen = game.shared.speaker.clone();
+    }
+}
+
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, make).add_systems(Update, (sing, score).after(Rules));
+    app.add_systems(Startup, make).add_systems(Update, (device, sing, score).after(Rules));
 }
 
 #[cfg(test)]

@@ -92,6 +92,8 @@ pub struct Game {
     pub shared: Shared,
     /// The music there is, by name, as far as it is ready.
     pub songs: Vec<String>,
+    /// The devices that sound can come from, by their names.
+    pub speakers: Vec<String>,
     /// The whole screen, or a window. (Each start begins with the whole screen.)
     pub full: bool,
     /// What the monitor can show, the largest first: that is its own.
@@ -216,6 +218,7 @@ impl Game {
             settings,
             shared: Shared::load(),
             songs: Vec::new(),
+            speakers: Vec::new(),
             full: true,
             sizes: Vec::new(),
             drop: None,

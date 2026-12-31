@@ -518,7 +518,8 @@ fn pots(
         there
     });
     const EACH_FRAME: usize = 2;
-    let mut left = EACH_FRAME;
+    // (The trailer has time.)
+    let mut left = if game.filmed { all.len() } else { EACH_FRAME };
     let many = all.len().max(1);
     *turn = (*turn + 1) % many;
     // Begins with another one each time, so that none waits for ever.

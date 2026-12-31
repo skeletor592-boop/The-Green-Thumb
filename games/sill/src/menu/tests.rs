@@ -279,3 +279,19 @@ fn whoever_leaves_a_game_is_asked_where_to() {
     g.go_to_title(home);
     assert!(g.title.is_none() && g.leaving && g.coop.ask == Some(Ask::Part));
 }
+
+#[test]
+fn a_device_for_sound_can_be_chosen_and_stays_chosen_while_it_is_unplugged() {
+    let mut g = Game::open(home());
+    assert_eq!(Row::Speaker.value(&g), "SYSTEM DEFAULT");
+    g.speakers = vec!["Speakers (Realtek(R) Audio)".into(), "Headset Ü".into()];
+    let (all, now) = g.picks(Row::Speaker).expect("a list");
+    assert!(all.len() == 3 && now == 0 && all.iter().all(|x| x.len() <= 22 && x.is_ascii()), "{all:?}");
+    g.drop = Some((Row::Speaker, 2));
+    g.pick(2);
+    assert_eq!(g.shared.speaker, "Headset Ü");
+    g.speakers.clear();
+    assert_eq!(g.picks(Row::Speaker).map(|p| (p.0.len(), p.1)), Some((2, 1)));
+    g.speakers = (0..40).map(|i| format!("DEVICE {i}")).collect();
+    assert!(g.picks(Row::Speaker).is_some_and(|p| p.0.len() == MOST_PICKS && p.1 == 1));
+}

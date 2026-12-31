@@ -265,6 +265,7 @@ settings that are about the player rather than a game ([`shared`]).
 * [`oz_shell::frame`](oz_shell.md#oz_shellframe): The one window, and what is in it now.
 * [`oz_shell::profile`](oz_shell.md#oz_shellprofile): Where a frame's time goes, in any game: `cargo run --release -p opnix_zone --features profile -- slipstone` with `OPNIX_PROFILE=5` prints, every five seconds, what each system, render pass and wait took of each frame. `OPNIX_PROFILE_TOP=n` prints only the first n of them.
 * [`oz_shell::shared`](oz_shell.md#oz_shellshared): What a player sets once for every game: their name, how loud it is, and the window.
+* [`oz_shell::speaker`](oz_shell.md#oz_shellspeaker): Which device is heard. The player's choice is kept with what is set once for all games ([`Shared::speaker`]). A game's settings write [`Speaker::chosen`], and show [`Speaker::all`].
 * [`oz_shell::typeface`](oz_shell.md#oz_shelltypeface): The game's own typeface, built in code like everything else.
 
 ## [`oz_sim`](oz_sim.md)

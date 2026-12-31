@@ -177,6 +177,7 @@ const SCENES: &[Scene] = &[
     ("shop_water_have", |g| { sprinkles(g); reads(g, Book::Computer, 6, 0) }, false),
     ("cart_order", |g| { g.cart = vec![(Item::Seeds(Species::Basil), 2), (Item::Pot(PotKind::Terracotta), 1)]; reads(g, Book::Computer, 11, 1) }, false),
     ("cart_empty", |g| reads(g, Book::Computer, 11, 0), false),
+    ("sound_devices", |g| { g.speakers = vec!["Speakers (Realtek(R) Audio)".into(), "Headset (USB Audio)".into(), "LG TV (NVIDIA High Definition Audio)".into()]; g.shared.speaker = "Headset (USB Audio)".into(); (g.paused, g.page, g.row) = (true, Page::Sound, 5); g.drop = Some((Row::Speaker, 2)) }, false),
     ("toasts", |g| { has(g, Tool::Hands, 0.0); happens(g) }, false),
     ("notices", |g| { happens(g); reads(g, Book::Notices, 0, 2) }, false),
     ("notices_none", |g| { g.play.notices = Default::default(); reads(g, Book::Notices, 0, 0) }, false),

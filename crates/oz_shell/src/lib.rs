@@ -12,6 +12,8 @@ mod icon;
 #[cfg(feature = "profile")]
 pub mod profile;
 pub mod shared;
+#[cfg(feature = "audio")]
+pub mod speaker;
 pub mod typeface;
 
 pub use curtain::{Deaf, Leave, LoadsFirst, ShellPlugin};

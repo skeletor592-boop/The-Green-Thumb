@@ -1,16 +1,17 @@
 //! The trailer: short shots of the game that it takes of itself, a picture for every frame. Nothing happens
 //! unless `SILL_TRAILER=folder` says where they go. (`SILL_TRAILER_ONLY=dawn,seed` takes only these, and
-//! `SILL_TRAILER_EACH=15` only every fifteenth frame, to look at.) `tools/trailer` cuts them, and adds words and music.
+//! `SILL_TRAILER_EACH=15` only every fifteenth frame, to look at.) `games/sill/trailer` cuts them, and adds words and music.
 
 use crate::{
     ails::{Ail, Cure, Guard, Sick},
     books::{Book, Reading},
+    cans::CanKind,
     coop::Person,
     gallery::Gallery,
     game::{Game, Home},
-    house::{CABIN, LOW, Room, Site},
+    house::{CABIN, Ground, LOW, Room, Site},
     plants::{PotKind, Species},
-    play::{Body, Deed, Plant, Play, Pours, Tool},
+    play::{Body, Deed, Plant, Play, Pours, Sprinklers, Tool},
     shape::{mix, smooth},
     shelves::{Shelf, ShelfKind},
     soils::Earth,
@@ -60,9 +61,26 @@ const PARADE: [(Species, PotKind, f32, f32); 8] = [
     (Species::Sunflower, PotKind::LargeTerracotta, 0.95, 2.2),
 ];
 
-const SHOTS: [Shot; 18] = [
+/// What grows in the beds, and what stands about in the rooms besides what is in the main menu.
+const FLOWERS: [Species; 12] = [Species::Daisy, Species::Lavender, Species::Tulip, Species::Hydrangea, Species::Daffodil, Species::Rose, Species::BlueFescue, Species::Azalea, Species::Hyacinth, Species::Sunflower, Species::FountainGrass, Species::Amaryllis];
+const MORE: [(PotKind, Species, Vec3); 12] = [
+    (PotKind::Barrel, Species::Monstera, v(3.9, 0.0, 9.0)),
+    (PotKind::Stone, Species::Palm, v(1.0, 0.0, 9.3)),
+    (PotKind::Tall, Species::FountainGrass, v(4.6, 0.0, 9.3)),
+    (PotKind::LargeTerracotta, Species::Caladium, v(3.2, 0.0, 9.2)),
+    (PotKind::White, Species::Fern, v(3.0, 0.0, 8.7)),
+    (PotKind::Copper, Species::Hydrangea, v(0.9, 0.0, 8.5)),
+    (PotKind::Barrel, Species::Lemon, v(11.7, 0.0, 1.2)),
+    (PotKind::Stone, Species::Monstera, v(8.6, 0.0, 2.5)),
+    (PotKind::LargeTerracotta, Species::Sunflower, v(11.2, 0.0, 1.0)),
+    (PotKind::Tall, Species::Bamboo, v(8.5, 0.0, 0.8)),
+    (PotKind::White, Species::Azalea, v(9.0, 0.0, 0.9)),
+    (PotKind::Copper, Species::Caladium, v(12.2, 0.0, 1.5)),
+];
+
+const SHOTS: [Shot; 20] = [
     Shot { name: "dawn", beats: 8, set: |g, _| g.play.arrive(Site::Cabin), goes: |g, _, k| {
-        fly(g, [c(-6.5, 2.6, 17.5), c(-3.2, 1.7, 14.0)], [c(5.0, 2.6, 2.0), c(4.5, 1.9, 4.0)], k);
+        fly(g, [c(-2.6, 2.3, 14.2), c(0.4, 1.5, 12.4)], [c(5.0, 2.6, 2.0), c(4.6, 1.9, 4.0)], k);
         hour(g, mix(6.1, 7.9, k));
     } },
     Shot { name: "seed", beats: 8, set: |g, home| pot(g, home, PotKind::LargeTerracotta, TABLE, None, v(0.3, 0.0, -1.0)), goes: |g, t, k| {
@@ -73,17 +91,17 @@ const SHOTS: [Shot; 18] = [
     Shot { name: "burst_room", beats: 6, set: |g, home| jungle(g, home), goes: |g, t, k| {
         fly(g, [v(6.6, 1.6, 5.3), v(4.7, 1.5, 6.9)], [v(1.5, 0.95, 7.6), v(1.0, 1.0, 7.6)], k);
         hour(g, mix(14.8, 15.8, k));
-        spring(g, t, 1.7);
+        spring(g, t, 1.4);
     } },
     Shot { name: "burst_sun", beats: 4, set: |g, home| jungle(g, home), goes: |g, t, k| {
         fly(g, [v(12.6, 1.65, 3.7), v(11.6, 1.5, 3.2)], [v(9.2, 0.85, 0.3), v(9.6, 0.95, 0.3)], k);
         hour(g, mix(9.6, 10.6, k));
-        spring(g, t, 1.1);
+        spring(g, t, 1.0);
     } },
     Shot { name: "burst_yard", beats: 6, set: |g, home| jungle(g, home), goes: |g, t, k| {
         fly(g, [v(7.4, LOW + 1.9, 17.6), v(4.4, LOW + 1.2, 16.4)], [v(2.2, 0.2, 13.2), v(2.0, 0.3, 13.4)], k);
         hour(g, mix(11.0, 15.5, k));
-        spring(g, t, 1.7);
+        spring(g, t, 1.4);
     } },
     Shot { name: "soil", beats: 3, set: |g, home| pot(g, home, PotKind::LargeTerracotta, TABLE, None, v(0.3, 0.0, -1.0)), goes: |g, _, k| {
         by_hand(g, k);
@@ -97,8 +115,24 @@ const SHOTS: [Shot; 18] = [
         g.play.pots[0].wet = (t / 2.0).min(1.0) * 0.8;
         grows(g, Species::Tomato, mix(0.15, 1.0, smooth(k)));
     } },
+    Shot { name: "hose", beats: 8, set: |g, home| { jungle(g, home); spring(g, 9.0, 1.0); }, goes: |g, t, k| {
+        fly(g, [v(5.6, LOW + 1.65, 17.4), v(3.4, LOW + 1.6, 17.0)], [v(4.6, 0.0, 14.3), v(1.6, 0.0, 14.2)], k);
+        hour(g, 16.6);
+        (g.play.tool, g.play.can_kind) = (Tool::Water, CanKind::Hose as usize);
+        if t > 0.25 {
+            (g.play.pours, g.play.onto) = (Pours::Water, v(mix(4.6, 1.6, k), 0.05, 14.25));
+        }
+    } },
+    Shot { name: "sprinklers", beats: 4, set: |g, home| {
+        jungle(g, home);
+        spring(g, 9.0, 1.0);
+        g.play.water.sprinklers = [Sprinklers::On; 2];
+    }, goes: |g, _, k| {
+        fly(g, [v(5.6, LOW + 0.55, 16.4), v(4.7, LOW + 0.7, 16.6)], [v(1.5, 0.3, 14.0); 2], k);
+        hour(g, mix(6.9, 7.3, k));
+    } },
     Shot { name: "friends", beats: 8, set: |g, home| { jungle(g, home); spring(g, 9.0, 1.0); }, goes: |g, t, k| {
-        fly(g, [v(12.7, 1.75, 5.2), v(11.7, 1.65, 4.6)], [v(9.3, 0.85, 1.7), v(9.6, 0.85, 1.5)], k);
+        fly(g, [v(12.6, 1.75, 3.6), v(12.2, 1.65, 3.3)], [v(9.5, 0.85, 1.5), v(9.7, 0.9, 1.4)], k);
         hour(g, 10.4);
         friends(g, t);
     } },
@@ -138,7 +172,7 @@ const SHOTS: [Shot; 18] = [
         }
     } },
     Shot { name: "lights", beats: 4, set: fitted, goes: |g, t, k| {
-        fly(g, [v(4.4, 1.7, 8.4), v(3.4, 1.6, 7.4)], [v(2.1, 1.3, 4.3); 2], k);
+        fly(g, [v(4.4, 1.6, 8.0), v(3.4, 1.5, 6.9)], [v(2.2, 1.05, 4.3); 2], k);
         hour(g, 20.6);
         g.play.lamps = if t > 0.5 { vec![Room::Living] } else { Vec::new() };
     } },
@@ -162,7 +196,7 @@ const SHOTS: [Shot; 18] = [
         g.play.lamps = if g.play.hour() > 18.3 { Room::ALL.to_vec() } else { Vec::new() };
     } },
     Shot { name: "house", beats: 8, set: |g, home| { jungle(g, home); spring(g, 9.0, 1.0); }, goes: |g, _, k| {
-        fly(g, [v(-3.5, LOW + 0.9, 20.0), v(1.5, 6.2, 23.5)], [v(4.5, 0.9, 11.0), v(6.0, 1.2, 9.0)], k);
+        fly(g, [v(-0.5, LOW + 0.9, 17.2), v(1.5, 5.2, 21.5)], [v(4.5, 0.9, 11.5), v(6.0, 1.0, 9.5)], k);
         hour(g, mix(14.0, 16.0, k));
     } },
     Shot { name: "parade", beats: 8, set: |g, home| pot(g, home, PotKind::White, DECK, None, v(0.2, 0.0, 1.0)), goes: |g, t, k| {
@@ -233,16 +267,47 @@ fn grows(g: &mut Game, species: Species, age: f32) {
 fn jungle(g: &mut Game, home: &Home) {
     let own = std::mem::replace(&mut g.play, Play::bare());
     g.play = Gallery::open(own, &home.house, &home.light).1;
+    let mut seed = 40;
+    let mut put = |kind, species, at| {
+        seed += 11;
+        let mut pot = g.play.fresh(kind, at);
+        (pot.soil, pot.wet, pot.plant) = (1.0, 0.7, Some(Plant::new(species, 1.0, seed)));
+        g.play.stand(pot, &home.house, &home.light);
+    };
+    for (kind, species, at) in MORE {
+        put(kind, species, at);
+    }
+    // The beds that are looked at are full, in two rows. (All of them would be too much for the memory.)
+    /// Metres between two plants, and how far a row is from the middle, as a part of the bed.
+    const APART: f32 = 0.7;
+    /// The middles of the gardens before the two houses, and metres around them.
+    const BEFORE: [Vec3; 2] = [v(3.0, 0.0, 13.5), c(5.0, 0.0, 9.0)];
+    const NEAR: f32 = 7.5;
+    const ASIDE: f32 = 0.42;
+    let mut n = 0;
+    for s in home.house.strips.iter().filter(|s| s.what == Ground::Bed) {
+        for (w, side) in s.line.windows(2).flat_map(|w| [(w, -1.0), (w, 1.0)]) {
+            let (long, way) = (w[0].distance(w[1]), (w[1] - w[0]).normalize_or(Vec2::X));
+            for i in 0..(long / APART) as usize {
+                let at = w[0] + way * (i as f32 + if side > 0.0 { 0.75 } else { 0.4 }) * APART + way.perp() * side * ASIDE * s.half;
+                n += 1;
+                if BEFORE.iter().all(|b| b.xz().distance(at) > NEAR) { continue }
+                put(PotKind::Ground, FLOWERS[(n * 5 + n / 7) % FLOWERS.len()], v(at.x, s.high, at.y));
+            }
+        }
+    }
 }
 
 /// All plants come up in a wave that goes out from the eye, over so many seconds.
 fn spring(g: &mut Game, t: f32, over: f32) {
     /// Seconds that one of them takes, and metres that the wave goes.
-    const ONE: f32 = 0.75;
+    const ONE: f32 = 0.6;
     const FAR: f32 = 9.0;
     let eye = g.play.eye();
     for pot in &mut g.play.pots {
-        let after = (pot.at.distance(eye) / FAR).min(1.0) * (over - ONE).max(0.0);
+        let far = pot.at.distance(eye);
+        // (What is far away is there from the start.)
+        let after = if far > FAR { -ONE } else { far / FAR } * (over - ONE).max(0.0);
         let x = ((t - after) / ONE).clamp(0.0, 1.0);
         if let Some(p) = &mut pot.plant {
             p.age = mix(0.04, 1.0, 1.0 - (1.0 - x).powi(3));

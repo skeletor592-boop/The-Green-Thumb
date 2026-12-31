@@ -34,8 +34,9 @@ too_many_arguments = "allow"
 # Rigs, slots and grid columns walk several parallel arrays by index on purpose.
 needless_range_loop = "allow"
 
-# One window for the shelf and every game; see the README there.
+# One window for the shelf and every game, and sound on the device that was chosen; see the READMEs there.
 [patch.crates-io]
+bevy_audio = { path = "vendor/bevy_audio" }
 bevy_winit = { path = "vendor/bevy_winit" }
 
 [profile.dev]

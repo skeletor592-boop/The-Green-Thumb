@@ -470,7 +470,7 @@ pub fn window(
 ) {
     let Ok((mut window, mut pointer)) = windows.single_mut() else { return };
     // Looking at something else pauses.
-    if *focused && !window.focused && !game.paused {
+    if *focused && !window.focused && !game.paused && !game.filmed {
         game.pause();
     }
     *focused = window.focused;

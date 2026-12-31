@@ -109,7 +109,7 @@ impl Plugin for ShellPlugin {
         #[cfg(windows)]
         app.add_systems(Update, crate::icon::put_on);
         #[cfg(feature = "audio")]
-        app.add_systems(Last, hush.after(draw));
+        app.add_systems(Last, hush.after(draw)).add_plugins(crate::speaker::plugin);
         let shaders = Shaders::default();
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.insert_resource(shaders.clone()).add_systems(Render, |cache: Res<PipelineCache>, shaders: Res<Shaders>, mut known: Local<usize>| {

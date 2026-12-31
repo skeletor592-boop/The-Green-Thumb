@@ -80,6 +80,9 @@ A loading screen comes first: all shaders are made behind it (`scene/ready.rs`),
 Three slow pieces, made by the game itself while it runs (`music.rs`), play in turn. **SOUND SETTINGS** has a slider
 for them and a list to choose one from.
 
+**OUTPUT DEVICE**, on the same page, says which speakers or headphones are heard. It changes while everything goes on
+playing. A device that is unplugged gives way to the system's own. (`oz_shell::speaker`, `vendor/bevy_audio`)
+
 To hear music of your own, for example songs made with Suno, put MP3 or WAV files into `opnix-zone/sill/music/` in the
 user's config folder (`%APPDATA%` in Windows, `~/.config` in Linux) and start the game anew. They are played in place of
 its own, and stand in the list by the names of their files. At most eight are read.
