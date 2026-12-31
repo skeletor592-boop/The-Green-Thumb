@@ -1,0 +1,156 @@
+//! What the player has set: the picture, the sound, the keys. Kept in a file of the game's own.
+
+use crate::{files::{self, MOST_SAVES}, keys::Do};
+use oz_input::actions::ActionMap;
+
+const SETTINGS: &str = "settings.txt";
+
+/// Degrees of view, and steps of brightness, that can be picked.
+pub const VIEWS: [f32; 10] = [45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0, 85.0, 90.0];
+pub const BRIGHTNESS: [f32; 7] = [1.5, 1.0, 0.5, 0.0, -0.5, -1.0, -1.5];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Shadows {
+    Low,
+    Medium,
+    High,
+}
+
+impl Shadows {
+    pub const ALL: [Shadows; 3] = [Shadows::Low, Shadows::Medium, Shadows::High];
+
+    pub fn name(self) -> &'static str {
+        ["LOW", "MEDIUM", "HIGH"][self as usize]
+    }
+
+    /// Points along each side of the sun's shadow maps.
+    pub fn size(self) -> usize {
+        [1024, 2048, 4096][self as usize]
+    }
+}
+
+/// How it should look.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Look {
+    /// How many pixels, across and down. None: as many as the monitor has.
+    pub size: Option<(u32, u32)>,
+    /// Fewer pixels while the machine cannot keep up.
+    pub smooth: bool,
+    pub shadows: Shadows,
+    /// Shade where things meet.
+    pub corners: bool,
+    pub edges: bool,
+    pub glow: bool,
+    /// Degrees from the lower edge of the picture to the upper.
+    pub view: f32,
+    /// Steps of light, as a photographer counts them.
+    pub brightness: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct Settings {
+    /// The save file that is played.
+    pub slot: usize,
+    pub picture: Look,
+    /// The film plays whenever the game is started.
+    pub intro: bool,
+    pub effects: f32,
+    pub nature: f32,
+    pub look_speed: f32,
+    /// Up on the stick or the mouse looks down.
+    pub upside: bool,
+    pub binds: ActionMap<Do>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let picture = Look { size: None, smooth: true, shadows: Shadows::Medium, corners: true, edges: true, glow: true, view: 60.0, brightness: 0.0 };
+        Self { slot: 1, picture, intro: true, effects: 1.0, nature: 1.0, look_speed: 1.0, upside: false, binds: ActionMap::default() }
+    }
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        Self::parse(&files::read(SETTINGS).unwrap_or_default())
+    }
+
+    /// Anything missing or odd keeps its default.
+    fn parse(text: &str) -> Self {
+        let mut s = Self::default();
+        for (key, value) in text.lines().filter_map(|l| l.split_once('=')) {
+            let number = |least: f32, most: f32, usual: f32| value.parse::<f32>().ok().filter(|x| x.is_finite()).map_or(usual, |x| x.clamp(least, most));
+            let yes = value == "true";
+            let p = &mut s.picture;
+            match key {
+                "size" => p.size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).filter(|(w, h)| *w >= 320 && *h >= 200),
+                "smooth" => p.smooth = yes,
+                "shadows" => p.shadows = Shadows::ALL.into_iter().find(|x| x.name() == value).unwrap_or(p.shadows),
+                "corners" => p.corners = yes,
+                "edges" => p.edges = yes,
+                "glow" => p.glow = yes,
+                "view" => p.view = number(45.0, 90.0, p.view),
+                "brightness" => p.brightness = number(-1.5, 1.5, p.brightness),
+                "slot" => s.slot = value.parse().ok().filter(|n| (1..=MOST_SAVES).contains(n)).unwrap_or(s.slot),
+                "intro" => s.intro = yes,
+                "effects" => s.effects = number(0.0, 1.0, s.effects),
+                "nature" => s.nature = number(0.0, 1.0, s.nature),
+                "look_speed" => s.look_speed = number(0.3, 2.5, s.look_speed),
+                "upside" => s.upside = yes,
+                _ => s.binds.load_line(key, value),
+            }
+        }
+        s
+    }
+
+    fn text(&self) -> String {
+        let p = &self.picture;
+        format!(
+            "slot={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nlook_speed={}\nupside={}\n{}",
+            self.slot, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners, p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.look_speed, self.upside, self.binds.save_lines(),
+        )
+    }
+
+    pub fn save(&self) {
+        files::write(SETTINGS, &self.text());
+    }
+}
+
+/// Sizes of the picture that suit a monitor: those it can show itself and that have its shape, so
+/// that nothing is drawn out. The largest is its own.
+pub fn sizes_for(own: (u32, u32), modes: impl Iterator<Item = (u32, u32)>) -> Vec<(u32, u32)> {
+    const LEAST: u32 = 600;
+    const SAME_SHAPE: f32 = 0.02;
+    let shape = |s: (u32, u32)| s.0 as f32 / s.1.max(1) as f32;
+    let mut all: Vec<_> = modes.filter(|m| m.1 >= LEAST && m.0 <= own.0 && m.1 <= own.1 && (shape(*m) / shape(own) - 1.0).abs() < SAME_SHAPE).chain([own]).collect();
+    all.sort_by(|a, b| b.cmp(a));
+    all.dedup();
+    all.truncate(crate::menu::MOST_PICKS);
+    all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::prelude::KeyCode;
+    use oz_input::bind::Bind;
+
+    #[test]
+    fn settings_survive_their_file() {
+        let mut s = Settings::default();
+        s.picture = Look { size: Some((1920, 1080)), smooth: false, shadows: Shadows::High, corners: false, edges: false, glow: false, view: 75.0, brightness: -0.5 };
+        (s.effects, s.nature, s.look_speed, s.upside, s.intro) = (0.3, 0.0, 1.7, true, false);
+        s.binds.set_key(Do::Harvest, 0, Bind::Key(KeyCode::Equal));
+        let back = Settings::parse(&s.text());
+        assert_eq!((back.picture, back.effects, back.nature, back.look_speed, back.upside), (s.picture, 0.3, 0.0, 1.7, true));
+        assert!(back.binds == s.binds && !back.intro);
+        assert_eq!(Settings::parse("view=NaN\nnonsense\nsize=9xpotato").picture, Settings::default().picture);
+    }
+
+    #[test]
+    fn a_monitor_is_offered_what_it_can_show() {
+        let modes = [(640, 480), (1280, 720), (1920, 1080), (1920, 1080), (1280, 1024), (2560, 1440), (3840, 2160), (1366, 768)];
+        assert_eq!(sizes_for((2560, 1440), modes.into_iter()), [(2560, 1440), (1920, 1080), (1366, 768), (1280, 720)]);
+        assert_eq!(sizes_for((3840, 2160), modes.into_iter())[0], (3840, 2160));
+        assert_eq!(sizes_for((1024, 600), std::iter::empty()), [(1024, 600)], "with nothing to go by, its own");
+    }
+}

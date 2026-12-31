@@ -53,13 +53,21 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 
 ## Where things are
 
-* `shape.rs`, `plants.rs`, `house.rs`, `light.rs`, `play.rs`: the whole game without a picture, and its tests.
-  To change how fast something grows or what it likes, see `Species::def` in `plants.rs`.
-* `coop.rs`: several people in one house, what they say to one another, and tests with several at once.
-  `net.rs` carries that over the network. `folk.rs`: what the others look like.
-* `grain.rs`: textures. `scene.rs`: the picture. `hands.rs`: controls. `keys.rs`: what can be
-  done, and the usual keys for it. `face.rs`: everything written.
-  `sound.rs`: everything heard, from the recordings in `sounds/` (all CC0, see `sounds/SOURCES.md`). `game.rs`: menu, settings and saving.
+| | |
+|---|---|
+| **The rules, without a picture** | |
+| `play.rs` | walking, pots, soil, seeds, water, and how plants fare; `play/guests.rs`: what others do in the house; `play/keep.rs`: the house as text |
+| `plants.rs`, `house.rs`, `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes), where, in what light, and how all of it is shaped |
+| `coop.rs` | several people in one house; `coop/wire.rs`: what they say to one another, as bytes |
+| `lesson.rs`, `film.rs` | the tutorial and the intro |
+| **The game around them** | |
+| `game.rs` | whose house is played in, and going from one to another |
+| `menu.rs`, `settings.rs`, `files.rs`, `keys.rs` | the menu, what can be set, what is kept on disk, and what can be done with which keys |
+| `hands.rs`, `net.rs` | what the player presses, and other players |
+| **What is seen and heard** | |
+| `scene.rs`, `grain.rs`, `folk.rs` | the picture, textures, and other people (`scene/people.rs` moves them) |
+| `face.rs` | everything written; `face/menu.rs`: how the menu looks; `face/texts.rs`: the words |
+| `sound.rs` | everything heard, from the recordings in `sounds/` (all CC0, see `sounds/SOURCES.md`) |
 
 Doorways stay clear: `house.rs` has tests that nothing stands in one and that every room can be walked to.
 

@@ -1,6 +1,6 @@
 //! Keyboard, mouse and controller, made into wishes. Everything can be done with either.
 
-use crate::{face::Pressed, game::{Game, Home, Row, sizes_for}, keys::Do, play::{Tool, Wish}};
+use crate::{face::Pressed, game::{Game, Home}, keys::Do, menu::Row, play::{Tool, Wish}, settings::sizes_for};
 use bevy::{
     input::{keyboard::{Key, KeyboardInput}, mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll}},
     prelude::*,
@@ -230,7 +230,14 @@ pub fn menu(
 }
 
 /// The pointer is held while playing, and shown in the menu if a mouse is in use.
-pub fn window(mut game: ResMut<Game>, mut windows: Query<(&mut Window, &mut CursorOptions), With<PrimaryWindow>>, monitors: Query<&Monitor>, mut focused: Local<bool>, mut was: Local<Option<(bool, Option<(u32, u32)>)>>, mut wait: Local<u32>) {
+pub fn window(
+    mut game: ResMut<Game>,
+    mut windows: Query<(&mut Window, &mut CursorOptions), With<PrimaryWindow>>,
+    monitors: Query<&Monitor>,
+    mut focused: Local<bool>,
+    mut was: Local<Option<(bool, Option<(u32, u32)>)>>,
+    mut wait: Local<u32>,
+) {
     let Ok((mut window, mut pointer)) = windows.single_mut() else { return };
     // Looking at something else pauses.
     if *focused && !window.focused && !game.paused {

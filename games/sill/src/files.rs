@@ -1,0 +1,81 @@
+//! What is kept on disk: the save files, and notes on how the last run went.
+
+use crate::{game::Home, play::Play};
+use bevy::prelude::*;
+use oz_shell::shared::config_dir;
+use std::{fs, path::PathBuf};
+
+fn folder() -> Option<PathBuf> {
+    if cfg!(test) {
+        // Tests leave the player's own files alone, and one another's.
+        return Some(std::env::temp_dir().join(format!("sill-test-{}-{:?}", std::process::id(), std::thread::current().id())));
+    }
+    config_dir().map(|dir| dir.join("sill"))
+}
+
+/// A save file: its number, and the day and how many plants live there. Nothing, if it cannot be read.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Save {
+    pub slot: usize,
+    pub holds: Option<(u32, usize)>,
+}
+
+/// As many as there can be.
+pub const MOST_SAVES: usize = 10;
+
+/// The first is called as it was when there was only one.
+pub fn file_of(slot: usize) -> String {
+    if slot == 1 { "house.txt".into() } else { format!("house-{slot}.txt") }
+}
+
+/// The save files there are.
+pub fn saves(home: &Home) -> Vec<Save> {
+    let holds = |text: &str| {
+        let play = Play::load(text, &home.house, &home.light)?;
+        Some((play.time as u32, play.pots.iter().filter(|p| p.plant.as_ref().is_some_and(|x| !x.dead)).count()))
+    };
+    // (One that is there but is no text is still there, and is not to be written over unasked.)
+    let there = |slot: usize| folder().is_some_and(|dir| dir.join(file_of(slot)).exists());
+    (1..=MOST_SAVES).filter(|slot| there(*slot)).map(|slot| Save { slot, holds: read(&file_of(slot)).and_then(|text| holds(&text)) }).collect()
+}
+
+pub fn load(slot: usize, home: &Home) -> Option<Play> {
+    Play::load(&read(&file_of(slot))?, &home.house, &home.light)
+}
+
+pub fn read(file: &str) -> Option<String> {
+    fs::read_to_string(folder()?.join(file)).ok()
+}
+
+/// Written beside it and moved into place, so a crash never leaves half a file.
+pub fn write(file: &str, text: &str) -> bool {
+    let Some(dir) = folder() else { return false };
+    let (path, part) = (dir.join(file), dir.join(format!("{file}.part")));
+    if fs::create_dir_all(&dir).is_err() || fs::write(&part, text).is_err() || fs::rename(&part, &path).is_err() {
+        warn!("could not save {}", path.display());
+        return false;
+    }
+    true
+}
+
+/// From now on, what goes wrong is written down where it can be found: a game with no console of
+/// its own would just be gone. `run` is the whole game.
+pub fn with_notes(run: fn()) {
+    use std::io::Write;
+    const NOTES: &str = "last-run.txt";
+    let Some(dir) = folder().filter(|dir| fs::create_dir_all(dir).is_ok()) else { return run() };
+    let path = dir.join(NOTES);
+    let _ = fs::write(&path, format!("STARTED, version {}\n", env!("CARGO_PKG_VERSION")));
+    let add = move |text: &str| {
+        if let Ok(mut file) = fs::OpenOptions::new().append(true).open(&path) {
+            let _ = writeln!(file, "{text}");
+        }
+    };
+    let (note, usual) = (add.clone(), std::panic::take_hook());
+    std::panic::set_hook(Box::new(move |what| {
+        note(&format!("CRASHED: {what}\n{}", std::backtrace::Backtrace::force_capture()));
+        usual(what);
+    }));
+    run();
+    add("ENDED as it should");
+}

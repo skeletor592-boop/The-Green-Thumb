@@ -6,28 +6,33 @@
 // `Interaction`: Bevy means to replace it in a later version. It works as ever in this one.
 #![allow(deprecated)]
 
-pub mod coop;
+mod coop;
 mod face;
-pub mod film;
+mod files;
+mod film;
+mod folk;
 mod game;
-pub mod folk;
 mod grain;
 mod hands;
-pub mod house;
+mod house;
 mod keys;
-pub mod lesson;
-pub mod light;
+mod lesson;
+mod light;
+mod menu;
 mod net;
-pub mod plants;
-pub mod play;
+mod plants;
+mod play;
 mod scene;
-pub mod shape;
+mod settings;
+mod shape;
 #[cfg(feature = "audio")]
 mod sound;
+#[cfg(test)]
+mod testing;
 
 use bevy::prelude::*;
 
-pub use game::with_notes;
+pub use files::with_notes;
 
 /// Runs the game until it is left.
 pub fn run() {

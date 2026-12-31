@@ -200,21 +200,14 @@ impl Lesson {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::play::Wish;
+    use crate::{game::Home, play::Wish, testing::{home, look_from}};
 
     const FRAME: f32 = 1.0 / 60.0;
 
-    fn look(p: &mut Play, from: Vec3, at: Vec3) {
-        p.feet = from;
-        let d = (at - p.eye()).normalize();
-        (p.yaw, p.pitch) = ((-d.x).atan2(-d.z), d.y.asin());
-    }
-
     #[test]
     fn somebody_who_does_as_they_are_told_gets_through() {
-        let house = House::new();
-        let light = Light::bake(&house);
-        let (mut lesson, mut p) = Lesson::begin(&house, &light);
+        let Home { house, light } = home();
+        let (mut lesson, mut p) = Lesson::begin(house, light);
         let (from, spot) = (Vec3::new(10.5, 0.0, 1.5), Vec3::new(10.6, 0.62, 0.5));
         let mut seen = Vec::new();
         let mut frames = 0;
@@ -232,28 +225,28 @@ mod tests {
                 match step {
                     Step::Look => w.turn.x = 0.05,
                     Step::Walk => w.walk.y = if frames / 60 % 2 == 0 { 1.0 } else { -1.0 },
-                    Step::Card => look(&mut p, from, pot),
+                    Step::Card => look_from(&mut p, from, pot),
                     Step::Lamp => w.lamp = fresh,
                     Step::Time => w.faster = p.speed < 2,
-                    Step::Harvest => { look(&mut p, from, pot); w.harvest = true }
+                    Step::Harvest => { look_from(&mut p, from, pot); w.harvest = true }
                     Step::Over => w.used = true,
                     Step::Refill => {
                         let tap = (house.taps[0].0 + house.taps[0].1) * 0.5;
                         p.tool = Tool::Water;
-                        look(&mut p, Vec3::new(tap.x, 0.0, tap.z - 1.0), tap);
+                        look_from(&mut p, Vec3::new(tap.x, 0.0, tap.z - 1.0), tap);
                         w = hold;
                     }
                     _ => {
                         let tool = match step { Step::Place => Tool::Pots, Step::Fill => Tool::Soil, Step::Sow => Tool::Seeds, Step::Water => Tool::Water, _ => Tool::Hands };
                         if p.tool != tool { p.tool = tool }
                         let at = if step == Step::Place || p.pots.is_empty() { spot } else { pot };
-                        look(&mut p, from, at);
+                        look_from(&mut p, from, at);
                         w = Wish { used: frames % 30 == 0, ..hold };
                         w.using = step != Step::Water || p.pots.iter().all(|x| x.wet < 0.6);
                     }
                 }
             }
-            p.step(&w, &house, &light, FRAME);
+            p.step(&w, house, light, FRAME);
             on = lesson.watch(&mut p, w.used, FRAME);
             frames += 1;
             assert!(frames < 60 * 180, "stuck at {step:?}");
@@ -263,9 +256,8 @@ mod tests {
 
     #[test]
     fn a_pot_that_is_taken_away_is_asked_for_again() {
-        let house = House::new();
-        let light = Light::bake(&house);
-        let (mut lesson, mut p) = Lesson::begin(&house, &light);
+        let Home { house, light } = home();
+        let (mut lesson, mut p) = Lesson::begin(house, light);
         lesson.go(5, &mut p);
         assert_eq!(lesson.step(), Step::Water);
         assert!(lesson.watch(&mut p, false, FRAME));

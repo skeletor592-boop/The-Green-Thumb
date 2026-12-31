@@ -4,7 +4,8 @@
 
 use crate::{
     coop::{Hears, Hosting, MOST_PEOPLE, Says, VERSION, Visiting},
-    game::{Ask, Company, Game, Home, Near, Page},
+    game::{Ask, Company, Game, Home, Near},
+    menu::Page,
 };
 use bevy::{platform::cell::SyncCell, prelude::*};
 use oz_net::{
@@ -383,13 +384,7 @@ fn search(game: &mut Game, net: &mut Net, dt: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{house::House, light::Light, play::{Tool, Wish}};
-
-    fn home() -> Home {
-        let house = House::new();
-        let light = Light::bake(&house);
-        Home { house, light }
-    }
+    use crate::{play::{Tool, Wish}, testing::{home, look_from}};
 
     /// Two games on one machine, over a real socket.
     #[test]
@@ -397,25 +392,25 @@ mod tests {
         const FRAME: f32 = 1.0 / 60.0;
         let home = home();
         let start = |name: &str| {
-            let mut g = Game::open(&home);
+            let mut g = Game::open(home);
             g.end_film();
             (g.begun, g.shared.name) = (true, name.into());
             (g, Net::default())
         };
         let ((mut a, mut an), (mut b, mut bn)) = (start("ANN"), start("BEN"));
         a.coop.ask = Some(Ask::Host { online: false });
-        frame(&mut a, &mut an, &home, FRAME);
+        frame(&mut a, &mut an, home, FRAME);
         assert_eq!(a.coop.state, Company::HostingLocal, "{}", a.coop.says);
         let Line::Host(hosted) = an.line.get() else { panic!("no house is open") };
         b.coop.ask = Some(Ask::Join(format!("127.0.0.1:{}", hosted.port)));
         let play = |a: &mut Game, an: &mut Net, b: &mut Game, bn: &mut Net, w: Wish, frames: usize| {
             for _ in 0..frames {
                 a.play.step(&Wish::default(), &home.house, &home.light, FRAME);
-                frame(a, an, &home, FRAME);
+                frame(a, an, home, FRAME);
                 if b.coop.state == Company::Visiting {
                     b.play.step(&w, &home.house, &home.light, FRAME);
                 }
-                frame(b, bn, &home, FRAME);
+                frame(b, bn, home, FRAME);
                 std::thread::sleep(Duration::from_millis(3));
             }
         };
@@ -426,9 +421,7 @@ mod tests {
         let id = b.play.pots.iter().find(|p| p.at.y == 0.0).expect("it").id;
         let wet = |g: &Game| g.play.pots.iter().find(|p| p.id == id).expect("it").wet;
         let before = wet(&a);
-        b.play.feet = Vec3::new(1.2, 0.0, 4.86);
-        let d = (Vec3::new(0.42, 0.25, 4.62) - b.play.eye()).normalize();
-        (b.play.yaw, b.play.pitch) = ((-d.x).atan2(-d.z), d.y.asin());
+        look_from(&mut b.play, Vec3::new(1.2, 0.0, 4.86), Vec3::new(0.42, 0.25, 4.62));
         play(&mut a, &mut an, &mut b, &mut bn, Wish { tool: Some(Tool::Water), using: true, used: true, ..Wish::default() }, 60);
         play(&mut a, &mut an, &mut b, &mut bn, Wish::default(), 60);
         assert!(wet(&a) > before + 0.05 && (wet(&a) - wet(&b)).abs() < 0.03, "{before} {} {}", wet(&a), wet(&b));

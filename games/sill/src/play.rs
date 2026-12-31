@@ -2,13 +2,18 @@
 //! [`Play::step`] takes what the player means to do and moves everything on.
 
 use crate::{
-    coop::{Act, Person, SEAT_SHIFT, rounded},
+    coop::{Act, Person, rounded},
     house::{HIGH, House, Room, Solid, cast, enters},
     light::Light,
     plants::{PotKind, Species},
     shape::{mix, smooth},
 };
 use glam::{Vec2, Vec3};
+
+mod guests;
+mod keep;
+#[cfg(test)]
+mod tests;
 
 /// Seconds a day takes at the usual speed.
 pub const DAY: f32 = 240.0;
@@ -25,7 +30,7 @@ pub const DRY: f32 = 0.13;
 /// Over this it is a swamp.
 pub const SWAMP: f32 = 1.08;
 /// The most water a pot takes.
-const BRIMFUL: f32 = 1.3;
+pub const BRIMFUL: f32 = 1.3;
 /// The hour a night's sleep ends.
 const MORNING: f32 = 7.0;
 
@@ -309,104 +314,6 @@ impl Play {
         pot.at = rounded(pot.at);
         pot.find_light(house, light);
         self.pots.push(pot);
-    }
-
-    /// Becomes somebody at a seat of another house.
-    pub fn visit(&mut self, seat: u8) {
-        (self.guest, self.next_id) = (true, (seat as u32) << SEAT_SHIFT);
-        // Not all in one spot.
-        self.feet.x += seat as f32 * 0.7;
-    }
-
-    pub fn body(&self) -> Body {
-        Body { feet: self.feet, yaw: self.yaw, pitch: self.pitch, crouched: self.crouched > 0.5, tool: if self.carried.is_some() { Tool::Hands } else { self.tool }, pours: self.pours }
-    }
-
-    /// What somebody at another seat carries.
-    pub fn held_by(&self, seat: u8) -> Option<Pot> {
-        self.lifted.iter().find(|l| l.0 == seat).map(|l| l.1.clone())
-    }
-
-    /// Whoever carried it has gone: it stands where it stood.
-    pub fn put_back(&mut self, seat: u8, house: &House, light: &Light) {
-        while let Some(i) = self.lifted.iter().position(|l| l.0 == seat) {
-            let (_, mut pot, from) = self.lifted.remove(i);
-            pot.at = self.home_for(pot.kind, from, house);
-            self.stand(pot, house, light);
-        }
-    }
-
-    /// Somebody at another seat did something. What cannot be is left undone, and they will hear
-    /// how the house really is.
-    pub fn done_by(&mut self, seat: u8, act: Act, house: &House, light: &Light) {
-        // A step or two apart, two people may see a place a little differently.
-        const NEAR: f32 = 0.1;
-        let there = |p: &Self, id: u32| p.pots.iter().position(|x| x.id == id);
-        let taken = |p: &Self, id: u32| there(p, id).is_some() || p.lifted.iter().any(|l| l.1.id == id) || p.carried.as_ref().is_some_and(|c| c.pot.id == id);
-        let part = |x: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
-        match act {
-            Act::Put { id, kind, at } => {
-                if id >> SEAT_SHIFT == seat as u32 && !taken(self, id) && self.pots.len() < MOST_POTS && let Some(at) = self.fits(kind, at, house).ok().filter(|to| to.distance(at) < NEAR) {
-                    self.stand(Pot { id, kind, at, soil: 0.0, wet: 0.0, plant: None, light: 0.0, toward: Vec3::Z }, house, light);
-                }
-            }
-            Act::Soil { id, by } => {
-                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.plant.is_none()) {
-                    p.soil = (p.soil + part(by)).min(1.0);
-                }
-            }
-            Act::Water { id, by } => {
-                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id) {
-                    p.wet = (p.wet + part(by)).min(BRIMFUL);
-                }
-            }
-            Act::Sow { id, species, seed } => {
-                // (Soil is told in round numbers.)
-                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.plant.is_none() && p.soil > SOIL_FOR_SEED - 0.02) {
-                    p.plant = Some(Plant::new(species, 0.0, seed));
-                }
-            }
-            Act::Lift { id } => {
-                if let Some(i) = there(self, id).filter(|_| self.held_by(seat).is_none()) {
-                    let pot = self.pots.remove(i);
-                    self.lifted.push((seat, pot.clone(), pot.at));
-                }
-            }
-            Act::Down { id, at } => {
-                if let Some(i) = self.lifted.iter().position(|l| l.0 == seat && l.1.id == id) {
-                    let (_, mut pot, from) = self.lifted.remove(i);
-                    pot.at = self.fits(pot.kind, at, house).ok().filter(|to| to.distance(at) < NEAR).unwrap_or_else(|| self.home_for(pot.kind, from, house));
-                    self.stand(pot, house, light);
-                }
-            }
-            Act::Harvest { id } => {
-                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id).and_then(|p| p.plant.as_mut()) && let Some((_, back)) = p.ripe() {
-                    (p.age, p.told_grown) = (back, false);
-                    self.harvests += 1;
-                }
-            }
-            Act::Remove { id } => {
-                if let Some(i) = there(self, id) && self.pots[i].plant.take().is_none() {
-                    self.pots.remove(i);
-                }
-            }
-            Act::RestorePot(pot) => {
-                if !taken(self, pot.id) && self.pots.len() < MOST_POTS && let Some(at) = self.fits(pot.kind, pot.at, house).ok().filter(|to| to.distance(pot.at) < NEAR) {
-                    self.stand(Pot { at, soil: part(pot.soil), wet: pot.wet.clamp(0.0, BRIMFUL), ..pot }, house, light);
-                }
-            }
-            Act::RestorePlant(id, plant) => {
-                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.plant.is_none()) {
-                    p.plant = Some(plant);
-                }
-            }
-            Act::Lamp(room, on) => {
-                self.lamps.retain(|r| *r != room);
-                if on && room.lamp().is_some() {
-                    self.lamps.push(room);
-                }
-            }
-        }
     }
 
     pub fn hour(&self) -> f32 {
@@ -887,63 +794,6 @@ impl Play {
         }
     }
 
-    /// Everything worth keeping, as text.
-    pub fn save(&self) -> String {
-        let mut out = format!("version=1\ntime={}\ncan={}\nharvests={}\nat={},{},{},{}\n", self.time, self.can, self.harvests, self.feet.x, self.feet.z, self.yaw, self.pitch);
-        for r in &self.lamps {
-            out += &format!("lamp={}\n", Room::ALL.iter().position(|x| x == r).unwrap_or(0));
-        }
-        // What is carried goes back to where it was.
-        let carried = self.carried.as_ref().map(|c| Pot { at: c.from, ..c.pot.clone() });
-        let lifted: Vec<Pot> = self.lifted.iter().map(|(_, pot, from)| Pot { at: *from, ..pot.clone() }).collect();
-        for p in self.pots.iter().chain(&carried).chain(&lifted) {
-            let kind = PotKind::ALL.iter().position(|k| *k == p.kind).unwrap_or(0);
-            out += &format!("pot={kind},{},{},{},{},{}", p.at.x, p.at.y, p.at.z, p.soil, p.wet);
-            if let Some(x) = &p.plant {
-                out += &format!(",{},{},{},{},{},{}", x.species.def().id, x.age, x.health, x.leggy, x.seed, x.dead as u8);
-            }
-            out.push('\n');
-        }
-        out
-    }
-
-    /// Reads that again. What is odd in it is left out.
-    pub fn load(text: &str, house: &House, light: &Light) -> Option<Self> {
-        let mut lines = text.lines().filter_map(|l| l.split_once('='));
-        if lines.next() != Some(("version", "1")) {
-            return None;
-        }
-        let mut p = Self::new(house, light);
-        p.pots.clear();
-        let number = |s: &str| s.parse::<f32>().ok().filter(|x| x.is_finite());
-        for (key, value) in lines {
-            let parts: Vec<&str> = value.split(',').collect();
-            let all: Vec<f32> = parts.iter().map_while(|s| number(s)).collect();
-            match (key, all.as_slice()) {
-                ("time", [t]) => p.time = t.max(1.0),
-                ("can", [c]) => p.can = c.clamp(0.0, 1.0),
-                ("harvests", [n]) => p.harvests = *n as u32,
-                ("at", [x, z, yaw, pitch]) => (p.feet, p.yaw, p.pitch) = (Vec3::new(x.clamp(0.35, 12.65), 0.0, z.clamp(0.35, 13.05)), *yaw, pitch.clamp(-1.5, 1.5)),
-                ("lamp", [n]) => p.lamps.extend(Room::ALL.get(*n as usize).filter(|r| r.lamp().is_some())),
-                ("pot", [kind, x, y, z, soil, wet]) if p.pots.len() < MOST_POTS => {
-                    let Some(kind) = PotKind::ALL.get(*kind as usize) else { continue };
-                    let mut pot = p.fresh(*kind, Vec3::new(*x, *y, *z));
-                    (pot.soil, pot.wet) = (soil.clamp(0.0, 1.0), wet.clamp(0.0, BRIMFUL));
-                    if let [_, _, _, _, _, _, id, age, health, leggy, seed, dead] = parts.as_slice() {
-                        let whole = |s: &str| number(s).map(|x| x.clamp(0.0, 1.0));
-                        if let (Some(species), Some(age), Some(health), Some(leggy), Ok(seed)) = (Species::by_id(id), whole(age), whole(health), whole(leggy), seed.parse()) {
-                            pot.plant = Some(Plant { health, leggy, dead: *dead == "1", ..Plant::new(species, age, seed) });
-                        }
-                    }
-                    // The furniture may have been moved since.
-                    pot.at = p.home_for(pot.kind, pot.at, house);
-                    p.stand(pot, house, light);
-                }
-                _ => {}
-            }
-        }
-        Some(p)
-    }
 }
 
 impl Plant {
@@ -1001,170 +851,4 @@ pub fn damp(wet: f32) -> &'static str {
 pub fn seen(light: &Light, eye: Vec3, ahead: Vec3) -> f32 {
     let level = light.falls(eye, ahead).dot(Vec3::new(0.3, 0.55, 0.15));
     mix(level, light.falls(eye, Vec3::Y).dot(Vec3::new(0.3, 0.55, 0.15)), 0.4)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::OnceLock;
-
-    fn world() -> &'static (House, Light) {
-        static WORLD: OnceLock<(House, Light)> = OnceLock::new();
-        WORLD.get_or_init(|| { let h = House::new(); let l = Light::bake(&h); (h, l) })
-    }
-
-    fn look_at(p: &mut Play, at: Vec3) {
-        let d = (at - p.eye()).normalize();
-        (p.yaw, p.pitch) = ((-d.x).atan2(-d.z), d.y.asin());
-    }
-
-    fn go(p: &mut Play, w: Wish, frames: usize) {
-        let (h, l) = world();
-        for i in 0..frames {
-            p.step(&Wish { used: w.used && i == 0, ..w }, h, l, 1.0 / 60.0);
-        }
-    }
-
-    fn with(tool: Tool) -> Wish {
-        Wish { tool: Some(tool), ..Default::default() }
-    }
-    const HOLD: Wish = Wish { using: true, used: true, turn: Vec2::ZERO, walk: Vec2::ZERO, hurry: false, crouch: false, tool: None, tool_by: 0, kind_by: 0, harvest: false, remove: false, undo: false, lamp: false, faster: false, sleep: false };
-
-    #[test]
-    fn from_an_empty_table_to_ripe_tomatoes() {
-        let (h, l) = world();
-        let mut p = Play::new(h, l);
-        let spot = Vec3::new(8.7, 0.86, 3.2);
-        p.feet = Vec3::new(8.8, 0.0, 2.1);
-        look_at(&mut p, spot);
-        go(&mut p, with(Tool::Pots), 1);
-        assert!(p.ghost.is_some_and(|g| g.fits), "{}", p.hint);
-        go(&mut p, HOLD, 1);
-        let id = p.pots.last().expect("a pot").id;
-        assert_eq!(p.pots.len(), 4);
-        // Soil first, then a seed: not the other way round.
-        go(&mut p, Wish { tool: Some(Tool::Seeds), kind_by: 1, ..Default::default() }, 1);
-        look_at(&mut p, spot + Vec3::Y * 0.1);
-        go(&mut p, HOLD, 1);
-        assert!(p.pot(id).expect("it").plant.is_none() && p.aim == Some(id), "{}", p.hint);
-        go(&mut p, with(Tool::Soil), 1);
-        go(&mut p, HOLD, 120);
-        assert_eq!(p.pot(id).expect("it").soil, 1.0);
-        go(&mut p, with(Tool::Seeds), 1);
-        p.seed_kind = 1;
-        go(&mut p, HOLD, 1);
-        assert_eq!(p.pot(id).expect("it").plant.as_ref().expect("sown").species, Species::Tomato);
-        go(&mut p, with(Tool::Water), 1);
-        go(&mut p, HOLD, 90);
-        assert!(p.pot(id).expect("it").wet > 0.5 && p.can < 1.0);
-        for hour in 0..24 * 13 {
-            p.time += 1.0 / 24.0;
-            p.grow(1.0 / 24.0);
-            let pot = p.pots.iter_mut().find(|x| x.id == id).expect("it");
-            if hour % 12 == 0 && pot.wet < 0.4 { pot.wet = 0.9 }
-        }
-        let plant = p.pot(id).expect("it").plant.clone().expect("alive");
-        assert!(plant.age >= 1.0 && plant.health > 0.9 && !plant.dead, "{plant:?} in light {}", p.pot(id).expect("it").light);
-        go(&mut p, Wish { harvest: true, ..Default::default() }, 1);
-        assert_eq!((p.harvests, p.pot(id).expect("it").plant.as_ref().map(|x| x.age < 0.8)), (1, Some(true)));
-    }
-
-    #[test]
-    fn a_forgotten_plant_wilts_and_dies_and_a_dark_one_is_drawn_out() {
-        let (h, l) = world();
-        let mut p = Play::new(h, l);
-        for (at, wet) in [(Vec3::new(10.0, 0.75, 6.6), 0.3), (Vec3::new(3.0, 0.0, 3.6), 0.9)] {
-            let mut pot = p.fresh(PotKind::White, at);
-            (pot.soil, pot.wet, pot.plant) = (1.0, wet, Some(Plant::new(Species::Basil, 0.2, 1)));
-            p.stand(pot, h, l);
-        }
-        for _ in 0..24 * 3 { p.grow(1.0 / 24.0); p.pots[4].wet = 0.7 }
-        assert!(p.pots[3].wilt() > 0.6);
-        for _ in 0..24 * 4 { p.time += 1.0 / 24.0; p.grow(1.0 / 24.0); p.pots[4].wet = 0.7 }
-        assert!(p.pots[3].plant.as_ref().is_some_and(|x| x.dead), "{:?}", p.pots[3]);
-        let dark = p.pots[4].plant.as_ref().expect("alive");
-        assert!(!dark.dead && dark.leggy > 0.1 && dark.age < 0.9, "{dark:?} {}", p.pots[4].light);
-    }
-
-    #[test]
-    fn pots_are_carried_with_all_that_is_in_them() {
-        let (h, l) = world();
-        let mut p = Play::new(h, l);
-        p.feet = Vec3::new(1.2, 0.0, 4.86);
-        look_at(&mut p, Vec3::new(0.42, 0.25, 4.62));
-        go(&mut p, with(Tool::Hands), 1);
-        go(&mut p, HOLD, 1);
-        assert!(p.carried.is_some() && p.pots.len() == 2, "{}", p.hint);
-        // Saved in the hand, it goes back to where it was.
-        let back = Play::load(&p.save(), h, l).expect("a save");
-        assert!(back.pots.iter().any(|x| x.at == Vec3::new(0.42, 0.0, 4.62) && x.plant.is_some()));
-        look_at(&mut p, Vec3::new(2.9, 0.0, 4.86));
-        go(&mut p, Wish::default(), 1);
-        go(&mut p, HOLD, 1);
-        assert!(p.carried.is_none() && p.pots.len() == 3 && p.pots[2].plant.is_some(), "{}", p.hint);
-    }
-
-    #[test]
-    fn pots_from_before_the_furniture_moved_find_a_place() {
-        let (h, l) = world();
-        // In the middle of the sofa, where a table is no more, and in a doorway.
-        let old = "version=1\npot=0,2,0,5.6,1,0.5\npot=2,3.3,0.4,7,1,0.5\npot=4,4,0,4,1,0.5";
-        let p = Play::load(old, h, l).expect("a save");
-        assert_eq!(p.pots.len(), 3);
-        for (i, pot) in p.pots.iter().enumerate() {
-            let rest = Play { pots: p.pots.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, x)| x.clone()).collect(), ..Play::new(h, l) };
-            assert!(rest.fits(pot.kind, pot.at, h).is_ok_and(|to| to.distance(pot.at) < 0.05), "{pot:?}");
-        }
-        assert!(p.fits(PotKind::Stone, Vec3::new(4.0, 0.0, 4.3), h).is_err_and(|why| why.contains("DOORWAY")));
-    }
-
-    #[test]
-    fn a_save_comes_back_as_it_was() {
-        let (h, l) = world();
-        let mut p = Play::new(h, l);
-        p.lamps.push(Room::Kitchen);
-        p.time = 5.25;
-        let q = Play::load(&p.save(), h, l).expect("a save");
-        assert_eq!((q.time, &q.lamps, q.pots.len()), (5.25, &p.lamps, p.pots.len()));
-        assert!(q.pots.iter().zip(&p.pots).all(|(a, b)| (a.kind, a.at, a.soil, &a.plant.as_ref().map(|x| (x.species, x.age, x.seed))) == (b.kind, b.at, b.soil, &b.plant.as_ref().map(|x| (x.species, x.age, x.seed)))));
-        assert!(Play::load("nonsense", h, l).is_none());
-        assert!(Play::load("version=1\npot=99,NaN\npot=1,2\nlamp=77", h, l).is_some_and(|p| p.pots.is_empty()));
-    }
-
-    #[test]
-    fn nobody_walks_through_walls() {
-        let (h, l) = world();
-        let mut p = Play::new(h, l);
-        let mut turn = crate::shape::Dice::new(8);
-        for i in 0..60 * 90 {
-            let w = Wish { walk: Vec2::Y, hurry: true, turn: if i % 40 == 0 { Vec2::new(turn.roll() * 3.0 - 1.5, 0.0) } else { Vec2::ZERO }, ..Default::default() };
-            p.step(&w, h, l, 1.0 / 60.0);
-            let inside = h.solids.iter().any(|s| s.hi.y > 0.2 && s.lo.y < 1.7 && p.feet.x > s.lo.x && p.feet.x < s.hi.x && p.feet.z > s.lo.z && p.feet.z < s.hi.z);
-            assert!(!inside, "{:?}", p.feet);
-        }
-    }
-
-    #[test]
-    fn pots_go_only_where_they_can_stand() {
-        let (h, l) = world();
-        let p = Play::new(h, l);
-        assert!(p.fits(PotKind::White, Vec3::new(10.0, 0.75, 6.7), h).is_ok());
-        assert!(p.fits(PotKind::White, Vec3::new(10.0, 1.4, 6.7), h).is_err(), "in the air");
-        assert!(p.fits(PotKind::Terracotta, Vec3::new(9.0, 0.86, 3.2), h).is_err(), "where one stands");
-        // Too near a wall it moves off it.
-        let at = p.fits(PotKind::White, Vec3::new(0.2, 0.6, 7.0), h).expect("the cabinet");
-        assert!(at.x > 0.2);
-        // Every window sill holds a small pot.
-        for at in [Vec3::new(0.24, 0.905, 2.0), Vec3::new(2.5, 0.905, 0.24), Vec3::new(10.0, 0.755, 0.24), Vec3::new(12.78, 0.755, 2.0), Vec3::new(1.6, 0.755, 9.78)] {
-            assert!(p.fits(PotKind::Terracotta, at, h).is_ok(), "{at:?}");
-        }
-    }
-
-    #[test]
-    fn steps_sound_like_the_floor() {
-        let house = House::new();
-        for (x, z, floor) in [(2.0, 7.0, Floor::Rug), (5.5, 5.0, Floor::Boards), (6.5, 3.0, Floor::Tiles), (10.0, 2.5, Floor::Tiles), (6.0, 12.0, Floor::Boards)] {
-            assert_eq!(Floor::at(Vec3::new(x, 0.0, z), &house), floor, "{x} {z}");
-        }
-    }
 }

@@ -1,0 +1,542 @@
+//! The menu: its pages, what stands in them, and what happens when a row is pressed. How it looks
+//! is in `face/menu.rs`.
+
+use crate::{
+    coop::{MOST_PEOPLE, NAME, name_of},
+    files,
+    game::{Ask, Company, Game, Home, NAME_OF_GAME},
+    keys::Do,
+    settings::{BRIGHTNESS, Shadows, VIEWS},
+};
+use bevy::prelude::*;
+use oz_input::actions::{Action, ActionMap};
+
+/// The most rows any page has.
+pub const MOST_ROWS: usize = 6 + Do::ALL.len();
+/// How many stand under one another before a new column begins.
+pub const COLUMN: usize = 14;
+/// The most a list that drops down can hold.
+pub const MOST_PICKS: usize = 12;
+/// Games on the local network that are listed.
+const MOST_FOUND: usize = 6;
+
+/// The pages of the menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Main,
+    Files(Why),
+    Coop,
+    Graphics,
+    Sound,
+    Controls,
+}
+
+/// What a save file is chosen for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Why {
+    New,
+    Save,
+    Load,
+}
+
+impl Page {
+    pub fn title(self) -> &'static str {
+        match self {
+            Page::Main => NAME_OF_GAME,
+            Page::Files(Why::New) => "NEW GAME",
+            Page::Files(Why::Save) => "SAVE GAME",
+            Page::Files(Why::Load) => "LOAD GAME",
+            Page::Coop => "CO-OP",
+            Page::Graphics => "GRAPHICS",
+            Page::Sound => "SOUND",
+            Page::Controls => "CONTROLS",
+        }
+    }
+}
+
+/// The rows of the menu, on whichever page.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Row {
+    Continue,
+    New,
+    /// A save file by its number, and one that is not there yet.
+    File(usize),
+    NewFile,
+    Open(Page),
+    /// A house to practise in; and while there, on to the next step, or out.
+    Lesson,
+    SkipStep,
+    EndLesson,
+    Intro,
+    Exit,
+    Fullscreen,
+    Vsync,
+    Resolution,
+    Smooth,
+    Shadows,
+    Corners,
+    Edges,
+    Glow,
+    View,
+    Brightness,
+    IntroFirst,
+    Master,
+    Effects,
+    Nature,
+    LookSpeed,
+    Upside,
+    Bind(Do),
+    /// What cannot be changed, but should be known: looking round, and the menu.
+    Always(Fixed),
+    Defaults,
+    HostOnline,
+    HostLocal,
+    /// The code that lets friends in. Pressed, it is copied.
+    Code,
+    /// Typed in: a friend's code, and the player's own name.
+    Join,
+    Called,
+    /// A game that was found on the local network.
+    Found(usize),
+    /// Ends playing together, or trying to.
+    Part,
+    Back,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fixed {
+    Look,
+    Menu,
+}
+
+impl Row {
+    /// Whether left and right change it.
+    fn turns(self) -> bool {
+        self.slides() || matches!(self, Row::LookSpeed | Row::Upside)
+    }
+
+    /// Whether it is a slider.
+    pub fn slides(self) -> bool {
+        matches!(self, Row::Master | Row::Effects | Row::Nature)
+    }
+
+    /// Whether it is typed in.
+    pub fn typed(self) -> bool {
+        matches!(self, Row::Join | Row::Called)
+    }
+
+    pub fn title(self, g: &Game) -> String {
+        match self {
+            Row::Continue if g.coop.together() => "BACK TO THE HOUSE".into(),
+            Row::Continue if g.lesson.is_some() => "BACK TO THE TUTORIAL".into(),
+            Row::Continue => "CONTINUE GAME".into(),
+            Row::New => "NEW GAME".into(),
+            Row::File(slot) if g.sure && g.rows().get(g.row) == Some(&self) => format!("SURE? SAVE {slot} WILL BE LOST"),
+            Row::File(slot) => {
+                let now = if g.begun && g.settings.slot == slot { " (NOW)" } else { "" };
+                let verb = match g.page {
+                    Page::Files(Why::New) => "OVERWRITE ",
+                    Page::Files(Why::Save) if now.is_empty() => "OVERWRITE ",
+                    _ => "",
+                };
+                format!("{verb}SAVE {slot}{now}")
+            }
+            Row::NewFile => "NEW SAVE FILE".into(),
+            Row::Open(Page::Files(Why::Save)) => "SAVE GAME".into(),
+            Row::Open(Page::Files(_)) => "LOAD GAME".into(),
+            Row::Open(Page::Coop) => "CO-OP".into(),
+            Row::Open(Page::Graphics) => "GRAPHICS SETTINGS".into(),
+            Row::Open(Page::Sound) => "SOUND SETTINGS".into(),
+            Row::Open(_) => "CONTROLS".into(),
+            Row::Lesson => "TUTORIAL".into(),
+            Row::SkipStep => "SKIP THIS STEP".into(),
+            Row::EndLesson => "END TUTORIAL".into(),
+            Row::Intro => "WATCH INTRO".into(),
+            // With a shelf of games to go back to, that is where it leads.
+            Row::Exit if oz_shell::launched() => oz_shell::quit_label().into(),
+            Row::Exit => "EXIT GAME".into(),
+            Row::Fullscreen => "DISPLAY MODE".into(),
+            Row::Vsync => "VSYNC".into(),
+            Row::Resolution => "RESOLUTION".into(),
+            Row::Smooth => "KEEP IT SMOOTH".into(),
+            Row::Shadows => "SHADOWS".into(),
+            Row::Corners => "SOFT CORNERS".into(),
+            Row::Edges => "SMOOTH EDGES".into(),
+            Row::Glow => "GLOW".into(),
+            Row::View => "FIELD OF VIEW".into(),
+            Row::Brightness => "BRIGHTNESS".into(),
+            Row::IntroFirst => "INTRO AT START".into(),
+            Row::Master => "MASTER VOLUME".into(),
+            Row::Effects => "TOOLS AND STEPS".into(),
+            Row::Nature => "BIRDS AND AIR".into(),
+            Row::LookSpeed => "LOOK SPEED".into(),
+            Row::Upside => "INVERT LOOK".into(),
+            Row::Bind(what) => what.title().into(),
+            Row::Always(Fixed::Look) => "LOOK AROUND".into(),
+            Row::Always(Fixed::Menu) => "MENU".into(),
+            Row::Defaults => "RESET CONTROLS".into(),
+            Row::HostOnline => "HOST ONLINE".into(),
+            Row::HostLocal => "HOST ON LOCAL NETWORK".into(),
+            Row::Code if g.coop.state == Company::HostingLocal => "ADDRESS (PRESS TO COPY)".into(),
+            Row::Code => "INVITE CODE (PRESS TO COPY)".into(),
+            Row::Join => "JOIN WITH A CODE".into(),
+            Row::Called => "YOUR NAME".into(),
+            Row::Found(i) => g.coop.found.get(i).map_or(String::new(), |f| format!("JOIN {}", f.name)),
+            Row::Part => match g.coop.state {
+                Company::Joining => "CANCEL",
+                Company::Visiting => "LEAVE THE HOUSE",
+                _ => "END CO-OP",
+            }.into(),
+            Row::Back => "BACK".into(),
+        }
+    }
+
+    /// What it is set to; empty for what is only pressed.
+    pub fn value(self, g: &Game) -> String {
+        if let Some((all, now)) = g.picks(self) {
+            return all.get(now).cloned().unwrap_or_default();
+        }
+        match self {
+            Row::File(slot) => g.saves.iter().find(|s| s.slot == slot).map_or(String::new(), |s| match s.holds {
+                Some((day, plants)) => format!("DAY {day}, {plants} PLANT{}", if plants == 1 { "" } else { "S" }),
+                None => "CANNOT BE READ".into(),
+            }),
+            Row::Master | Row::Effects | Row::Nature => format!("{:.0}%", g.slider(self) * 100.0),
+            Row::LookSpeed => format!("< {:.1} >", g.settings.look_speed),
+            Row::Upside => if g.settings.upside { "< ON >" } else { "< OFF >" }.into(),
+            Row::Bind(what) if g.listening == Some(what) => "PRESS A KEY".into(),
+            Row::Bind(what) => {
+                let names: Vec<String> = [0, 1].into_iter().filter_map(|slot| g.settings.binds.key(what, slot)).map(|b| b.name()).collect();
+                if names.is_empty() { "NONE".into() } else { names.join(" / ") }
+            }
+            Row::Always(Fixed::Look) => "MOUSE".into(),
+            Row::Always(Fixed::Menu) => "ESC".into(),
+            Row::Join | Row::Called if g.typing == Some(self) => {
+                // (The end of it, if it is long.)
+                const SHOWN: usize = 22;
+                format!("{}_", &g.text[g.text.len().saturating_sub(SHOWN)..])
+            },
+            Row::Join => "TYPE IT".into(),
+            Row::Called => g.name(),
+            Row::Code => g.coop.code.clone().unwrap_or_else(|| "...".into()),
+            Row::Found(i) => g.coop.found.get(i).map_or(String::new(), |f| format!("{} OF {MOST_PEOPLE}", f.people)),
+            _ => String::new(),
+        }
+    }
+
+    /// The same on a controller, beside the keys.
+    pub fn pad_value(self, g: &Game) -> String {
+        match self {
+            Row::Bind(what) if g.listening == Some(what) => "OR A BUTTON".into(),
+            Row::Bind(Do::Forward | Do::Back | Do::Left | Do::Right) => "LEFT STICK".into(),
+            Row::Bind(what) => g.settings.binds.pad(what).map_or("-", |b| g.family.label(b)).into(),
+            Row::Always(Fixed::Look) => "RIGHT STICK".into(),
+            Row::Always(Fixed::Menu) => g.family.label(GamepadButton::Start).into(),
+            _ => String::new(),
+        }
+    }
+}
+
+/// The next step up or down. Pressed rather than turned (`by` 0), the least comes after the most.
+fn turn(x: f32, by: i32, each: f32, least: f32, most: f32) -> f32 {
+    let step = if by < 0 { -1.0 } else { 1.0 };
+    let next = ((x + step * each) / each).round() * each;
+    if by == 0 && next > most + 0.001 { least } else { next.clamp(least, most) }
+}
+
+impl Game {
+    fn open_page(&mut self, page: Page, home: &Home) {
+        (self.page, self.row) = (page, 0);
+        self.said.clear();
+        if let Page::Files(why) = page {
+            self.saves = files::saves(home);
+            // To save, the file that is played comes first to hand.
+            let now = Row::File(self.settings.slot);
+            self.row = self.rows().iter().position(|r| why != Why::New && *r == now).unwrap_or(0);
+        }
+    }
+
+    /// A file was pressed on one of the pages for them. Another game is not lost without being asked
+    /// twice.
+    fn press_file(&mut self, slot: usize, sure: bool, home: &Home) {
+        let Page::Files(why) = self.page else { return };
+        let loses = why == Why::New || (why == Why::Save && slot != self.settings.slot);
+        if loses && !sure {
+            self.sure = true;
+        } else {
+            self.take_file(slot, why, home);
+        }
+    }
+
+    /// A file was chosen, new or not.
+    fn take_file(&mut self, slot: usize, why: Why, home: &Home) {
+        match why {
+            Why::New => {
+                self.begin(slot, home);
+                (self.paused, self.page, self.row) = (false, Page::Main, 0);
+            }
+            Why::Save => {
+                self.use_slot(slot);
+                let done = self.save();
+                self.open_page(Page::Main, home);
+                self.said = if done { format!("SAVED IN SAVE {slot}") } else { "IT COULD NOT BE SAVED. IS THE DISK FULL?".into() };
+            }
+            Why::Load => {
+                self.save();
+                match files::load(slot, home) {
+                    Some(play) => {
+                        (self.play, self.fresh, self.begun, self.paused, self.page, self.row) = (play, true, true, false, Page::Main, 0);
+                        self.use_slot(slot);
+                    }
+                    None => self.said = format!("SAVE {slot} CANNOT BE READ"),
+                }
+            }
+        }
+    }
+
+    pub fn rows(&self) -> Vec<Row> {
+        match self.page {
+            Page::Main => {
+                // Neither a new house nor the film while others are here.
+                let (alone, learning) = (!self.coop.together() && self.lesson.is_none(), self.lesson.is_some());
+                [
+                    (self.can_play(), Row::Continue),
+                    (self.begun && !self.is_out(), Row::Open(Page::Files(Why::Save))),
+                    (alone, Row::New),
+                    (alone && !self.saves.is_empty(), Row::Open(Page::Files(Why::Load))),
+                    (learning, Row::SkipStep),
+                    (learning, Row::EndLesson),
+                    (alone, Row::Lesson),
+                    (!learning, Row::Open(Page::Coop)),
+                    (true, Row::Open(Page::Graphics)),
+                    (true, Row::Open(Page::Sound)),
+                    (true, Row::Open(Page::Controls)),
+                    (alone, Row::Intro),
+                    (true, Row::Exit),
+                ].into_iter().filter(|r| r.0).map(|r| r.1).collect()
+            }
+            Page::Files(why) => {
+                let new = (why != Why::Load && self.free_slot().is_some()).then_some(Row::NewFile);
+                new.into_iter().chain(self.saves.iter().map(|s| Row::File(s.slot))).chain([Row::Back]).collect()
+            }
+            Page::Coop => match self.coop.state {
+                Company::Alone => [Row::Called, Row::HostOnline, Row::HostLocal, Row::Join].into_iter().chain((0..self.coop.found.len().min(MOST_FOUND)).map(Row::Found)).chain([Row::Back]).collect(),
+                Company::Joining => vec![Row::Part, Row::Back],
+                Company::Visiting => vec![Row::Continue, Row::Part, Row::Back],
+                _ => vec![Row::Continue, Row::Code, Row::Part, Row::Back],
+            },
+            Page::Graphics => vec![Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::View, Row::Brightness, Row::IntroFirst, Row::Back],
+            Page::Sound => vec![Row::Master, Row::Effects, Row::Nature, Row::Back],
+            Page::Controls => [Row::LookSpeed, Row::Upside].into_iter().chain(Do::ALL.iter().map(|d| Row::Bind(*d))).chain([Row::Always(Fixed::Look), Row::Always(Fixed::Menu), Row::Defaults, Row::Back]).collect(),
+        }
+    }
+
+    /// One page back; from the first, back to the game if there is one.
+    pub fn back(&mut self) {
+        self.sure = false;
+        self.said.clear();
+        if self.page == Page::Main {
+            self.paused = !self.can_play();
+            return;
+        }
+        let from = if self.page == Page::Files(Why::New) { Row::New } else { Row::Open(self.page) };
+        self.page = Page::Main;
+        self.row = self.rows().iter().position(|r| *r == from).unwrap_or(0);
+    }
+
+    /// Up and down the rows, and from column to column where left and right change nothing.
+    pub fn choose(&mut self, down: i32, right: i32) {
+        let many = self.rows().len() as i32;
+        self.sure = false;
+        if right != 0 && many <= COLUMN as i32 {
+            return;
+        }
+        self.row = if right == 0 { (self.row as i32 + down).rem_euclid(many) } else { (self.row as i32 + right * COLUMN as i32).clamp(0, many - 1) } as usize;
+    }
+
+    /// Whether left and right change the chosen row.
+    pub fn turns(&self) -> bool {
+        self.rows().get(self.row).is_some_and(|r| r.turns())
+    }
+
+    /// Presses a row (`by` 0), or turns it a step up or down. True if that leaves the game.
+    pub fn press(&mut self, row: Row, by: i32, home: &Home) -> bool {
+        let sure = std::mem::take(&mut self.sure);
+        // A list that was open is closed by pressing its row again.
+        let open = self.drop.take().map(|d| d.0);
+        if by != 0 && !row.turns() {
+            return false;
+        }
+        if let Some((_, now)) = self.picks(row) {
+            self.drop = (open != Some(row)).then_some((row, now));
+            return false;
+        }
+        if row.slides() {
+            const STEP: f32 = 0.05;
+            if by != 0 {
+                self.slide(row, self.slider(row) + STEP * by as f32);
+            }
+            return false;
+        }
+        match row {
+            Row::Continue => {
+                self.said.clear();
+                self.paused = false;
+            }
+            // With nothing saved yet there is nothing to choose.
+            Row::New if self.saves.is_empty() => self.take_file(1, Why::New, home),
+            Row::New => self.open_page(Page::Files(Why::New), home),
+            Row::NewFile => {
+                if let Some(slot) = self.free_slot() {
+                    self.press_file(slot, true, home);
+                }
+            }
+            Row::File(slot) => self.press_file(slot, sure, home),
+            Row::Open(page) => self.open_page(page, home),
+            Row::Lesson => self.begin_lesson(home),
+            Row::SkipStep => {
+                if let Some(lesson) = &mut self.lesson {
+                    lesson.skip(&mut self.play);
+                    self.paused = false;
+                }
+            }
+            Row::EndLesson => self.go_home(Page::Main),
+            Row::Intro => self.show_film(home),
+            Row::Exit => {
+                self.save();
+                return true;
+            }
+            Row::Back => self.back(),
+            Row::Bind(what) => self.listening = Some(what),
+            Row::LookSpeed => self.settings.look_speed = turn(self.settings.look_speed, by, 0.1, 0.3, 2.5),
+            Row::Upside => self.settings.upside = !self.settings.upside,
+            Row::Defaults => (self.settings.binds, self.settings.look_speed, self.settings.upside) = (ActionMap::default(), 1.0, false),
+            Row::HostOnline | Row::HostLocal => {
+                // Friends come to the house there is, or to a new one.
+                if !self.begun {
+                    self.begin(self.free_slot().unwrap_or(1), home);
+                }
+                self.coop.ask = Some(Ask::Host { online: row == Row::HostOnline });
+            }
+            Row::Code => {
+                if self.coop.code.as_ref().is_some_and(|code| oz_engine::clipboard::copy(code)) {
+                    self.coop.says = "COPIED. SEND IT TO YOUR FRIENDS".into();
+                }
+            }
+            Row::Found(i) => self.coop.ask = self.coop.found.get(i).map(|f| Ask::Join(f.address.clone())),
+            Row::Part => self.coop.ask = Some(Ask::Part),
+            Row::Join | Row::Called => {
+                self.text = if row == Row::Called { self.name() } else { String::new() };
+                self.typing = Some(row);
+            }
+            // Lists and sliders were seen to above; the rest is only there to be read.
+            _ => {}
+        }
+        if row.turns() || row == Row::Defaults {
+            self.keep_settings();
+        }
+        false
+    }
+
+    /// What a row's list holds, and which of it is set; none if it has no list.
+    pub fn picks(&self, row: Row) -> Option<(Vec<String>, usize)> {
+        let p = &self.settings.picture;
+        let on = |yes: bool| (vec!["ON".to_string(), "OFF".to_string()], !yes as usize);
+        let steps = |all: &[f32], now: f32, say: &dyn Fn(f32) -> String| {
+            let near = |x: f32| (x - now).abs();
+            (all.iter().map(|x| say(*x)).collect(), (0..all.len()).min_by(|a, b| near(all[*a]).total_cmp(&near(all[*b]))).unwrap_or(0))
+        };
+        Some(match row {
+            Row::Resolution => {
+                let says = |(i, s): (usize, &(u32, u32))| format!("{} X {}{}", s.0, s.1, if i == 0 { " (MONITOR)" } else { "" });
+                (self.sizes.iter().enumerate().map(says).collect(), p.size.and_then(|s| self.sizes.iter().position(|x| *x == s)).unwrap_or(0))
+            }
+            Row::Fullscreen => (vec!["FULL SCREEN".into(), "WINDOW".into()], !self.full as usize),
+            Row::Vsync => on(self.shared.vsync),
+            Row::Smooth => on(p.smooth),
+            Row::Shadows => (Shadows::ALL.map(|s| s.name().into()).into(), p.shadows as usize),
+            Row::Corners => on(p.corners),
+            Row::Edges => on(p.edges),
+            Row::Glow => on(p.glow),
+            Row::View => steps(&VIEWS, p.view, &|x| format!("{x:.0} DEGREES")),
+            Row::Brightness => steps(&BRIGHTNESS, p.brightness, &|x| if x == 0.0 { "NORMAL".into() } else { format!("{x:+.1}") }),
+            Row::IntroFirst => on(self.settings.intro),
+            _ => return None,
+        })
+    }
+
+    /// Takes something from the list that is open, and closes it.
+    pub fn pick(&mut self, i: usize) {
+        let Some((row, _)) = self.drop.take() else { return };
+        let p = &mut self.settings.picture;
+        let on = i == 0;
+        match row {
+            // (The monitor's own, whichever monitor it is next time.)
+            Row::Resolution => p.size = self.sizes.get(i).copied().filter(|_| i > 0),
+            Row::Fullscreen => self.full = on,
+            Row::Vsync => self.shared.vsync = on,
+            Row::Smooth => p.smooth = on,
+            Row::Shadows => p.shadows = Shadows::ALL.get(i).copied().unwrap_or(p.shadows),
+            Row::Corners => p.corners = on,
+            Row::Edges => p.edges = on,
+            Row::Glow => p.glow = on,
+            Row::View => p.view = VIEWS.get(i).copied().unwrap_or(p.view),
+            Row::Brightness => p.brightness = BRIGHTNESS.get(i).copied().unwrap_or(p.brightness),
+            Row::IntroFirst => self.settings.intro = on,
+            _ => {}
+        }
+        self.keep_settings();
+    }
+
+    /// Up and down in the list that is open.
+    pub fn choose_pick(&mut self, down: i32) {
+        let Some((row, now)) = self.drop else { return };
+        let many = self.picks(row).map_or(1, |p| p.0.len().max(1)) as i32;
+        self.drop = Some((row, (now as i32 + down).rem_euclid(many) as usize));
+    }
+
+    /// How far along a slider is, 0 to 1.
+    pub fn slider(&self, row: Row) -> f32 {
+        match row {
+            Row::Master => self.shared.volume,
+            Row::Effects => self.settings.effects,
+            Row::Nature => self.settings.nature,
+            _ => 0.0,
+        }
+    }
+
+    pub fn slide(&mut self, row: Row, to: f32) {
+        // Whole percents.
+        let to = (to * 100.0).round().clamp(0.0, 100.0) / 100.0;
+        let now = match row {
+            Row::Master => &mut self.shared.volume,
+            Row::Effects => &mut self.settings.effects,
+            Row::Nature => &mut self.settings.nature,
+            _ => return,
+        };
+        if *now != to {
+            (*now, self.slid) = (to, true);
+        }
+    }
+
+    /// Done typing.
+    pub fn typed(&mut self) {
+        match self.typing.take() {
+            Some(Row::Called) => {
+                self.shared.name = name_of(&self.text);
+                self.keep_settings();
+            }
+            Some(_) if !self.text.trim().is_empty() => self.coop.ask = Some(Ask::Join(self.text.trim().into())),
+            _ => {}
+        }
+    }
+
+    /// How much can be typed: a code is short, but a pasted invitation is not.
+    pub fn room_for_text(&self) -> usize {
+        const INVITATION: usize = 400;
+        if self.typing == Some(Row::Called) { NAME } else { INVITATION }
+    }
+}
+
+#[cfg(test)]
+mod tests;

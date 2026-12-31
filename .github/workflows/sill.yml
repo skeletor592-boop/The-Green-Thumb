@@ -12,6 +12,22 @@ permissions:
   contents: read
 
 jobs:
+  check:
+    # The tests, against the real engine; and what the compiler and clippy have to say.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev
+      - name: Tests
+        run: cargo test --locked -p sill
+      - name: Clippy
+        run: cargo clippy --locked -p sill --all-targets
+
   windows:
     runs-on: windows-latest
     steps:
