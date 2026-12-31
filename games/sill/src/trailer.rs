@@ -212,8 +212,8 @@ const SHOTS: [Shot; 20] = [
         hour(g, 13.5);
     } },
     Shot { name: "wide", beats: 4, set: |g, home| { jungle(g, home); spring(g, 9.0, 1.0); }, goes: |g, _, k| {
-        fly(g, [v(5.9, 1.6, 9.2), v(5.2, 1.55, 8.7)], [v(1.0, 1.0, 5.9); 2], k);
-        hour(g, 20.8);
+        fly(g, [v(5.9, 1.6, 9.2), v(5.2, 1.55, 8.7)], [v(1.0, -0.35, 5.9); 2], k);
+        hour(g, 18.9);
         g.play.lamps = Room::ALL.to_vec();
     } },
     Shot { name: "end", beats: 14, set: |g, home| { jungle(g, home); spring(g, 9.0, 1.0); g.play.arrive(Site::Cabin); }, goes: |g, _, k| {
@@ -400,7 +400,7 @@ pub fn direct(mut commands: Commands, home: Res<Home>, curtain: Res<Curtain>, mu
     let now = reel.frame.saturating_sub(SETTLES);
     (game.play.pours, game.play.tool) = (Pours::Nothing, Tool::Hands);
     (shot.goes)(game, now as f32 / FRAMES_A_SECOND as f32, now as f32 / frames as f32);
-    if reel.frame >= SETTLES && now % reel.each == 0 {
+    if reel.frame >= SETTLES && now.is_multiple_of(reel.each) {
         commands.spawn(Screenshot::primary_window()).observe(oz_engine::capture::save_ppm(format!("{folder}/{}_{now:04}.png", shot.name)));
     }
     reel.frame += 1;
