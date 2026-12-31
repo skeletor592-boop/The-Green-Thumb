@@ -384,7 +384,7 @@ fn search(game: &mut Game, net: &mut Net, dt: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{play::{Tool, Wish}, testing::{home, look_from}};
+    use crate::{play::{Pick, Tool, Wish}, testing::{home, look_from}};
 
     /// Two games on one machine, over a real socket.
     #[test]
@@ -422,7 +422,7 @@ mod tests {
         let wet = |g: &Game| g.play.pots.iter().find(|p| p.id == id).expect("it").wet;
         let before = wet(&a);
         look_from(&mut b.play, Vec3::new(1.2, 0.0, 4.86), Vec3::new(0.42, 0.25, 4.62));
-        play(&mut a, &mut an, &mut b, &mut bn, Wish { tool: Some(Tool::Water), using: true, used: true, ..Wish::default() }, 60);
+        play(&mut a, &mut an, &mut b, &mut bn, Wish { pick: Some(Pick { tool: Tool::Water, kind: None }), using: true, used: true, ..Wish::default() }, 60);
         play(&mut a, &mut an, &mut b, &mut bn, Wish::default(), 60);
         assert!(wet(&a) > before + 0.05 && (wet(&a) - wet(&b)).abs() < 0.03, "{before} {} {}", wet(&a), wet(&b));
         // The host closes the house: the guest is back in their own.

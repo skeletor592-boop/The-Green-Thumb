@@ -1,7 +1,7 @@
 //! Several people in one house at once, with every word on its way for a while.
 
 use super::*;
-use crate::{game::Home, play::{Tool, Wish}, shape::Dice, testing::{home, look_from}};
+use crate::{game::Home, play::{Pick, Tool, Wish}, shape::Dice, testing::{home, look_from}};
 use std::collections::VecDeque;
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -98,7 +98,7 @@ impl Table {
 }
 
 fn with(tool: Tool) -> Wish {
-    Wish { tool: Some(tool), ..Default::default() }
+    Wish { pick: Some(Pick { tool, kind: None }), ..Default::default() }
 }
 
 fn hold() -> Wish {
@@ -166,7 +166,7 @@ fn four_people_making_a_mess_still_agree() {
     let mut any = move || {
         let mut w = Wish { turn: glam::Vec2::new(d.roll() * 0.24 - 0.12, d.roll() * 0.1 - 0.05), walk: glam::Vec2::Y, using: d.roll() > 0.4, used: d.roll() > 0.9, ..Default::default() };
         if d.roll() > 0.96 {
-            w.tool = Some(Tool::ALL[(d.roll() * 5.0) as usize % 5]);
+            w.pick = Some(Pick { tool: Tool::ALL[(d.roll() * 5.0) as usize % 5], kind: None });
             w.kind_by = 1;
         }
         (w.remove, w.undo, w.harvest, w.lamp, w.faster) = (d.roll() > 0.995, d.roll() > 0.99, d.roll() > 0.99, d.roll() > 0.997, d.roll() > 0.999);

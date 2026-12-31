@@ -3,7 +3,7 @@
 
 use crate::{
     coop::{Act, Person, rounded},
-    house::{HIGH, House, Room, Solid, cast, enters},
+    house::{HIGH, House, Room, Solid, Tap, cast, enters},
     light::Light,
     plants::{PotKind, Species},
     shape::{mix, smooth},
@@ -24,7 +24,9 @@ const MOST_POTS: usize = 70;
 /// How far an arm reaches, in metres.
 const REACH: f32 = 3.2;
 /// Soil a seed needs, as a part of a full pot.
-const SOIL_FOR_SEED: f32 = 0.55;
+pub const SOIL_FOR_SEED: f32 = 0.55;
+/// How much of the can a tap fills in a second.
+const FILLS: f32 = 0.38;
 /// Under this soil is dry, and a plant begins to hang.
 pub const DRY: f32 = 0.13;
 /// Over this it is a swamp.
@@ -99,10 +101,8 @@ pub struct Wish {
     /// The main button: held, and pressed just now.
     pub using: bool,
     pub used: bool,
-    pub tool: Option<Tool>,
-    /// The next tool (1) or the one before (-1).
-    pub tool_by: i32,
-    /// The next kind of pot or seed.
+    pub pick: Option<Pick>,
+    /// The next kind of pot or seed (1), or the one before (-1).
     pub kind_by: i32,
     pub harvest: bool,
     pub remove: bool,
@@ -110,6 +110,13 @@ pub struct Wish {
     pub lamp: bool,
     pub faster: bool,
     pub sleep: bool,
+}
+
+/// Something taken from the chooser: a tool, and which kind of it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Pick {
+    pub tool: Tool,
+    pub kind: Option<usize>,
 }
 
 /// Something that happened, for the ears.
@@ -551,8 +558,9 @@ impl Play {
         found
     }
 
-    fn at_tap(&self, house: &House) -> bool {
-        house.taps.iter().any(|(lo, hi)| enters(self.eye(), self.ahead(), 2.4, *lo, *hi).is_some())
+    /// The tap that is looked at from close by.
+    pub fn at_tap<'a>(&self, house: &'a House) -> Option<&'a Tap> {
+        house.taps.iter().find(|t| enters(self.eye(), self.ahead(), 2.4, t.lo, t.hi).is_some())
     }
 
     pub fn step(&mut self, w: &Wish, house: &House, light: &Light, dt: f32) {
@@ -579,12 +587,16 @@ impl Play {
     }
 
     fn choose(&mut self, w: &Wish) {
-        if w.tool.is_some() || w.tool_by != 0 {
+        if let Some(pick) = w.pick {
             if self.carried.is_some() {
                 self.tell("PUT THE POT DOWN FIRST");
             } else {
-                let now = Tool::ALL.iter().position(|t| *t == self.tool).unwrap_or(0);
-                self.tool = w.tool.unwrap_or(Tool::ALL[wrap(now, w.tool_by, Tool::ALL.len())]);
+                self.tool = pick.tool;
+                match (pick.tool, pick.kind) {
+                    (Tool::Pots, Some(i)) => self.pot_kind = i % PotKind::ALL.len(),
+                    (Tool::Seeds, Some(i)) => self.seed_kind = i % Species::ALL.len(),
+                    _ => {}
+                }
                 self.heard.push(Heard::Choose);
             }
         }
@@ -661,11 +673,11 @@ impl Play {
 
     /// Soil, seeds, water, and picking up.
     fn tend(&mut self, w: &Wish, house: &House, dt: f32) {
-        let tap = self.tool == Tool::Water && self.aim.is_none() && self.at_tap(house);
+        let tap = self.tool == Tool::Water && self.aim.is_none() && self.at_tap(house).is_some();
         if tap {
             self.hint = if self.can >= 1.0 { "THE CAN IS FULL" } else { "HOLD TO FILL THE CAN" }.into();
             if w.using && self.can < 1.0 {
-                self.can = (self.can + dt * 0.55).min(1.0);
+                self.can = (self.can + dt * FILLS).min(1.0);
                 self.pours = Pours::Tap;
             }
             return;

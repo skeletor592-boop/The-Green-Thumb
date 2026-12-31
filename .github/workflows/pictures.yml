@@ -1,0 +1,39 @@
+# Runs The Green Thumb without a screen and prints pictures of it into the log, so that a change can
+# be looked at from anywhere (games/sill/src/shots.rs says which). For branches that begin with
+# "look", and from the Actions tab.
+name: Pictures of The Green Thumb
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["look*"]
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers xvfb imagemagick
+      - name: Tests
+        run: cargo test --locked -p sill --no-default-features
+      - name: Pictures
+        run: |
+          cargo build --locked -p sill --no-default-features
+          mkdir -p shots
+          Xvfb :7 -noreset -screen 0 1280x720x24 &
+          sleep 2
+          DISPLAY=:7 WAYLAND_DISPLAY= SILL_SHOTS=shots timeout 2400 target/debug/sill 2>&1 | grep -vE "^\s*$" | tail -60 || true
+          ls -la shots
+          for f in shots/*.ppm; do
+            echo "PICTURE $(basename "$f" .ppm)"
+            convert "$f" -resize 1000x -quality 72 jpg:- | base64 -w 3000
+            echo "END"
+          done

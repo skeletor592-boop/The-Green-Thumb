@@ -2,15 +2,16 @@
 //! the eye that sees it. The other people in it are in `scene/people.rs`.
 
 mod people;
+mod twigs;
 
 use crate::{
     game::{Game, Home, Rules},
     grain,
-    house::Room,
+    house::{Room, Tap},
     light::{Light, Sky},
     plants::{self, Pile, PotKind, Species, State},
     play::{Pot, Pours, Tool, seen},
-    shape::{Cut, Dice, Look, Shape, Stand, hex, mix},
+    shape::{Cut, Dice, Look, Shape, Stand, hex, mix, smooth},
 };
 use bevy::{
     anti_alias::fxaa::Fxaa,
@@ -63,6 +64,12 @@ struct GhostOf(PotKind);
 /// What a tool looks like in the hand; seeds have a packet for each kind.
 #[derive(Component)]
 struct InHand(Tool, usize);
+/// The water that stands in the can.
+#[derive(Component)]
+struct Level;
+/// The water that runs from a tap.
+#[derive(Component)]
+struct Stream;
 /// A crumb or a drop on its way down.
 #[derive(Component)]
 struct Falling {
@@ -174,13 +181,43 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         DistanceFog { color: Color::linear_rgb(0.66, 0.82, 0.98), falloff: FogFalloff::Linear { start: 22.0, end: 110.0 }, ..default() },
     )).id();
     for (held, pile) in tools() {
+        let tool = held.0;
         let root = commands.spawn((held, Transform::default(), Visibility::Hidden, ChildOf(eye))).id();
+        if tool == Tool::Water {
+            let mut water = Shape::default();
+            water.lathe(Vec3::ZERO, &[(0.071, 0.0), (0.0, 0.0)], Vec3::new(0.35, 0.5, 0.55), 32);
+            commands.spawn((Level, Mesh3d(meshes.add(mesh(water))), MeshMaterial3d(kit.looks[&Look::Glaze].clone()), Transform::default(), NotShadowCaster, ChildOf(root)));
+        }
         for (look, shape) in pile {
             commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.looks[&look].clone()), Transform::default(), NotShadowCaster, ChildOf(root)));
         }
     }
+    twigs::grow(&mut commands, &mut meshes, &kit, eye);
+    // What runs from a tap, and stands in the can: as long, and as high, as it has to be.
+    let mut run = Shape::default();
+    run.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.0042, 0.0), (0.0055, 1.0), (0.0, 1.0)], Vec3::ONE, 12);
+    commands.spawn((Stream, Mesh3d(meshes.add(mesh(run))), MeshMaterial3d(kit.drop.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster));
     commands.spawn(oz_engine::small::words(20));
     commands.insert_resource(kit);
+}
+
+/// A gardener's glove, held up.
+fn bare_hand() -> Pile {
+    let v = Vec3::new;
+    let (leather, cuff) = (hex(0xc79a62), hex(0x5e7f78));
+    let mut glove = Shape::default();
+    glove.block(v(-0.042, -0.045, -0.014), v(0.042, 0.045, 0.014), leather, 0.013, true);
+    for (i, long) in [0.062, 0.074, 0.07, 0.054].into_iter().enumerate() {
+        let x = -0.031 + i as f32 * 0.0207;
+        let lean = (i as f32 - 1.5) * 0.006;
+        glove.tube(&[v(x, 0.035, 0.0), v(x + lean * 0.5, 0.04 + long * 0.5, 0.002), v(x + lean, 0.04 + long, 0.006)], 12, None, |_| 0.0098, |_| leather);
+        glove.ball(v(x + lean, 0.04 + long, 0.006), 0.0098, leather, 12, 1.0);
+    }
+    glove.tube(&[v(-0.03, -0.025, 0.0), v(-0.058, 0.0, 0.006), v(-0.07, 0.03, 0.012)], 12, None, |_| 0.0115, |_| leather);
+    glove.ball(v(-0.07, 0.03, 0.012), 0.0115, leather, 12, 1.0);
+    let mut wrist = Shape::default();
+    wrist.block(v(-0.046, -0.085, -0.018), v(0.046, -0.038, 0.018), cuff, 0.015, true);
+    Pile::from([(Look::Cloth, glove), (Look::Petal, wrist)])
 }
 
 /// The can, the trowel and the packets.
@@ -189,7 +226,7 @@ fn tools() -> Vec<(InHand, Pile)> {
     let mut out = Vec::new();
     let (green, brass, steel) = (hex(0x5e7f78), hex(0xb08a4e), hex(0xb9bec0));
     let mut can = Shape::default();
-    can.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.07, 0.0), (0.076, 0.006), (0.076, 0.13), (0.07, 0.142), (0.045, 0.15), (0.045, 0.156), (0.041, 0.156), (0.041, 0.148)], green, 40);
+    can.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.07, 0.0), (0.076, 0.006), (0.076, 0.13), (0.07, 0.142), (0.045, 0.15), (0.045, 0.156), (0.041, 0.156), (0.041, 0.147), (0.068, 0.138), (0.072, 0.128), (0.072, 0.008), (0.0, 0.006)], green, 40);
     can.tube(&[v(0.0, 0.03, -0.07), v(0.0, 0.075, -0.14), v(0.0, 0.15, -0.215)], 14, None, |t| 0.014 - 0.006 * t, |_| green);
     can.tube(&[v(0.0, 0.135, 0.066), v(0.0, 0.17, 0.1), v(0.0, 0.15, 0.14), v(0.0, 0.09, 0.145), v(0.0, 0.03, 0.075)], 10, None, |_| 0.007, |_| brass);
     can.tube(&[v(0.0, 0.15, -0.035), v(0.0, 0.2, -0.02), v(0.0, 0.2, 0.03), v(0.0, 0.15, 0.045)], 10, None, |_| 0.006, |_| brass);
@@ -398,7 +435,7 @@ fn pots(
 
 fn ghosts(game: Res<Game>, kit: Res<Kit>, mut all: Query<(&GhostOf, &mut Transform, &mut Visibility, &Children)>, mut looks: Query<&mut MeshMaterial3d<StandardMaterial>>) {
     // What is carried is shown itself.
-    let ghost = game.play.ghost.filter(|g| !game.paused && !(g.fits && game.play.carried.is_some()));
+    let ghost = game.play.ghost.filter(|g| !game.paused && game.chooser.is_none() && !(g.fits && game.play.carried.is_some()));
     for (of, mut at, mut shown, parts) in &mut all {
         let Some(g) = ghost.filter(|g| g.kind == of.0) else {
             shown.set_if_neq(Visibility::Hidden);
@@ -417,25 +454,85 @@ fn ghosts(game: Res<Game>, kit: Res<Kit>, mut all: Query<(&GhostOf, &mut Transfo
     }
 }
 
-/// The tool in the hand tips when it pours.
-fn hand(time: Res<Time>, game: Res<Game>, mut tools: Query<(&InHand, &mut Transform, &mut Visibility)>, mut tipped: Local<f32>) {
-    let p = &game.play;
-    let want = if p.pours == Pours::Nothing { 0.0 } else { 1.0 };
-    *tipped += (want - *tipped) * (1.0 - (-10.0 * time.delta_secs()).exp());
-    let k = *tipped;
+/// Where a tool is held, and how it tips when it pours (`k`).
+fn grip(tool: Tool, k: f32, shake: f32) -> Transform {
+    match tool {
+        Tool::Water => Transform::from_xyz(mix(0.25, 0.17, k), mix(-0.3, -0.2, k), mix(-0.52, -0.5, k)).with_rotation(Quat::from_rotation_y(mix(0.35, 0.2, k)) * Quat::from_rotation_x(-0.72 * k)),
+        Tool::Soil => Transform::from_xyz(0.2, -0.29, -0.46).with_rotation(Quat::from_rotation_y(-0.25) * Quat::from_rotation_x(-0.95 - k * 0.35 + shake)),
+        _ => Transform::from_xyz(0.2, -0.17, -0.42).with_rotation(Quat::from_rotation_y(-0.28) * Quat::from_rotation_x(-0.22)),
+    }
+}
+
+/// How far a movement of the hand has come.
+#[derive(Default)]
+struct Reach {
+    /// The tool is tipped to pour.
+    tipped: f32,
+    /// The can stands in the sink, and in which.
+    sunk: f32,
+    tap: Option<Tap>,
+}
+
+/// The tool in the hand: it tips when it pours, and the can goes into the sink to be filled.
+fn hand(
+    time: Res<Time>,
+    home: Res<Home>,
+    game: Res<Game>,
+    mut tools: Query<(&InHand, &mut Transform, &mut Visibility), (Without<Level>, Without<Stream>)>,
+    mut level: Query<&mut Transform, (With<Level>, Without<Stream>)>,
+    mut stream: Query<(&mut Transform, &mut Visibility), With<Stream>>,
+    mut reach: Local<Reach>,
+) {
+    let (p, dt) = (&game.play, time.delta_secs());
+    let filling = p.pours == Pours::Tap && !game.paused;
+    if filling {
+        reach.tap = p.at_tap(&home.house).copied();
+    }
+    let goes = |now: f32, there: bool, fast: f32| now + (there as u8 as f32 - now) * (1.0 - (-fast * dt).exp());
+    reach.tipped = goes(reach.tipped, matches!(p.pours, Pours::Water | Pours::Soil), 10.0);
+    reach.sunk = goes(reach.sunk, filling, 7.0);
+    let shake = (time.elapsed_secs() * 9.0).sin() * 0.08 * reach.tipped;
+    // Into the sink over its edge, not through it.
+    let sunk = smooth(reach.sunk);
+    /// Water stands from the bottom of the can to its shoulder.
+    const DEEP: [f32; 2] = [0.012, 0.128];
+    let high = mix(DEEP[0], DEEP[1], p.can);
+    for mut at in &mut level {
+        at.translation.y = high;
+    }
     for (tool, mut at, mut shown) in &mut tools {
-        let mine = !game.paused && p.carried.is_none() && p.tool == tool.0 && (tool.0 != Tool::Seeds || tool.1 == p.seed_kind);
+        let mine = !game.paused && game.chooser.is_none() && p.carried.is_none() && p.tool == tool.0 && (tool.0 != Tool::Seeds || tool.1 == p.seed_kind);
         shown.set_if_neq(if mine { Visibility::Inherited } else { Visibility::Hidden });
         if !mine {
             continue;
         }
-        let shake = (time.elapsed_secs() * 9.0).sin() * 0.08 * k;
-        *at = match tool.0 {
-            Tool::Water => Transform::from_xyz(mix(0.25, 0.17, k), mix(-0.3, -0.2, k), mix(-0.52, -0.5, k)).with_rotation(Quat::from_rotation_y(mix(0.35, 0.2, k)) * Quat::from_rotation_x(-0.72 * k)),
-            Tool::Soil => Transform::from_xyz(0.2, -0.29, -0.46).with_rotation(Quat::from_rotation_y(-0.25) * Quat::from_rotation_x(-0.95 - k * 0.35 + shake)),
-            _ => Transform::from_xyz(0.2, -0.17, -0.42).with_rotation(Quat::from_rotation_y(-0.28) * Quat::from_rotation_x(-0.22)),
-        };
+        *at = grip(tool.0, reach.tipped, shake);
+        if let (Tool::Water, Some(tap)) = (tool.0, reach.tap) {
+            let eye = Transform::from_translation(p.eye()).looking_to(p.ahead(), Vec3::Y);
+            let back = eye.rotation.inverse();
+            const LIFT: f32 = 0.16;
+            let over = Vec3::Y * LIFT * (sunk * std::f32::consts::PI).sin();
+            at.translation = at.translation.lerp(back * (tap.stand + beside(&tap) - eye.translation), sunk) + back * over;
+            at.rotation = at.rotation.slerp(back * Quat::from_rotation_y(tap.turn), sunk);
+        }
     }
+    for (mut at, mut shown) in &mut stream {
+        // Only once the can is there to catch it.
+        const THERE: f32 = 0.9;
+        let runs = reach.tap.filter(|_| filling && sunk > THERE);
+        shown.set_if_neq(if runs.is_some() { Visibility::Inherited } else { Visibility::Hidden });
+        if let Some(tap) = runs {
+            let to = tap.stand.y + high;
+            let quiver = 1.0 + (time.elapsed_secs() * 31.0).sin() * 0.06;
+            *at = Transform::from_xyz(tap.spout.x, to, tap.spout.z).with_scale(Vec3::new(quiver, tap.spout.y - to, quiver));
+        }
+    }
+}
+
+/// How far the can stands beside the water's way, so that its handle is not in it.
+fn beside(tap: &Tap) -> Vec3 {
+    const ASIDE: f32 = 0.02;
+    Vec3::new(tap.spout.x - tap.stand.x, 0.0, tap.spout.z - tap.stand.z) + Vec3::new(tap.turn.cos(), 0.0, -tap.turn.sin()) * ASIDE
 }
 
 /// Drops and crumbs from the hand into the pot.
@@ -535,6 +632,6 @@ pub fn plugin(app: &mut App) {
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(ClearColor(Color::BLACK))
         .add_systems(Startup, build)
-        .add_systems(Update, (picture, day, look, people::people, pots, ghosts, hand, pour).chain().after(Rules))
+        .add_systems(Update, (picture, day, look, people::people, pots, ghosts, hand, twigs::sway, pour).chain().after(Rules))
         .add_systems(Update, (keep_smooth, oz_engine::small::keep_pace.run_if(|game: Res<Game>| !game.paused)).chain());
 }

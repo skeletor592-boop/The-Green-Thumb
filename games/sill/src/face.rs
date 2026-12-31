@@ -11,7 +11,7 @@ use crate::{
     game::{Game, Home, Rules},
     house::cast,
     menu::Page,
-    play::{BRIMFUL, Tool},
+    play::BRIMFUL,
 };
 use bevy::{prelude::*, window::PrimaryWindow};
 use menu::MenuPlate;
@@ -38,7 +38,9 @@ enum Says {
     CardStage,
     CardWater,
     CardLight,
-    ToolName(usize),
+    ToolName,
+    OfferName,
+    OfferSays,
     MenuTitle,
     MenuRow(usize),
     MenuValue(usize),
@@ -78,14 +80,15 @@ enum Shows {
     Picks,
     Pick(usize),
     Lesson,
+    /// What is in the hand, and what is being chosen in its stead.
+    Held,
+    Offer,
     News,
     Card,
     /// Only for a pot with a plant in it.
     Bar(bool),
 }
 
-#[derive(Component)]
-struct ToolPlate(usize);
 /// The name over somebody's head, by their place among the others.
 #[derive(Component)]
 struct NameOver(usize);
@@ -132,10 +135,14 @@ fn build(mut commands: Commands) {
         c.spawn(across(158.0)).with_children(|c| words(c, Says::Hint, 18.0, CREAM));
         c.spawn(across(132.0)).with_children(|c| words(c, Says::Kinds, 17.0, LEAF));
         c.spawn(across(110.0)).with_children(|c| words(c, Says::Likes, 14.0, CREAM));
-        c.spawn(Node { column_gap: px(8.0), ..across(46.0) }).with_children(|c| {
-            for i in 0..Tool::ALL.len() {
-                c.spawn((ToolPlate(i), Node { width: px(118.0), height: px(46.0), align_items: AlignItems::Center, justify_content: JustifyContent::Center, border_radius: BorderRadius::all(px(8.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::ToolName(i), 16.0, CREAM));
-            }
+        c.spawn((Shows::Held, across(46.0))).with_children(|c| {
+            c.spawn((Node { padding: UiRect::axes(px(20.0), px(11.0)), border_radius: BorderRadius::all(px(10.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::ToolName, 18.0, CREAM));
+        });
+        c.spawn((Shows::Offer, across(62.0))).with_children(|c| {
+            c.spawn((Node { min_width: px(360.0), padding: UiRect::axes(px(24.0), px(12.0)), align_items: AlignItems::Center, border_radius: BorderRadius::all(px(10.0)), ..column(4.0) }, BackgroundColor(PLATE))).with_children(|c| {
+                words(c, Says::OfferName, 24.0, CREAM);
+                words(c, Says::OfferSays, 15.0, LEAF);
+            });
         });
         c.spawn(across(16.0)).with_children(|c| words(c, Says::Keys, 13.0, QUIET));
     });
@@ -204,9 +211,8 @@ fn fill(game: Res<Game>, mut bars: Query<(&Fills, &mut Node, &mut BackgroundColo
 fn show(
     game: Res<Game>,
     mut all: Query<(&Shows, &mut Node, &mut Visibility)>,
-    mut plates: Query<(&ToolPlate, &mut BackgroundColor), Without<MenuPlate>>,
-    mut menu: Query<(&MenuPlate, &mut BackgroundColor), Without<ToolPlate>>,
-    mut dot: Query<&mut BackgroundColor, (With<Dot>, Without<ToolPlate>, Without<MenuPlate>)>,
+    mut menu: Query<(&MenuPlate, &mut BackgroundColor), Without<Dot>>,
+    mut dot: Query<&mut BackgroundColor, (With<Dot>, Without<MenuPlate>)>,
 ) {
     let p = &game.play;
     let pot = p.aimed();
@@ -223,8 +229,10 @@ fn show(
             Shows::Picks => game.drop.is_some(),
             Shows::Pick(i) => *i < picks,
             Shows::Lesson => game.lesson.is_some(),
+            Shows::Held => game.chooser.is_none(),
+            Shows::Offer => game.chooser.is_some(),
             Shows::News => p.news.1 > 0.0,
-            Shows::Card => pot.is_some(),
+            Shows::Card => pot.is_some() && game.chooser.is_none(),
             Shows::Bar(plant_only) => pot.is_some_and(|x| if *plant_only { x.plant.as_ref().is_some_and(|p| !p.dead) } else { true }),
         };
         // Bars that are not needed leave no gap.
@@ -233,10 +241,6 @@ fn show(
             node.display = display;
         }
         seen.set_if_neq(Visibility::Inherited);
-    }
-    let tool = if p.carried.is_some() { Tool::Hands } else { p.tool };
-    for (plate, mut colour) in &mut plates {
-        colour.set_if_neq(BackgroundColor(if Tool::ALL[plate.0] == tool { CLAY } else { PLATE }));
     }
     for (row, mut colour) in &mut menu {
         colour.set_if_neq(BackgroundColor(if row.0 == game.row { CLAY } else { Color::NONE }));

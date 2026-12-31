@@ -1,6 +1,6 @@
 //! Keyboard, mouse and controller, made into wishes. Everything can be done with either.
 
-use crate::{face::Pressed, game::{Game, Home}, keys::Do, menu::Row, play::{Tool, Wish}, settings::sizes_for};
+use crate::{chooser::Chooser, face::Pressed, game::{Game, Home}, keys::Do, menu::Row, play::{Pick, Tool, Wish}, settings::sizes_for};
 use bevy::{
     input::{keyboard::{Key, KeyboardInput}, mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll}},
     prelude::*,
@@ -33,6 +33,7 @@ pub fn read(
     pads: Query<(&Gamepad, Option<&Name>)>,
     mut game: ResMut<Game>,
     mut held: Local<bool>,
+    mut let_go: Local<bool>,
 ) {
     if let Some((pad, name)) = pads.iter().find(|(g, _)| pad_touched(g)) {
         (game.pad, game.family) = (true, Family::of(pad, name.map(|n| n.as_str())));
@@ -61,13 +62,53 @@ pub fn read(
     (w.hurry, w.crouch, w.using) = (down(Do::Hurry), down(Do::Crouch), down(Do::Use));
     w.used = w.using && !*held;
     *held = w.using;
-    w.tool = TOOLS.iter().position(|t| hit(*t)).map(|i| Tool::ALL[i]);
-    w.tool_by = one(hit(Do::NextTool), hit(Do::LastTool));
+    w.pick = TOOLS.iter().position(|t| hit(*t)).map(|i| Pick { tool: Tool::ALL[i], kind: None });
     let wheel = scroll.delta.y;
     w.kind_by = one(wheel < 0.0 || hit(Do::NextKind), wheel > 0.0 || hit(Do::LastKind));
     (w.harvest, w.remove, w.undo) = (hit(Do::Harvest), hit(Do::Remove), hit(Do::Undo));
     (w.lamp, w.faster, w.sleep) = (hit(Do::Lamp), hit(Do::Faster), hit(Do::Sleep));
-    game.wish = w;
+    // What was pressed to take something is let go of before it does anything else.
+    *let_go &= w.using;
+    if *let_go {
+        (w.using, w.used) = (false, false);
+    }
+    let (toggled, sides) = (hit(Do::Choose), one(hit(Do::Right), hit(Do::Left)));
+    let back = mouse.just_pressed(MouseButton::Right) || hit(Do::Back) || pads.iter().any(|(g, _)| g.just_pressed(GamepadButton::East));
+    let stick = all.iter().flat_map(|g| [g.left_stick(), g.right_stick()]).find(|s| s.length() > DEAD);
+    let Some(mut c) = game.chooser else {
+        if toggled && !game.paused && game.film.is_none() {
+            if game.play.carried.is_some() {
+                game.play.tell("PUT THE POT DOWN FIRST");
+            } else {
+                game.chooser = Some(Chooser::open(&game.play));
+            }
+        }
+        game.wish = w;
+        return;
+    };
+    // While something is chosen, nobody walks or looks about.
+    /// How much of the way out the pointer goes for each point the mouse moves.
+    const POINTER: f32 = 0.009;
+    c.point(motion.delta * Vec2::new(1.0, -1.0) * POINTER);
+    if let Some(at) = stick {
+        c.stick(at);
+    }
+    let by = if sides != 0 { sides } else { w.kind_by };
+    if by != 0 {
+        c.step(by);
+    }
+    let mut stays = !toggled;
+    if back {
+        stays = c.back();
+    }
+    let mut wish = Wish::default();
+    if w.used || hit(Do::Forward) {
+        *let_go = true;
+        wish.pick = c.take(&game.play);
+        stays &= wish.pick.is_none();
+    }
+    game.chooser = stays.then_some(c);
+    game.wish = wish;
 }
 
 /// Waits for the new key or button of an action.
@@ -160,7 +201,8 @@ pub fn menu(
         return;
     }
     if !game.paused {
-        if stop {
+        // One thing closes at a time.
+        if stop && game.chooser.take().is_none() {
             game.pause();
         }
         return;

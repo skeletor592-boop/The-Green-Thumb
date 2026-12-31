@@ -1,6 +1,7 @@
 //! What is going on: whose house is played in, and going from one to another.
 
 use crate::{
+    chooser::Chooser,
     coop::{Visiting, World, name_of},
     files::{self, MOST_SAVES, Save},
     film::Film,
@@ -13,6 +14,7 @@ use crate::{
     net,
     play::{Play, Wish},
     settings::Settings,
+    shots,
 };
 use bevy::prelude::*;
 use oz_input::pad::Family;
@@ -48,6 +50,8 @@ pub struct Game {
     pub lesson: Option<Lesson>,
     /// What the player wants this frame.
     pub wish: Wish,
+    /// What branches out to choose from, while it does.
+    pub chooser: Option<Chooser>,
     /// The menu is up, which page of it, and which row is chosen.
     pub paused: bool,
     pub page: Page,
@@ -146,6 +150,7 @@ impl Game {
             film: None,
             lesson: None,
             wish: Wish::default(),
+            chooser: None,
             paused: true,
             page: Page::Main,
             row: 0,
@@ -221,6 +226,7 @@ impl Game {
     pub fn pause(&mut self) {
         self.end_film();
         (self.paused, self.page, self.row, self.sure, self.listening, self.drop, self.typing) = (true, Page::Main, 0, false, None, None, None);
+        self.chooser = None;
         self.save();
     }
 
@@ -339,5 +345,5 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<net::Net>()
         .insert_resource(Game::open(&home))
         .insert_resource(home)
-        .add_systems(Update, (hands::read, hands::menu, hands::window, step, net::talk, last_words).chain().in_set(Rules));
+        .add_systems(Update, (hands::read, hands::menu, hands::window, shots::direct, step, net::talk, last_words).chain().in_set(Rules));
 }

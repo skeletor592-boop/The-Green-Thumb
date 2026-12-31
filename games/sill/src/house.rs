@@ -118,7 +118,19 @@ pub struct House {
     /// The floor that has to stay clear so that one can walk from room to room.
     pub doorways: Vec<Doorway>,
     /// Where a can is filled.
-    pub taps: Vec<(Vec3, Vec3)>,
+    pub taps: Vec<Tap>,
+}
+
+/// Where a can is filled.
+#[derive(Clone, Copy, Debug)]
+pub struct Tap {
+    /// What has to be looked at.
+    pub lo: Vec3,
+    pub hi: Vec3,
+    /// Where the water comes out, and where the can stands under it, turned so far.
+    pub spout: Vec3,
+    pub stand: Vec3,
+    pub turn: f32,
 }
 
 /// What a ray met first.
@@ -226,6 +238,9 @@ enum Runs {
     South,
 }
 
+/// How far a gable's edge stands out over its wall.
+const GABLE: f32 = 0.28;
+
 fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
@@ -241,6 +256,7 @@ impl House {
         h.bathroom();
         h.sunroom();
         h.lamps();
+        h.roof();
         h.outside();
         h
     }
@@ -364,6 +380,100 @@ impl House {
             self.put(v(8.5, HIGH + 0.06, z - 0.03), v(12.5, HIGH + 0.14, z + 0.03), TRIM, Look::Paint, Is::Slight);
         }
         self.openings.push(Opening { at: v(10.5, HIGH + 0.1, 2.0), half: v(1.95, 0.0, 1.45), axis: 1 });
+    }
+
+    /// One side of a roof: from an eave (its two ends) up to the ridge, in courses that lie over one
+    /// another like tiles do.
+    fn slope(&mut self, a: Vec3, b: Vec3, rise: Vec3, tiles: u32) {
+        /// How much of the slope a course shows, and how thick a tile is.
+        const COURSE: f32 = 0.27;
+        const TILE: f32 = 0.032;
+        let along = b - a;
+        let up = along.cross(rise).normalize_or(Vec3::Y);
+        let up = if up.y < 0.0 { -up } else { up };
+        let many = (rise.length() / COURSE).round().max(1.0) as usize;
+        let mut dice = Dice::new(tiles);
+        let roof = self.garden.entry(Look::Tiles).or_default();
+        for i in 0..many {
+            let (from, to) = (rise * (i as f32 / many as f32), rise * ((i + 1) as f32 / many as f32));
+            // Weathered, each course a little otherwise.
+            let shade = hex(tiles) * (0.88 + dice.roll() * 0.2);
+            let (low, high) = (up * TILE, up * TILE * 0.25);
+            let (wide, deep) = (along.length(), (to - from).length());
+            let mut face = |corners: [Vec3; 4], n: Vec3, size: Vec2| {
+                let uv = [Vec2::ZERO, Vec2::new(size.x, 0.0), size, Vec2::new(0.0, size.y)];
+                let at: Vec<u32> = corners.iter().zip(uv).map(|(p, uv)| roof.point(*p, n, uv, along, shade)).collect();
+                roof.quad(at[0], at[1], at[2], at[3]);
+            };
+            face([a + from + low, b + from + low, b + to + high, a + to + high], up, Vec2::new(wide, deep));
+            face([a + from, b + from, b + from + low, a + from + low], -rise.normalize_or(Vec3::X), Vec2::new(wide, TILE));
+        }
+    }
+
+    /// Two slopes that meet in a ridge, with boards along the edges, gutters, and walls under the ends.
+    /// `eaves` are the middles of the lower edges, `ridge` its two ends.
+    fn gable(&mut self, ridge: [Vec3; 2], eaves: [Vec3; 2], out: [f32; 2], ends: [bool; 2]) {
+        const CLAY_TILE: u32 = 0x8f5743;
+        let along = (ridge[1] - ridge[0]).normalize_or(Vec3::X);
+        for (k, eave) in eaves.into_iter().enumerate() {
+            let on = |end: Vec3| eave + along * (end - eave).dot(along);
+            let rise = ridge[0] - on(ridge[0]);
+            // Past the walls, on down the same slope.
+            let level = Vec3::new(rise.x, 0.0, rise.z);
+            let over = rise * (out[k] / level.length().max(0.01));
+            let (a, b) = (on(ridge[0]) - over, on(ridge[1]) - over);
+            self.slope(a, b, rise + over, CLAY_TILE + k as u32);
+            let trim = self.garden.entry(Look::Paint).or_default();
+            let away = -level.normalize_or(Vec3::X);
+            // The underside, a board along the edge, and a gutter before it.
+            let first: Vec<u32> = [a, b, b + over, a + over].iter().map(|p| trim.point(*p - Vec3::Y * 0.012, Vec3::NEG_Y, Vec2::new(p.x, p.z), along, hex(TRIM))).collect();
+            trim.quad(first[0], first[1], first[2], first[3]);
+            let board: Vec<u32> = [a - Vec3::Y * 0.15, b - Vec3::Y * 0.15, b, a].iter().map(|p| trim.point(*p, away, Vec2::new(p.x + p.z, p.y), along, hex(TRIM))).collect();
+            trim.quad(board[0], board[1], board[2], board[3]);
+            let gutter = away * 0.06 - Vec3::Y * 0.045;
+            trim.tube(&[a + gutter, b + gutter], 14, None, |_| 0.058, |_| hex(0x5a5550));
+        }
+        let ridge_up = Vec3::Y * 0.02;
+        self.garden.entry(Look::Terracotta).or_default().tube(&[ridge[0] + ridge_up, ridge[1] + ridge_up], 14, None, |_| 0.075, |_| hex(CLAY_TILE));
+        for (i, end) in ridge.into_iter().enumerate() {
+            if !ends[i] {
+                continue;
+            }
+            // The wall goes on up under the roof, a little in from its edge.
+            let out = if i == 0 { -along } else { along };
+            let inward = -out * GABLE;
+            let foot = eaves.map(|e| e + along * (end - e).dot(along) + inward);
+            let wall = self.garden.entry(Look::Plaster).or_default();
+            let at: Vec<u32> = [foot[0], foot[1], end + inward].iter().map(|p| wall.point(*p, out, Vec2::new(p.x + p.z, p.y), along.cross(Vec3::Y), hex(WALL))).collect();
+            wall.tri(at[0], at[1], at[2]);
+            // Boards along the slanting edges.
+            let trim = self.garden.entry(Look::Paint).or_default();
+            for e in eaves {
+                let from = e + along * (end - e).dot(along);
+                let drop = Vec3::Y * 0.16;
+                let edge: Vec<u32> = [from - drop, end - drop, end + Vec3::Y * 0.02, from + Vec3::Y * 0.02].iter().map(|p| trim.point(*p, out, Vec2::new(p.x + p.z, p.y), Vec3::Y, hex(TRIM))).collect();
+                trim.quad(edge[0], edge[1], edge[2], edge[3]);
+            }
+        }
+    }
+
+    /// A tiled roof over the house, with a wing of it to the north. The sunroom keeps its glass.
+    fn roof(&mut self) {
+        let top = HIGH + 0.2;
+        // Far out over the deck, and hardly at all over the sunroom's glass.
+        const EAVES: [f32; 2] = [0.1, 0.42];
+        let ridge = top + 1.65;
+        self.gable([v(-0.1 - GABLE, ridge, 6.8), v(13.1 + GABLE, ridge, 6.8)], [v(6.5, top, 3.5), v(6.5, top, 10.1)], EAVES, [true, true]);
+        // Its ridge is lower, and runs in under the first.
+        let wing = top + 1.45;
+        self.gable([v(4.15, wing, -0.1 - GABLE), v(4.15, wing, 6.5)], [v(-0.1, top, 3.0), v(8.4, top, 3.0)], [0.3, 0.12], [true, false]);
+        // A chimney of brick, over the kitchen.
+        let brick = self.garden.entry(Look::Terracotta).or_default();
+        brick.block(v(11.2, ridge - 0.9, 7.6), v(11.85, ridge + 0.75, 8.2), hex(0x9a6a55), 0.01, false);
+        brick.block(v(11.12, ridge + 0.75, 7.52), v(11.93, ridge + 0.85, 8.28), hex(0xb9b2a6), 0.012, false);
+        for x in [11.36, 11.69] {
+            brick.lathe(v(x, ridge + 0.85, 7.9), &[(0.1, 0.0), (0.085, 0.3), (0.1, 0.32), (0.075, 0.32), (0.07, 0.05), (0.0, 0.05)], hex(0xa85f42), 24);
+        }
     }
 
     fn deck(&mut self) {
@@ -539,14 +649,33 @@ impl House {
 
     fn kitchen(&mut self) {
         // Units under the south window; the worktop leaves a hole for the sink.
-        self.put(v(7.12, 0.1, 9.32), v(11.9, 0.86, 9.88), CABINET, Look::Paint, Is::Solid);
+        const SINK: [f32; 4] = [9.05, 9.37, 9.65, 9.78];
+        const SINK_FLOOR: f32 = 0.67;
+        let [w, n, e, s] = SINK;
+        for (lo, hi) in [
+            (v(7.12, 0.1, 9.32), v(w, 0.86, 9.88)),
+            (v(e, 0.1, 9.32), v(11.9, 0.86, 9.88)),
+            (v(w, 0.1, 9.32), v(e, SINK_FLOOR - 0.01, 9.88)),
+            (v(w, SINK_FLOOR - 0.01, 9.32), v(e, 0.86, n)),
+            (v(w, SINK_FLOOR - 0.01, s), v(e, 0.86, 9.88)),
+        ] {
+            self.put(lo, hi, CABINET, Look::Paint, Is::Solid);
+        }
         self.put(v(7.12, 0.0, 9.38), v(11.9, 0.1, 9.88), BLACK, Look::Paint, Is::Slight);
-        for (w, n, e, s) in [(7.1, 9.27, 9.05, 9.9), (9.65, 9.27, 11.93, 9.9), (9.05, 9.27, 9.65, 9.37), (9.05, 9.78, 9.65, 9.9)] {
+        for (w, n, e, s) in [(7.1, 9.27, w, 9.9), (e, 9.27, 11.93, 9.9), (w, 9.27, e, n), (w, s, e, 9.9)] {
             self.put(v(w, 0.86, n), v(e, 0.9, s), WORKTOP, Look::Stone, Is::Solid);
         }
-        self.put(v(9.06, 0.862, 9.38), v(9.64, 0.868, 9.77), STEEL, Look::Metal, Is::Slight);
-        self.of(Look::Metal).tube(&[v(9.35, 0.9, 9.83), v(9.35, 1.13, 9.83), v(9.35, 1.2, 9.79), v(9.35, 1.21, 9.7), v(9.35, 1.15, 9.64)], 10, None, |_| 0.012, |_| hex(STEEL));
-        self.taps.push((v(9.0, 0.84, 9.3), v(9.7, 1.24, 9.9)));
+        // A deep basin of steel, and a tap that stays under the window sill.
+        const SHEET: f32 = 0.006;
+        const RIM: f32 = 0.905;
+        self.put(v(w, SINK_FLOOR, n), v(e, SINK_FLOOR + SHEET, s), STEEL, Look::Metal, Is::Slight);
+        for (lo, hi) in [(v(w, SINK_FLOOR, n), v(w + SHEET, RIM, s)), (v(e - SHEET, SINK_FLOOR, n), v(e, RIM, s)), (v(w, SINK_FLOOR, n), v(e, RIM, n + SHEET)), (v(w, SINK_FLOOR, s - SHEET), v(e, RIM, s))] {
+            self.put(lo, hi, STEEL, Look::Metal, Is::Air);
+        }
+        let middle = v((w + e) * 0.5, 0.0, (n + s) * 0.5);
+        self.of(Look::Metal).lathe(middle + Vec3::Y * (SINK_FLOOR + SHEET), &[(0.0, 0.003), (0.026, 0.003), (0.03, 0.0)], hex(BLACK), 24);
+        self.tap(v(middle.x, 0.9, 9.835), middle + Vec3::Y * 1.0, 1.062, 0.012);
+        self.taps.push(Tap { lo: v(9.0, SINK_FLOOR, 9.3), hi: v(9.7, 1.08, 9.9), spout: middle + Vec3::Y * 1.0, stand: middle + Vec3::Y * (SINK_FLOOR + SHEET), turn: FRAC_PI_2 });
         for i in 0..8 {
             let x = 7.14 + i as f32 * 0.595;
             self.put(v(x + 0.006, 0.13, 9.302), v(x + 0.589, 0.835, 9.322), CABINET, Look::Paint, Is::Slight);
@@ -579,6 +708,29 @@ impl House {
             s.stand = Stand::HERE;
             self.solid(v(x - 0.2, 0.42, z - 0.2), v(x + 0.2, 0.46, z + 0.2), WALNUT, Is::Slight);
         }
+    }
+
+    /// A swan-necked tap: from its foot up to `high`, over, and down to the spout; with a lever.
+    fn tap(&mut self, foot: Vec3, spout: Vec3, high: f32, thick: f32) {
+        let up = |at: Vec3, y: f32| v(at.x, y, at.z);
+        let bend = (high - spout.y) * 0.7;
+        let mut way = vec![foot, up(foot, high - bend)];
+        for i in 1..8 {
+            let t = i as f32 / 8.0;
+            // Half a circle, drawn out as far as the spout is.
+            let (sin, cos) = (t * PI).sin_cos();
+            way.push(up(foot.lerp(spout, (1.0 - cos) * 0.5), high - bend + sin * bend));
+        }
+        way.extend([up(spout, high - bend), spout]);
+        let steel = hex(STEEL);
+        let metal = self.of(Look::Metal);
+        metal.tube(&way, 14, None, |_| thick, |_| steel);
+        // A collar where it stands, and a mouth with an inside.
+        metal.lathe(foot, &[(thick * 2.1, 0.0), (thick * 2.1, 0.006), (thick, 0.014)], steel, 24);
+        metal.lathe(spout, &[(0.0, 0.006), (thick * 0.7, 0.006), (thick * 0.75, -0.002), (thick * 1.15, -0.002), (thick * 1.15, 0.014), (thick, 0.016)], steel, 20);
+        let side = Vec3::Y.cross(spout - foot).normalize_or(Vec3::X);
+        let hub = foot + Vec3::Y * 0.045;
+        metal.tube(&[hub, hub + side * 0.03, hub + side * 0.075 + Vec3::Y * 0.02], 10, None, |t| thick * (0.75 - 0.3 * t), |_| steel);
     }
 
     fn bedroom(&mut self) {
@@ -614,8 +766,9 @@ impl House {
         self.put(v(7.35, 0.12, 1.3), v(7.88, 0.8, 2.4), OAK, Look::Wood, Is::Solid);
         self.put(v(7.32, 0.8, 1.27), v(7.9, 0.84, 2.43), WHITE, Look::Glaze, Is::Solid);
         self.of(Look::Glaze).lathe(v(7.6, 0.835, 1.85), &[(0.0, 0.02), (0.13, 0.03), (0.19, 0.11), (0.2, 0.125), (0.19, 0.12), (0.12, 0.045), (0.0, 0.035)], hex(WHITE), 32);
-        self.of(Look::Metal).tube(&[v(7.83, 0.84, 1.85), v(7.83, 1.04, 1.85), v(7.79, 1.09, 1.85), v(7.7, 1.08, 1.85)], 10, None, |_| 0.011, |_| hex(STEEL));
-        self.taps.push((v(7.38, 0.8, 1.6), v(7.9, 1.1, 2.1)));
+        let spout = v(7.63, 1.15, 1.85);
+        self.tap(v(7.845, 0.84, 1.85), spout, 1.225, 0.011);
+        self.taps.push(Tap { lo: v(7.38, 0.8, 1.6), hi: v(7.9, 1.24, 2.1), spout, stand: v(7.61, 0.868, 1.85), turn: 0.0 });
         self.put(v(7.88, 1.15, 1.4), v(7.895, 1.95, 2.3), 0xdde4e6, Look::Metal, Is::Air);
         self.cushion(v(7.42, 0.0, 0.2), v(7.85, 0.42, 0.72), WHITE, Look::Glaze, 0.06, Is::Solid);
         self.cushion(v(7.66, 0.4, 0.18), v(7.88, 0.82, 0.74), WHITE, Look::Glaze, 0.04, Is::Solid);

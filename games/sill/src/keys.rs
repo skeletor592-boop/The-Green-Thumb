@@ -20,8 +20,7 @@ pub enum Do {
     Seeds,
     Water,
     Hands,
-    NextTool,
-    LastTool,
+    Choose,
     NextKind,
     LastKind,
     Lamp,
@@ -51,13 +50,12 @@ impl Do {
             Do::Harvest => ("harvest", "HARVEST", [key(K::KeyH), None], Some(B::West)),
             Do::Remove => ("remove", "REMOVE", [key(K::KeyX), None], Some(B::North)),
             Do::Undo => ("undo", "UNDO", [key(K::KeyZ), None], Some(B::East)),
-            Do::Pots => ("pots", "TOOL: POTS", [key(K::Digit1), None], None),
-            Do::Soil => ("soil", "TOOL: SOIL", [key(K::Digit2), None], None),
-            Do::Seeds => ("seeds", "TOOL: SEEDS", [key(K::Digit3), None], None),
-            Do::Water => ("water", "TOOL: WATER", [key(K::Digit4), None], None),
-            Do::Hands => ("hands", "TOOL: HANDS", [key(K::Digit5), None], None),
-            Do::NextTool => ("next_tool", "NEXT TOOL", [key(K::KeyR), None], Some(B::RightTrigger)),
-            Do::LastTool => ("last_tool", "LAST TOOL", [key(K::KeyQ), None], Some(B::LeftTrigger)),
+            Do::Pots => ("pots", "STRAIGHT TO POTS", [key(K::Digit1), None], None),
+            Do::Soil => ("soil", "STRAIGHT TO SOIL", [key(K::Digit2), None], None),
+            Do::Seeds => ("seeds", "STRAIGHT TO SEEDS", [key(K::Digit3), None], None),
+            Do::Water => ("water", "STRAIGHT TO CAN", [key(K::Digit4), None], None),
+            Do::Hands => ("hands", "STRAIGHT TO HANDS", [key(K::Digit5), None], None),
+            Do::Choose => ("choose", "CHOOSE WHAT TO USE", [key(K::KeyQ), key(K::Tab)], Some(B::LeftTrigger)),
             Do::NextKind => ("next_kind", "NEXT POT OR SEED", [key(K::BracketRight), None], Some(B::DPadRight)),
             Do::LastKind => ("last_kind", "LAST POT OR SEED", [key(K::BracketLeft), None], Some(B::DPadLeft)),
             Do::Lamp => ("lamp", "ROOM LAMP", [key(K::KeyF), None], Some(B::DPadUp)),
@@ -70,7 +68,7 @@ impl Do {
 impl Action for Do {
     const ALL: &'static [Self] = &[
         Do::Forward, Do::Back, Do::Left, Do::Right, Do::Hurry, Do::Crouch, Do::Use, Do::Harvest, Do::Remove, Do::Undo, Do::Pots,
-        Do::Soil, Do::Seeds, Do::Water, Do::Hands, Do::NextTool, Do::LastTool, Do::NextKind, Do::LastKind, Do::Lamp, Do::Faster, Do::Sleep,
+        Do::Soil, Do::Seeds, Do::Water, Do::Hands, Do::Choose, Do::NextKind, Do::LastKind, Do::Lamp, Do::Faster, Do::Sleep,
     ];
     fn id(self) -> &'static str {
         self.about().0

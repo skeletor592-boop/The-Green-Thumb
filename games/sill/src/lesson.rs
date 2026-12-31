@@ -50,20 +50,19 @@ impl Step {
 
     /// What to do. `key` says what to press for something, on the device that is in use.
     pub fn says(self, key: impl Fn(Do) -> String, pad: bool) -> String {
-        // With a controller, tools come one after the other.
-        let tool = |what: Do| if pad { format!("PRESS {} OR {} UNTIL THE TOOL IS CHOSEN", key(Do::LastTool), key(Do::NextTool)) } else { format!("PRESS {}", key(what)) };
+        let tool = |what: &str| format!("PRESS {} AND CHOOSE {what}", key(Do::Choose));
         let kinds = if pad { format!("{} AND {}", key(Do::LastKind), key(Do::NextKind)) } else { "THE MOUSE WHEEL".into() };
         let used = key(Do::Use);
         match self {
             Step::Look => format!("MOVE {} TO LOOK AROUND THE HOUSE.", if pad { "THE RIGHT STICK" } else { "THE MOUSE" }),
             Step::Walk if pad => format!("WALK WITH THE LEFT STICK. PRESS {} TO HURRY.", key(Do::Hurry)),
             Step::Walk => format!("WALK WITH {} {} {} {}. HOLD {} TO HURRY.", key(Do::Forward), key(Do::Left), key(Do::Back), key(Do::Right), key(Do::Hurry)),
-            Step::Place => format!("{} FOR POTS. LOOK AT A TABLE, A SHELF OR THE FLOOR AND PRESS {used}. GREEN MEANS THAT IT FITS. {kinds} CHOOSES ANOTHER POT.", tool(Do::Pots)),
-            Step::Fill => format!("{} FOR SOIL. LOOK AT THE POT AND HOLD {used} UNTIL IT IS FULL.", tool(Do::Soil)),
-            Step::Sow => format!("{} FOR SEEDS. CHOOSE A PLANT WITH {kinds}, LOOK AT THE POT AND PRESS {used}. EACH SAYS WHAT LIGHT IT LIKES.", tool(Do::Seeds)),
-            Step::Water => format!("{} FOR THE CAN. LOOK AT THE POT AND HOLD {used}. STOP BEFORE THE SOIL IS SOAKED: ROOTS NEED AIR TOO.", tool(Do::Water)),
+            Step::Place => format!("{}, THEN ONE YOU LIKE. LOOK AT A TABLE, A SHELF OR THE FLOOR AND PRESS {used}. GREEN MEANS THAT IT FITS.", tool("POTS")),
+            Step::Fill => format!("{}. LOOK AT THE POT AND HOLD {used} UNTIL IT IS FULL.", tool("SOIL")),
+            Step::Sow => format!("{}, THEN A PLANT. EACH SAYS WHAT LIGHT IT LIKES. LOOK AT THE POT AND PRESS {used}. {kinds} CHANGES THE KIND AS WELL.", tool("SEEDS")),
+            Step::Water => format!("{}. LOOK AT THE POT AND HOLD {used}. STOP BEFORE THE SOIL IS SOAKED: ROOTS NEED AIR TOO.", tool("THE CAN")),
             Step::Card => "KEEP LOOKING AT THE POT. THE CARD BESIDE IT SHOWS WATER, LIGHT AND HEALTH. DRY OR DARK FOR LONG, A PLANT SUFFERS.".into(),
-            Step::Carry => format!("{} FOR YOUR HANDS. PRESS {used} TO PICK THE POT UP, AND AGAIN TO SET IT DOWN. BRIGHT PLACES ARE BY THE WINDOWS.", tool(Do::Hands)),
+            Step::Carry => format!("{}. PRESS {used} TO PICK THE POT UP, AND AGAIN TO SET IT DOWN. BRIGHT PLACES ARE BY THE WINDOWS.", tool("HANDS")),
             Step::Refill => format!("THE CAN IS NEARLY EMPTY. TAKE IT TO THE KITCHEN OR BATHROOM SINK, LOOK AT THE TAP AND HOLD {used}."),
             Step::Lamp => format!("PRESS {} INSIDE A ROOM FOR ITS LAMP. THE ONE IN THE SUNROOM HELPS PLANTS GROW.", key(Do::Lamp)),
             Step::Time => format!("PRESS {} FOR FASTER TIME, AND WATCH THE SEED COME UP. {} SLEEPS UNTIL MORNING.", key(Do::Faster), key(Do::Sleep)),
@@ -231,7 +230,7 @@ mod tests {
                     Step::Harvest => { look_from(&mut p, from, pot); w.harvest = true }
                     Step::Over => w.used = true,
                     Step::Refill => {
-                        let tap = (house.taps[0].0 + house.taps[0].1) * 0.5;
+                        let tap = (house.taps[0].lo + house.taps[0].hi) * 0.5;
                         p.tool = Tool::Water;
                         look_from(&mut p, Vec3::new(tap.x, 0.0, tap.z - 1.0), tap);
                         w = hold;

@@ -15,9 +15,9 @@ fn go(p: &mut Play, w: Wish, frames: usize) {
 }
 
 fn with(tool: Tool) -> Wish {
-    Wish { tool: Some(tool), ..Default::default() }
+    Wish { pick: Some(Pick { tool, kind: None }), ..Default::default() }
 }
-const HOLD: Wish = Wish { using: true, used: true, turn: Vec2::ZERO, walk: Vec2::ZERO, hurry: false, crouch: false, tool: None, tool_by: 0, kind_by: 0, harvest: false, remove: false, undo: false, lamp: false, faster: false, sleep: false };
+const HOLD: Wish = Wish { using: true, used: true, turn: Vec2::ZERO, walk: Vec2::ZERO, hurry: false, crouch: false, pick: None, kind_by: 0, harvest: false, remove: false, undo: false, lamp: false, faster: false, sleep: false };
 
 #[test]
 fn from_an_empty_table_to_ripe_tomatoes() {
@@ -32,7 +32,7 @@ fn from_an_empty_table_to_ripe_tomatoes() {
     let id = p.pots.last().expect("a pot").id;
     assert_eq!(p.pots.len(), 4);
     // Soil first, then a seed: not the other way round.
-    go(&mut p, Wish { tool: Some(Tool::Seeds), kind_by: 1, ..Default::default() }, 1);
+    go(&mut p, Wish { pick: Some(Pick { tool: Tool::Seeds, kind: None }), kind_by: 1, ..Default::default() }, 1);
     look_at(&mut p, spot + Vec3::Y * 0.1);
     go(&mut p, HOLD, 1);
     assert!(p.pot(id).expect("it").plant.is_none() && p.aim == Some(id), "{}", p.hint);

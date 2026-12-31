@@ -3,7 +3,6 @@
 use super::Says;
 use crate::{
     game::{Company, Game, NAME_OF_GAME},
-    hands::TOOLS,
     house::Room,
     keys::Do,
     menu::{Page, Why},
@@ -32,6 +31,10 @@ pub fn say(says: Says, g: &Game) -> String {
             if p.speed == 0 { place.into() } else { format!("{place}  TIME X{}", SPEEDS[p.speed]) }
         }
         Says::News => p.news.0.clone(),
+        // While something is chosen, only that is spoken of.
+        Says::Hint | Says::Kinds | Says::Likes if g.chooser.is_some() => String::new(),
+        Says::OfferName => g.chooser.map_or(String::new(), |c| c.says(p).0),
+        Says::OfferSays => g.chooser.map_or(String::new(), |c| c.says(p).1),
         Says::Hint => {
             let plant = pot.and_then(|x| x.plant.as_ref());
             let key = match plant {
@@ -68,12 +71,15 @@ pub fn say(says: Says, g: &Game) -> String {
                 _ => bright(light).into(),
             }
         }),
-        Says::ToolName(i) => {
-            let name = match Tool::ALL[i] {
-                Tool::Water => format!("WATER {:.0}%", p.can * 100.0),
-                t => t.name().into(),
+        Says::ToolName => {
+            let name = match p.tool {
+                _ if p.carried.is_some() => "CARRYING A POT".into(),
+                Tool::Pots => PotKind::ALL[p.pot_kind].def().name.into(),
+                Tool::Seeds => format!("{} SEEDS", Species::ALL[p.seed_kind].def().name),
+                Tool::Water => format!("WATERING CAN {:.0}%", p.can * 100.0),
+                tool => tool.name().to_string(),
             };
-            if g.pad { name } else { format!("{} {name}", g.prompt(TOOLS[i])) }
+            format!("[{}]  {name}", g.prompt(Do::Choose))
         }
         Says::FilmTitle => if g.film.as_ref().is_some_and(|f| f.title()) { NAME_OF_GAME } else { "" }.into(),
         Says::LessonStep => g.lesson.as_ref().map_or(String::new(), |l| format!("TUTORIAL  {} OF {}", l.number().0, l.number().1)),
@@ -114,7 +120,11 @@ pub fn say(says: Says, g: &Game) -> String {
         }
         Says::MenuNote => "NEW HERE? THE TUTORIAL SHOWS YOU HOW EVERYTHING IS DONE.".into(),
         Says::Keys => {
-            let tools = if g.pad { format!("{} {} TOOL", g.prompt(Do::LastTool), g.prompt(Do::NextTool)) } else { format!("{} TO {} TOOL", g.prompt(Do::Pots), g.prompt(Do::Hands)) };
+            if g.chooser.is_some() {
+                let point = if g.pad { "STICK" } else { "MOUSE OR WHEEL" };
+                return format!("{point} TO CHOOSE   {} TAKE   {} BACK", g.prompt(Do::Use), if g.pad { g.family.label(bevy::prelude::GamepadButton::East) } else { "RIGHT CLICK" });
+            }
+            let tools = format!("{} CHOOSE", g.prompt(Do::Choose));
             let kinds = if g.pad { format!("{} KIND", g.prompt(Do::NextKind)) } else { "WHEEL KIND".into() };
             let others = [(Do::Harvest, "HARVEST"), (Do::Remove, "REMOVE"), (Do::Undo, "UNDO"), (Do::Lamp, "LAMP"), (Do::Faster, "TIME"), (Do::Sleep, "SLEEP")].map(|(what, word)| format!("{} {word}", g.prompt(what)));
             format!("{tools}   {kinds}   {}   {} MENU", others.join("   "), if g.pad { "START" } else { "ESC" })
