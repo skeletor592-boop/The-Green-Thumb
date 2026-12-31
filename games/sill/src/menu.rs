@@ -6,7 +6,9 @@ use crate::{
     files,
     game::{Ask, Company, Game, Home, NAME_OF_GAME},
     hands::plain,
+    books::{Book, Reading},
     keys::Do,
+    notices::Shown,
     settings::{BRIGHTNESS, Shadows, UI_SIZE, VIEW},
 };
 use bevy::prelude::*;
@@ -77,6 +79,8 @@ pub enum Row {
     Open(Page),
     /// A house to practise in; and while there, on to the next step, or out.
     Lesson,
+    /// The list of notifications.
+    Notices,
     SkipStep,
     EndLesson,
     Intro,
@@ -91,6 +95,8 @@ pub enum Row {
     Glow,
     View,
     UiSize,
+    /// Which notifications come up by themselves.
+    Toasts,
     Brightness,
     IntroFirst,
     Master,
@@ -198,6 +204,9 @@ impl Row {
             Row::Glow => "GLOW".into(),
             Row::View => "FIELD OF VIEW".into(),
             Row::UiSize => "UI SIZE".into(),
+            Row::Toasts => "NOTIFICATIONS".into(),
+            Row::Notices if g.play.notices.unread > 0 => format!("NOTIFICATIONS ({})", g.play.notices.unread),
+            Row::Notices => "NOTIFICATIONS".into(),
             Row::Brightness => "BRIGHTNESS".into(),
             Row::IntroFirst => "INTRO AT START".into(),
             Row::Master => "MASTER VOLUME".into(),
@@ -292,6 +301,12 @@ fn turn(x: f32, by: i32, each: f32, least: f32, most: f32) -> f32 {
 }
 
 impl Game {
+    /// Opens the list of notifications.
+    pub fn read_notices(&mut self) {
+        self.play.notices.read();
+        (self.book, self.bag) = (Some(Reading::open(Book::Notices)), None);
+    }
+
     fn open_page(&mut self, page: Page, home: &Home) {
         (self.page, self.row) = (page, 0);
         self.said.clear();
@@ -374,6 +389,7 @@ impl Game {
                     (self.can_play(), Row::Continue),
                     (self.begun && !self.is_out(), Row::Open(Page::Files(Why::Save))),
                     (alone && !self.saves.is_empty(), Row::Open(Page::Files(Why::Load))),
+                    (self.can_play() && !learning, Row::Notices),
                     (learning, Row::SkipStep),
                     (!learning, Row::Open(Page::Coop)),
                     (true, Row::Open(Page::Graphics)),
@@ -395,14 +411,14 @@ impl Game {
                 Company::Visiting => vec![Row::Continue, Row::Part, Row::Back],
                 _ => vec![Row::Continue, Row::Code, Row::Part, Row::Back],
             },
-            Page::Graphics => vec![Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::Brightness, Row::View, Row::UiSize, Row::IntroFirst, Row::Back],
+            Page::Graphics => vec![Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::Brightness, Row::View, Row::UiSize, Row::Toasts, Row::IntroFirst, Row::Back],
             Page::Sound => vec![Row::Master, Row::Music, Row::Effects, Row::Nature, Row::Song, Row::Back],
             Page::Controls => Do::ALL.iter().map(|d| Row::Bind(*d)).chain([Row::Always(Fixed::Look), Row::Always(Fixed::Menu), Row::LookSpeed, Row::Upside, Row::Defaults, Row::Open(Page::Pad), Row::Back]).collect(),
             Page::Pad => {
                 // (Walking is always the stick. Boxes have no button, unless somebody gave them one.)
                 let own = |d: &Do| match d {
                     Do::Forward | Do::Back | Do::Left | Do::Right => false,
-                    Do::Box(_) => self.settings.binds.pad(*d).is_some(),
+                    Do::Box(_) | Do::Notices => self.settings.binds.pad(*d).is_some(),
                     _ => true,
                 };
                 Do::ALL.iter().copied().filter(own).map(Row::Bind).chain([Row::Always(Fixed::Walk), Row::Always(Fixed::Look), Row::Always(Fixed::Menu), Row::LookSpeed, Row::Upside, Row::Defaults, Row::Open(Page::Controls), Row::Back]).collect()
@@ -487,6 +503,11 @@ impl Game {
             Row::Open(Page::Controls) if self.page == Page::Main && self.pad => self.open_page(Page::Pad, home),
             Row::Open(page) => self.open_page(page, home),
             Row::Lesson => self.begin_lesson(),
+            Row::Notices => {
+                self.leave_stage();
+                self.paused = false;
+                self.read_notices();
+            }
             Row::SkipStep => {
                 if let Some(lesson) = &mut self.lesson {
                     lesson.skip(&mut self.play);
@@ -554,6 +575,7 @@ impl Game {
             Row::Glow => on(p.glow),
             Row::Brightness => steps(&BRIGHTNESS, p.brightness, &|x| if x == 0.0 { "NORMAL".into() } else { format!("{x:+.1}") }),
             Row::IntroFirst => on(self.settings.intro),
+            Row::Toasts => (Shown::ALL.map(|s| s.name().into()).into(), self.settings.notices as usize),
             Row::Song => {
                 let all: Vec<String> = ["ALL IN TURN".into()].into_iter().chain(self.songs.iter().take(MOST_PICKS - 1).cloned()).collect();
                 let now = all.iter().skip(1).position(|s| *s == self.settings.song).map_or(0, |i| i + 1);
@@ -580,6 +602,7 @@ impl Game {
             Row::Glow => p.glow = on,
             Row::Brightness => p.brightness = BRIGHTNESS.get(i).copied().unwrap_or(p.brightness),
             Row::IntroFirst => self.settings.intro = on,
+            Row::Toasts => self.settings.notices = Shown::ALL.get(i).copied().unwrap_or(self.settings.notices),
             Row::Song => self.settings.song = if on { String::new() } else { self.songs.get(i - 1).cloned().unwrap_or_default() },
             _ => {}
         }

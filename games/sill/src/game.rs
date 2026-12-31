@@ -575,6 +575,10 @@ fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Optio
         game.play.still = game.stops_the_clock();
     }
     game.play.step(&wish, &home.house, &home.light, dt);
+    // (Behind a menu or a page nobody would see them go by.)
+    if !game.paused && game.book.is_none() && !game.play.asleep() {
+        game.play.notices.pass(dt);
+    }
     game.read_on();
     if let Some(lesson) = &mut game.lesson
         && !lesson.watch(&mut game.play, wish.used, dt)

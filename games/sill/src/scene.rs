@@ -1,10 +1,13 @@
 //! The picture: the house and its garden, sun and lamps, every pot, what is in the hand, and
 //! the eye that sees it. The other people in it are in `scene/people.rs`.
 
+mod packets;
 mod people;
 mod ready;
 mod things;
+mod water;
 mod seat;
+mod spray;
 mod stores;
 
 use crate::{
@@ -58,6 +61,11 @@ struct Kit {
     sky: Handle<StandardMaterial>,
     sun: Handle<StandardMaterial>,
     drop: Handle<StandardMaterial>,
+    /// What hangs in the air for a moment.
+    mist: Handle<StandardMaterial>,
+    /// What is printed on the packets of seeds, by their kinds, and on what shape.
+    labels: Vec<Handle<StandardMaterial>>,
+    label: Handle<Mesh>,
     /// Grow lights, on and off, and the computer's screen.
     grow: Handle<StandardMaterial>,
     grow_off: Handle<StandardMaterial>,
@@ -69,8 +77,8 @@ struct Kit {
 impl Kit {
     /// Every one of them. (Taken apart, so that a new one cannot be forgotten.)
     fn all(&self) -> impl Iterator<Item = &Handle<StandardMaterial>> {
-        let Self { looks, ghosts, bulb, sky, sun, drop, grow, grow_off, screen, ground } = self;
-        looks.values().chain(ghosts).chain([bulb, sky, sun, drop, grow, grow_off, screen, ground])
+        let Self { looks, ghosts, bulb, sky, sun, drop, mist, labels, label: _, grow, grow_off, screen, ground } = self;
+        looks.values().chain(ghosts).chain(labels.first()).chain([bulb, sky, sun, drop, mist, grow, grow_off, screen, ground])
     }
 }
 
@@ -108,6 +116,9 @@ struct GhostOf(PotKind);
 /// What a tool looks like in the hand; seeds have a packet for each kind.
 #[derive(Component, Clone, Copy, PartialEq)]
 struct InHand(Tool, usize);
+
+/// The hose, among the cans.
+const HOSE_KIND: usize = CanKind::Hose as usize;
 /// The water that stands in the can.
 #[derive(Component)]
 struct Level;
@@ -119,6 +130,15 @@ struct Stream;
 struct Falling {
     way: Vec3,
     left: f32,
+    /// How much it is drawn down, with a drop of water at 1, and how many times larger it is a second later.
+    heavy: f32,
+    spreads: f32,
+}
+
+impl Falling {
+    fn drop(way: Vec3, left: f32) -> Self {
+        Self { way, left, heavy: 1.0, spreads: 1.0 }
+    }
 }
 
 /// A pot as it was last drawn.
@@ -172,6 +192,9 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         screen: materials.add(bright(Vec3::splat(1.5))),
         ground: materials.add(bright(Vec3::new(0.020, 0.019, 0.014))),
         drop: materials.add(StandardMaterial { base_color: Color::srgba(0.8, 0.9, 0.95, 0.7), perceptual_roughness: 0.05, alpha_mode: AlphaMode::Blend, ..default() }),
+        mist: materials.add(StandardMaterial { base_color: Color::srgba(0.95, 0.98, 1.0, 0.09), perceptual_roughness: 1.0, reflectance: 0.0, alpha_mode: AlphaMode::Blend, ..default() }),
+        labels: packets::labels(&mut materials),
+        label: meshes.add(Rectangle::new(packets::SIZE, packets::SIZE)),
         looks,
     };
 
@@ -253,14 +276,17 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
     for (held, pile) in tools() {
         let tool = held.0;
         let root = commands.spawn((held, Transform::default(), Visibility::Hidden, ChildOf(eye))).id();
-        if tool == Tool::Water {
+        if tool == Tool::Water && held.1 != HOSE_KIND {
             commands.spawn((Level, Mesh3d(meshes.add(mesh(water_level()))), MeshMaterial3d(kit.looks[&Look::Glaze].clone()), Transform::default(), NotShadowCaster, ChildOf(root)));
         }
         shadowless(&mut commands, &mut meshes, &kit, root, pile);
+        spray::trigger(&mut commands, &mut meshes, &kit, &held, None, root);
+        packets::stick(&mut commands, &kit, &held, root);
     }
     things::make(&mut commands, &mut meshes, &kit, eye);
     things::models(&mut commands, models, eye);
     stores::build(&mut commands, &mut meshes, &kit, &home, &places);
+    water::make(&mut commands, &mut meshes, &kit, &home, &places);
     commands.spawn((Stream, Mesh3d(meshes.add(mesh(running()))), MeshMaterial3d(kit.drop.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster));
     commands.spawn(oz_engine::small::words(20));
     ready::rehearse(&mut commands, &mut meshes, &kit, eye);
@@ -319,6 +345,11 @@ fn bare_hand() -> Pile {
     Pile::from([(Look::Cloth, glove), (Look::Petal, wrist)])
 }
 
+/// The paper that the picture of a plant is printed on: its own colour, but so light that the plant is seen.
+fn front(s: Species) -> Vec3 {
+    hex(s.def().packet).lerp(Vec3::ONE, 0.55)
+}
+
 /// The can, the trowel and the packets.
 fn tools() -> Vec<(InHand, Pile)> {
     let v = Vec3::new;
@@ -326,7 +357,7 @@ fn tools() -> Vec<(InHand, Pile)> {
     let steel = hex(0xb9bec0);
     out.extend(CanKind::ALL.into_iter().enumerate().map(|(i, k)| (InHand(Tool::Water, i), k.pile())));
     out.extend(Food::ALL.into_iter().enumerate().map(|(i, f)| (InHand(Tool::Food, i), f.pile())));
-    out.extend(Cure::ALL.into_iter().enumerate().map(|(i, c)| (InHand(Tool::Care, i), c.pile())));
+    out.extend(Cure::ALL.into_iter().enumerate().map(|(i, c)| (InHand(Tool::Care, i), if c.sprays() { c.package() } else { c.pile() })));
 
     let (mut handle, mut blade) = (Shape::default(), Shape::default());
     handle.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.012, 0.004), (0.015, 0.03), (0.011, 0.06), (0.014, 0.1), (0.01, 0.115), (0.0, 0.118)], hex(0x9c6b3e), 20);
@@ -348,14 +379,9 @@ fn tools() -> Vec<(InHand, Pile)> {
     for (i, s) in Species::ALL.into_iter().enumerate() {
         let mut p = Shape::default();
         p.block(v(-0.042, -0.06, -0.004), v(0.042, 0.06, 0.004), hex(0xf0e6d0), 0.002, false);
-        p.block(v(-0.036, -0.028, 0.0035), v(0.036, 0.05, 0.0052), hex(s.def().packet), 0.0, false);
+        p.block(v(-0.036, -0.028, 0.0035), v(0.036, 0.05, 0.0052), front(s), 0.0, false);
         p.block(v(-0.03, -0.046, 0.0035), v(0.03, -0.041, 0.0048), hex(0x4a4436), 0.0, false);
         p.block(v(-0.022, -0.053, 0.0035), v(0.022, -0.05, 0.0048), hex(0x8a8270), 0.0, false);
-        // A sprig on the front.
-        for k in 0..7 {
-            let (sin, cos) = (0.25 + k as f32 * 0.44).sin_cos();
-            p.tube(&[v(0.0, -0.02, 0.006), v(cos * 0.016, sin * 0.016 - 0.014, 0.0064), v(cos * 0.028, sin * 0.04 - 0.012, 0.0064)], 6, None, |t| 0.003 * (0.35 + t * 2.6).sin(), |_| hex(0xf5eed8));
-        }
         out.push((InHand(Tool::Seeds, i), Pile::from([(Look::Paint, p)])));
     }
     out
@@ -674,8 +700,16 @@ fn hand(
         if !mine {
             continue;
         }
+        if *tool == InHand(Tool::Water, HOSE_KIND) {
+            *at = water::grip(reach.tipped);
+            continue;
+        }
         *at = grip(tool.0, reach.tipped, shake);
         // What is done in a moment is done with the hand.
+        if spray::is_one(tool) {
+            *at = spray::grip(p.deed, p.since_deed);
+            continue;
+        }
         if matches!(tool.0, Tool::Food | Tool::Care) {
             at.rotation *= Quat::from_rotation_x(SHAKES_OUT * Deed::reach(p.since_deed));
         }
@@ -733,8 +767,12 @@ fn pour(
             commands.entity(e).despawn();
             continue;
         }
-        f.way.y -= GRAVITY * dt;
+        f.way.y -= GRAVITY * f.heavy * dt;
         at.translation += f.way * dt;
+        at.scale *= f.spreads.powf(dt);
+        // (Air stops what is light.)
+        let slows = (-(1.0 - f.heavy) * 5.0 * dt).exp();
+        f.way *= slows;
     }
     let p = &game.play;
     if game.waits() {
@@ -742,8 +780,9 @@ fn pour(
     }
     // From the player's own hand, and from everybody else's: what falls from where, into which pot.
     let hand = Transform::from_translation(p.eye()).looking_to(p.ahead(), Vec3::Y);
-    let mine = p.aimed().filter(|_| !game.paused).map(|pot| (p.pours, p.soil_kind, hand.transform_point(Vec3::new(0.1, -0.13, -0.72)), pot));
-    let theirs = p.others.iter().filter_map(|o| {
+    let mine = p.aimed().filter(|_| !game.paused && !p.hosing()).map(|pot| (p.pours, p.soil_kind, hand.transform_point(Vec3::new(0.1, -0.13, -0.72)), pot));
+    // (What flies out of a hose is in `scene/water.rs`.)
+    let theirs = p.others.iter().filter(|o| !water::has_hose(&o.body)).filter_map(|o| {
         let near = |x: &&Pot| x.at.distance_squared(o.body.onto);
         Some((o.body.pours, o.body.kind as usize, folk.0.get(&o.seat)?.spout, p.pots.iter().min_by(|a, b| near(a).total_cmp(&near(b)))?))
     });
@@ -773,7 +812,7 @@ fn pour(
             let way = (to - from) / left + Vec3::Y * GRAVITY * 0.5 * left;
             let size = if water { 0.0022 } else { 0.002 + dice.roll() * 0.004 };
             let look = if water { kit.drop.clone() } else { kit.looks[&Look::Soil].clone() };
-            commands.spawn((Falling { way, left }, Mesh3d(if water { drop.clone() } else { crumbs[kind.min(crumbs.len() - 1)].clone() }), MeshMaterial3d(look), Transform::from_translation(from).with_scale(Vec3::splat(size)), NotShadowCaster));
+            commands.spawn((Falling::drop(way, left), Mesh3d(if water { drop.clone() } else { crumbs[kind.min(crumbs.len() - 1)].clone() }), MeshMaterial3d(look), Transform::from_translation(from).with_scale(Vec3::splat(size)), NotShadowCaster));
         }
     }
 }
@@ -848,7 +887,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(ClearColor(Color::BLACK))
         .add_systems(Startup, build)
-        .add_systems(Update, (picture, widen, day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, people::people, pots, ghosts, stores::ghost, hand, things::show, pour).chain().after(Rules))
-        .add_systems(Update, (ready::dismiss, gnats))
+        .add_systems(Update, (picture, widen, day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, people::people, pots, ghosts, stores::ghost, hand, things::show, pour, spray::pull, (spray::mist, water::hoses, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
+        .add_systems(Update, (ready::dismiss, gnats, packets::print))
         .add_systems(Update, (keep_smooth, oz_engine::small::keep_pace.run_if(|game: Res<Game>| !game.paused)).chain());
 }

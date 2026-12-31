@@ -6,6 +6,7 @@ use crate::{
     coop::{Hears, Hosting, MOST_PEOPLE, Says, VERSION, Visiting, World},
     game::{Ask, Company, Game, Home, Near},
     menu::Page,
+    notices::Kind,
 };
 use bevy::{platform::cell::SyncCell, prelude::*};
 use oz_net::{
@@ -275,7 +276,9 @@ fn asked(ask: Ask, game: &mut Game, net: &mut Net, home: &Home) {
 
 fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
     let (house, light) = (&home.house, &home.light);
-    let mut news = std::mem::take(&mut game.play.spread);
+    // (What the house said itself, the host knows already.)
+    let own = std::mem::take(&mut game.play.spread);
+    let mut news = Vec::new();
     let mut gone = Vec::new();
     for event in h.door.poll() {
         match event {
@@ -299,7 +302,7 @@ fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
                             h.seats.push((peer, seat));
                             let world = h.hosting.world(seat, &game.shared.name, &game.play);
                             h.door.host().send(peer, &Hears::Welcome { seat, host: game.name(), world }.write());
-                            news.push(format!("{} {}", h.hosting.name(seat), if back.is_some() { "IS BACK" } else { "CAME IN" }));
+                            news.push((Kind::People, format!("{} {}", h.hosting.name(seat), if back.is_some() { "IS BACK" } else { "CAME IN" })));
                         }
                         Err(why) => {
                             h.door.host().send(peer, &Hears::No(why.into()).write());
@@ -319,15 +322,17 @@ fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
         h.door_step.retain(|d| d.0 != peer);
         if let Some(i) = h.seats.iter().position(|s| s.0 == peer) {
             let (_, seat) = h.seats.remove(i);
-            news.extend(h.hosting.part(seat, &mut game.play, house, light).map(|name| format!("{name} WENT HOME")));
+            news.extend(h.hosting.part(seat, &mut game.play, house, light).map(|name| (Kind::People, format!("{name} WENT HOME"))));
         }
     }
     h.hosting.show(&mut game.play);
-    for line in news {
+    for (kind, line) in &news {
+        game.play.noted(*kind, line);
+    }
+    for (kind, line) in own.into_iter().chain(news) {
         for (peer, _) in &h.seats {
-            h.door.host().send(*peer, &Hears::News(line.clone()).write());
+            h.door.host().send(*peer, &Hears::News(kind, line.clone()).write());
         }
-        game.play.tell(line);
     }
     h.clock += dt;
     if h.clock > HOUSE_EVERY {
@@ -459,7 +464,7 @@ fn hears(way: &mut Way, me: &mut Visiting, game: &mut Game, home: &Home) -> bool
             ClientEvent::Message(words) => match Hears::read(&words) {
                 Some(Hears::World(world)) => me.hear(world, &mut game.play, &home.house, &home.light),
                 Some(Hears::People(people)) => me.see(people, &mut game.play),
-                Some(Hears::News(news)) => game.play.tell(news),
+                Some(Hears::News(kind, news)) => game.play.noted(kind, &news),
                 _ => {}
             },
             ClientEvent::Disconnected => stays = false,

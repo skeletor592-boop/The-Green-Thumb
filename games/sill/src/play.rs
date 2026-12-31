@@ -1,7 +1,7 @@
 //! The rules, without a picture: walking about, pots, soil, seeds, water, and how plants fare.
 //! [`Play::step`] takes what the player means to do and moves everything on.
 
-use crate::{ails::{self, Cure, Guard, Sick}, cans::CanKind, foods::{Fed, Food}, soils::{Earth, MOST_PERLITE, Mix}};
+use crate::{ails::{self, Cure, Guard, Sick}, cans::CanKind, foods::{Fed, Food}, notices::{Kind, Notices}, soils::{Earth, MOST_PERLITE, Mix}};
 use crate::{
     bar::{BOXES, Bar},
     coop::{Act, Person, rounded},
@@ -18,6 +18,9 @@ mod guests;
 mod keep;
 mod shelving;
 mod trade;
+mod water;
+
+pub use water::{LITRES_A_DOLLAR, Sprinklers, Water};
 
 pub use trade::PARCEL;
 #[cfg(test)]
@@ -53,6 +56,8 @@ const MARGIN: f32 = 0.35;
 const MORNING: f32 = 7.0;
 /// Seconds it takes to sleep through it.
 const NIGHT: f32 = 2.6;
+/// The hour from which one can sleep, until [`MORNING`].
+const BEDTIME: f32 = 16.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tool {
@@ -161,6 +166,8 @@ pub struct Pick {
 /// Something that happened, for the ears.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Heard {
+    /// Something came up at the side of the screen.
+    Notice(Kind),
     /// A pot set down, or taken away.
     Thud,
     Lift,
@@ -249,6 +256,31 @@ impl Deed {
         let t = (since / Self::TAKES).clamp(0.0, 1.0);
         // Out quickly, and back at leisure.
         if t < 0.35 { smooth(t / 0.35) } else { 1.0 - smooth((t - 0.35) / 0.65) }
+    }
+
+    /// When a spray bottle puffs, in seconds after it was used: twice.
+    pub const PUFFS: [f32; 2] = [0.16, 0.42];
+    /// How long the mist comes out of it each time.
+    pub const PUFF_LASTS: f32 = 0.13;
+
+    /// How far a spray bottle is held out: until both puffs are done.
+    pub fn aims(since: f32) -> f32 {
+        const FIRST: f32 = Deed::PUFFS[0];
+        const DONE: f32 = Deed::PUFFS[1] + 0.24;
+        const BACK: f32 = 0.35;
+        smooth(since / FIRST) * (1.0 - smooth((since - DONE) / BACK))
+    }
+
+    /// How far its trigger is pulled, 0 to 1.
+    pub fn squeezes(since: f32) -> f32 {
+        const PULL: f32 = 0.07;
+        const LET_GO: f32 = 0.14;
+        Self::PUFFS.iter().map(|at| smooth((since - at + PULL) / PULL) * (1.0 - smooth((since - at - 0.04) / LET_GO))).fold(0.0, f32::max)
+    }
+
+    /// Whether mist comes out of it just then.
+    pub fn puffs(since: f32) -> bool {
+        Self::PUFFS.iter().any(|at| (*at..at + Self::PUFF_LASTS).contains(&since))
     }
 
     pub fn heard(self) -> Option<Heard> {
@@ -364,6 +396,8 @@ pub struct Play {
     pub hint: String,
     /// The last news, and for how many seconds it stays.
     pub news: (String, f32),
+    /// What happened in the house meanwhile.
+    pub notices: Notices,
     pub heard: Vec<Heard>,
     /// Plants picked, for good.
     pub harvests: u32,
@@ -372,7 +406,7 @@ pub struct Play {
     /// What was done to the house in this step, for whoever else is in it.
     pub acts: Vec<Act>,
     /// Said to everybody.
-    pub spread: Vec<String>,
+    pub spread: Vec<(Kind, String)>,
     pub others: Vec<Person>,
     /// Heard in this step from elsewhere, by way of the network.
     pub heard_from_afar: Vec<Heard>,
@@ -408,6 +442,9 @@ pub struct Play {
     night: Option<f32>,
     /// The house with the garden has been bought.
     pub owns_house: bool,
+    pub water: Water,
+    /// The last morning that has been, by its day.
+    dawn: Option<i32>,
     /// Where they are going, and for how many seconds.
     trip: Option<(Site, f32)>,
 }
@@ -489,12 +526,9 @@ impl Pot {
         }
     }
 
-    /// Water, as a part of all it can hold. It also washes off some bugs.
-    pub(crate) fn pour(&mut self, by: f32) {
-        self.wet = (self.wet + by).min(BRIMFUL);
-        if let Some(p) = &mut self.plant {
-            p.sick = p.sick.and_then(|s| s.watered(by));
-        }
+    /// How much of all it can hold a can pours into it in a second. The larger, the longer it takes.
+    pub(crate) fn drinks_in(&self) -> f32 {
+        0.42 * (0.1 / self.kind.def().radius).powf(0.7)
     }
 
     /// Whether a remedy is of use to it, or why not. (It can also be given before anything comes.)
@@ -555,9 +589,9 @@ impl Play {
             name: String::new(),
             pots: Vec::new(), carried: None, time: 1.0 + 9.5 / 24.0, speed: 0, still: false, can: 1.0, lamps: Vec::new(),
             feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, going: Vec2::ZERO, paces: 0.0,
-            bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
+            bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), notices: Notices::default(), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
             stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, aim_shelf: None, thing: None, called: None, typing: false,
-            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, owns_house: true, trip: None,
+            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, owns_house: true, trip: None, water: Water::default(), dawn: None,
         }
     }
 
@@ -679,6 +713,19 @@ impl Play {
         self.news = (news.into(), SECONDS);
     }
 
+    /// Notes something that happened by itself, for everybody in the house.
+    pub fn note(&mut self, kind: Kind, text: impl Into<String>) {
+        let text = text.into();
+        self.noted(kind, &text);
+        self.spread.push((kind, text));
+    }
+
+    /// The same, for this player alone.
+    pub fn noted(&mut self, kind: Kind, text: &str) {
+        self.notices.add(kind, text, self.time);
+        self.heard_from_afar.push(Heard::Notice(kind));
+    }
+
     /// Gives a plant a remedy. Some of them go to its neighbours as well.
     pub(crate) fn treat(&mut self, id: u32, cure: Cure) {
         let Some(at) = self.pot(id).map(|p| p.at) else { return };
@@ -691,7 +738,7 @@ impl Play {
 
     /// Lets bugs and diseases come to plants, and go from one to another. (By the clock, so that it is
     /// the same however time goes by.)
-    fn catch(&mut self, days: f32, told: &mut Vec<(bool, String)>) {
+    fn catch(&mut self, days: f32, told: &mut Vec<(Kind, String)>) {
         let look = (self.time * ails::LOOKS).floor();
         if self.time < ails::FIRST_DAY || look <= ((self.time - days) * ails::LOOKS).floor() {
             return;
@@ -708,7 +755,7 @@ impl Play {
             let place = ails::Place { wet, light, health: p.health, airy };
             if let Some(ail) = near.or_else(|| ails::comes(p.species.def(), &place, p.guard, seed, look)) {
                 p.sick = Some(Sick::new(ail));
-                told.push((true, format!("{} ON THE {} IN THE {}. LOOK AT IT TO SEE WHAT HELPS", ail.def().name, p.species.def().name, called(at))));
+                told.push((Kind::Sick, format!("{} ON THE {} IN THE {}. LOOK AT IT TO SEE WHAT HELPS", ail.def().name, p.species.def().name, called(at))));
             }
         }
     }
@@ -716,6 +763,7 @@ impl Play {
     /// Lets `days` go by for everything that grows.
     pub fn grow(&mut self, days: f32) {
         let (hour, mut told) = (self.hour(), Vec::new());
+        self.dawns();
         self.catch(days, &mut told);
         let lights: Vec<(f32, f32)> = self.pots.iter().map(|p| (self.light_on(p), self.grow_light(p))).collect();
         for (pot, (light, lamp)) in self.pots.iter_mut().zip(lights) {
@@ -740,12 +788,12 @@ impl Play {
             p.sick = p.sick.and_then(|s| s.after(days, p.guard, wet));
             p.guard = p.guard.and_then(|g| g.after(days));
             if let (Some(had), None) = (had, p.sick) {
-                told.push((false, format!("THE {} IN THE {place} IS RID OF {}", s.name, had.ail.def().name)));
+                told.push((Kind::Well, format!("THE {} IN THE {place} IS RID OF {}", s.name, had.ail.def().name)));
             }
             p.health = (p.health + days * (change + food.map_or(0.0, |f| f.heals))).clamp(0.0, 1.0);
             if p.health <= 0.0 {
                 p.dead = true;
-                told.push((false, format!("THE {} IN THE {place} HAS DIED{}", s.name, p.sick.take().map_or(String::new(), |s| format!(" OF {}", s.ail.def().name)))));
+                told.push((Kind::Dead, format!("THE {} IN THE {place} HAS DIED{}", s.name, p.sick.take().map_or(String::new(), |s| format!(" OF {}", s.ail.def().name)))));
                 continue;
             }
             // Seeds need no light. Later there can be too little, and for some too much.
@@ -763,22 +811,26 @@ impl Play {
             }
             if wet < DRY && !p.told_dry {
                 p.told_dry = true;
-                told.push((true, format!("THE {} IN THE {place} NEEDS WATER", s.name)));
+                told.push((Kind::Thirst, format!("THE {} IN THE {place} NEEDS WATER", s.name)));
             }
             p.told_dry &= wet < 0.3;
             if p.age >= 1.0 && !p.told_grown {
                 p.told_grown = true;
-                told.push((false, format!("THE {} IN THE {place} IS GROWN: {}", s.name, p.species.stage(1.0))));
+                told.push((Kind::Grown, format!("THE {} IN THE {place} IS GROWN: {}", s.name, p.species.stage(1.0))));
             }
         }
-        for (slow, news) in told {
+        for (kind, news) in told {
             // Nothing dies of thirst while time flies.
-            if slow {
+            if kind.urgent() {
                 self.speed = 0;
             }
-            self.spread.push(news.clone());
-            self.tell(news);
+            self.note(kind, news);
         }
+    }
+
+    /// Whether it is late enough to sleep, or still so early that the night is not over.
+    pub fn sleepy(&self) -> bool {
+        !(MORNING..BEDTIME).contains(&self.hour())
     }
 
     /// Lies down. The house goes dark, and it is morning when it can be seen again.
@@ -972,7 +1024,8 @@ impl Play {
     /// The pot the player looks at, or its plant.
     fn look_for(&self, house: &House) -> Option<u32> {
         let (eye, way) = (self.eye(), self.ahead());
-        let mut best = self.cast(house, eye, way, REACH).map_or(REACH, |h| h.far + 0.12);
+        let reach = self.aims();
+        let mut best = self.cast(house, eye, way, reach).map_or(reach, |h| h.far + 0.12);
         let mut found = None;
         for p in &self.pots {
             // A little larger than it is, to be easy to point at.
@@ -1196,6 +1249,16 @@ impl Play {
             self.hint = format!("THERE IS NO {}: ORDER ONE ON THE COMPUTER", can.def().name);
             return;
         }
+        if self.hosing() {
+            return self.hose(w, house, dt);
+        }
+        if self.tool == Tool::Hands && self.aim.is_none() && self.at_tap(house).is_some_and(|t| t.hose) {
+            self.hint = "TAKE THE HOSE".into();
+            if w.used {
+                self.take(Pick { tool: Tool::Water, kind: CanKind::ALL.iter().position(|k| *k == CanKind::Hose) });
+            }
+            return;
+        }
         let tap = self.at_tap(house).copied().filter(|_| self.tool == Tool::Water && self.aim.is_none());
         if let Some(tap) = tap {
             self.hint = if self.can >= 1.0 { "THE CAN IS FULL" } else { "HOLD TO FILL THE CAN" }.into();
@@ -1275,8 +1338,8 @@ impl Play {
             Tool::Water => {
                 self.hint = if pot.wet > 1.0 { "SOAKED: THAT IS PLENTY" } else { "HOLD TO WATER" }.into();
                 if w.using {
-                    let by = dt * 0.42 * size.powf(0.7) * can.def().pours;
-                    pot.pour(by);
+                    let by = dt * pot.drinks_in() * can.def().pours;
+                    self.water.meter += pot.pour(by);
                     let (id, at) = (pot.id, pot.at);
                     self.acts.push(Act::Water { id, by });
                     self.can = (self.can - dt * 0.085 * can.def().pours / can.def().holds).max(0.0);
@@ -1284,7 +1347,7 @@ impl Play {
                     // A wide rose reaches what stands around it. Nothing is drowned by that.
                     const LEVEL: f32 = 0.3;
                     for p in self.pots.iter_mut().filter(|p| p.id != id && p.soil >= 0.1 && p.wet < 0.9 && p.at.distance(at) < can.def().wide && (p.at.y - at.y).abs() < LEVEL) {
-                        p.pour(by);
+                        self.water.meter += p.pour(by);
                         self.acts.push(Act::Water { id: p.id, by });
                     }
                 }

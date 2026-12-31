@@ -7,7 +7,8 @@ use crate::{
     house::{House, Room, Site},
     light::Light,
     plants::{PotKind, Species},
-    play::{Body, Play, Plant, Pot},
+    notices::Kind,
+    play::{Body, Play, Plant, Pot, Water},
     shelves::Shelf,
     stock::{List, Parcel, Stock},
 };
@@ -21,7 +22,7 @@ mod wire;
 pub use wire::rounded;
 
 /// Both sides must speak the same. Raise it whenever a message changes.
-pub const VERSION: u16 = 5;
+pub const VERSION: u16 = 6;
 /// With the host.
 pub const MOST_PEOPLE: usize = 4;
 /// Letters of a name.
@@ -59,6 +60,9 @@ pub enum Act {
     Sell { id: u32 },
     /// The house with the garden.
     BuyHouse,
+    /// Sprinklers for a house, and whether they are on.
+    BuySprinklers(Site),
+    Sprinklers(Site, bool),
     SellGoods(Species),
 }
 
@@ -100,6 +104,7 @@ pub struct World {
     pub lamps: Vec<Room>,
     /// The house with the garden has been bought.
     pub owns_house: bool,
+    pub water: Water,
     pub harvests: u32,
     pub pots: Vec<Pot>,
     pub shelves: Vec<Shelf>,
@@ -125,7 +130,8 @@ pub enum Hears {
     World(World),
     /// Only the people, which is said much more often: they move.
     People(Vec<Person>),
-    News(String),
+    /// Something happened in the house.
+    News(Kind, String),
 }
 
 /// A name that can be written with our letters.
@@ -221,6 +227,7 @@ impl Hosting {
             speed: if play.still { STILL } else { play.speed as u8 },
             lamps: play.lamps.clone(),
             owns_house: play.owns_house,
+            water: play.water,
             harvests: play.harvests,
             pots: play.pots.clone(),
             shelves: play.shelves.clone(),
@@ -304,7 +311,14 @@ impl Visiting {
             // A can held over a pot is one long pour, not sixty a second.
             match (self.waiting.last_mut(), &act) {
                 (Some(Act::Soil { id: a, earth: of, by }), Act::Soil { id: b, earth, by: more }) if a == b && of == earth => *by += more,
-                (Some(Act::Water { id: a, by }), Act::Water { id: b, by: more }) if a == b => *by += more,
+                // (A hose is held over several.)
+                (Some(Act::Water { .. }), Act::Water { id, by: more }) => {
+                    let same = self.waiting.iter_mut().rev().map_while(|a| if let Act::Water { id, by } = a { Some((id, by)) } else { None }).find(|a| a.0 == id);
+                    match same {
+                        Some((_, by)) => *by += more,
+                        None => self.waiting.push(act),
+                    }
+                }
                 _ => self.waiting.push(act),
             }
         }
@@ -342,7 +356,7 @@ impl Visiting {
         }
         if known(self.stock_touched) {
             // (It goes with the money that was paid for it.)
-            (play.stock, play.owns_house) = (world.stock, world.owns_house);
+            (play.stock, play.owns_house, play.water) = (world.stock, world.owns_house, world.water);
         }
         let mut moved = false;
         if known(self.shelves_touched) && play.shelves != world.shelves {

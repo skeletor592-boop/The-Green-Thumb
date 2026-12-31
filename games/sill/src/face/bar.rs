@@ -5,6 +5,7 @@ use super::{CREAM, PLATE};
 use crate::{
     bag::Held,
     bar::BOXES,
+    cans::CanKind,
     game::Game,
     keys::Do,
     scene::picture_of,
@@ -27,8 +28,8 @@ pub const UNDER: f32 = 12.0;
 /// Where writing over the boxes begins.
 pub const OVER: f32 = UNDER + BOX + 8.0;
 /// Pixels of a picture along each side, and how many finer ones each is made of.
-const SIDE: usize = 96;
-const FINER: usize = 3;
+const SIDE: usize = 128;
+const FINER: usize = 2;
 
 const SEEN: Color = Color::WHITE;
 /// A thing of which none is left.
@@ -64,6 +65,11 @@ impl Pictures {
             self.0.len() - 1
         });
         if let Drawing::Done(handle) = &self.0[at].1 { Some(handle.clone()) } else { None }
+    }
+
+    /// The same, if it is there already.
+    pub fn drawn(&self, what: Held) -> Option<Handle<Image>> {
+        self.0.iter().find_map(|(of, drawing)| if let Drawing::Done(handle) = drawing && *of == what { Some(handle.clone()) } else { None })
     }
 
     /// Hands over what is drawn, and begins with the next one, so that the bag is full before it is
@@ -102,6 +108,7 @@ pub fn build(c: &mut ChildSpawnerCommands) {
 pub fn many(game: &Game, what: Item) -> String {
     let p = &game.play;
     match what {
+        Item::Can(CanKind::Hose) => String::new(),
         Item::Can(k) if p.stock.count(what) > 0 => format!("{:.0}%", p.full(k) * 100.0),
         _ => p.stock.amount(what),
     }

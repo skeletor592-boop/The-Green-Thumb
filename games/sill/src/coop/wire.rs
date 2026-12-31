@@ -5,8 +5,9 @@ use crate::{
     ails::{self, Ail, Cure, Guard, Sick},
     foods::{Fed, Food, MOST_DAYS},
     house::{Room, Site},
+    notices::Kind,
     plants::{PotKind, Species},
-    play::{BRIMFUL, Body, Deed, Plant, Pot, Pours, Tool},
+    play::{BRIMFUL, Body, Deed, Plant, Pot, Pours, Sprinklers, Tool, Water},
     shelves::{Shelf, ShelfKind},
     soils::{Earth, Mix},
     stock::{CLEARED, DOORSTEP_HOLDS, Item, List, Parcel, Stock},
@@ -119,7 +120,7 @@ impl Pen {
         self
     }
     fn world(&mut self, w: &World) -> &mut Self {
-        self.u32(w.ack).f32(w.time).u8(w.speed).u32(w.harvests).u8(w.owns_house as u8).u16(w.lamps.iter().fold(0, |bits, r| bits | 1 << place(&Room::ALL, r)));
+        self.u32(w.ack).f32(w.time).u8(w.speed).u32(w.harvests).u8(w.owns_house as u8).f32(w.water.meter).u8(w.water.sprinklers[0] as u8).u8(w.water.sprinklers[1] as u8).u16(w.lamps.iter().fold(0, |bits, r| bits | 1 << place(&Room::ALL, r)));
         self.u8(w.pots.len() as u8);
         for p in &w.pots {
             self.pot(p);
@@ -244,14 +245,16 @@ impl Reader<'_> {
         Some(s.sane())
     }
     fn world(&mut self) -> Option<World> {
-        let (ack, time, speed, harvests, owns_house, bits) = (self.u32()?, self.f32()?, self.u8()?, self.u32()?, self.yes()?, self.u16()?);
+        let (ack, time, speed, harvests, owns_house) = (self.u32()?, self.f32()?, self.u8()?, self.u32()?, self.yes()?);
+        let water = Water { meter: self.f32()?, sprinklers: [self.one(&Sprinklers::ALL)?, self.one(&Sprinklers::ALL)?] };
+        let bits = self.u16()?;
         let lamps = Room::ALL.into_iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, r)| r).collect();
         let pots = (0..self.u8()?).map(|_| self.pot()).collect::<Option<_>>()?;
         let shelves = (0..self.u8()?).map(|_| self.shelf()).collect::<Option<_>>()?;
         let parcels = (0..self.u8()?).map(|_| self.parcel()).collect::<Option<_>>()?;
         let stock = self.stock()?;
         let people = self.people()?;
-        Some(World { ack, time, speed, lamps, owns_house, harvests, pots, shelves, parcels, stock, people })
+        Some(World { ack, time, speed, lamps, owns_house, water, harvests, pots, shelves, parcels, stock, people })
     }
     fn people(&mut self) -> Option<Vec<Person>> {
         (0..self.u8()?).map(|_| {
@@ -282,6 +285,8 @@ impl Reader<'_> {
             18 => Act::Treat { id: self.u32()?, cure: self.one(&Cure::ALL)? },
             19 => Act::Prune { id: self.u32()? },
             20 => Act::BuyHouse,
+            21 => Act::BuySprinklers(self.one(&Site::ALL)?),
+            22 => Act::Sprinklers(self.one(&Site::ALL)?, self.yes()?),
             _ => return None,
         })
     }
@@ -317,6 +322,8 @@ impl Says {
                         Act::Treat { id, cure } => p.u8(18).u32(*id).u8(place(&Cure::ALL, cure)),
                         Act::Prune { id } => p.u8(19).u32(*id),
                         Act::BuyHouse => p.u8(20),
+                        Act::BuySprinklers(site) => p.u8(21).u8(place(&Site::ALL, site)),
+                        Act::Sprinklers(site, on) => p.u8(22).u8(place(&Site::ALL, site)).u8(*on as u8),
                         Act::SellGoods(species) => p.u8(16).u8(place(&Species::ALL, species)),
                     };
                 }
@@ -346,7 +353,7 @@ impl Hears {
             Hears::Welcome { seat, host, world } => p.u8(0).u8(*seat).text(host).world(world),
             Hears::No(why) => p.u8(1).text(why),
             Hears::World(world) => p.u8(2).world(world),
-            Hears::News(news) => p.u8(3).text(news),
+            Hears::News(kind, news) => p.u8(3).u8(place(&Kind::ALL, kind)).text(news),
             Hears::People(people) => p.u8(4).people(people),
         };
         p.0
@@ -358,7 +365,7 @@ impl Hears {
             0 => Hears::Welcome { seat: r.u8()?, host: r.text()?, world: r.world()? },
             1 => Hears::No(r.text()?),
             2 => Hears::World(r.world()?),
-            3 => Hears::News(r.text()?),
+            3 => Hears::News(r.one(&Kind::ALL)?, r.text()?),
             4 => Hears::People(r.people()?),
             _ => return None,
         })

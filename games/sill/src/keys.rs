@@ -19,6 +19,8 @@ pub enum Do {
     /// One of the boxes at the bottom, from 0.
     Box(u8),
     Guide,
+    /// The list of all notifications.
+    Notices,
     Choose,
     NextKind,
     LastKind,
@@ -68,6 +70,8 @@ impl Do {
             Do::Undo => ("undo", "UNDO", [key(K::KeyZ), None], Some(B::East)),
             Do::Box(i) => BOXED[i as usize % BOXES],
             Do::Guide => ("guide", "PLANT ENCYCLOPEDIA", [key(K::KeyG), None], Some(B::RightTrigger)),
+            // (On a controller it is in the menu: all of its buttons do something already.)
+            Do::Notices => ("notices", "NOTIFICATIONS", [key(K::KeyN), None], None),
             Do::Choose => ("choose", "BAG", [Some(Bind::Mouse(MouseButton::Right)), key(K::Tab)], Some(B::LeftTrigger)),
             Do::NextKind => ("next_kind", "NEXT BOX, OR TURN POT", [key(K::BracketRight), None], Some(B::DPadRight)),
             Do::LastKind => ("last_kind", "LAST BOX, OR TURN POT", [key(K::BracketLeft), None], Some(B::DPadLeft)),
@@ -82,7 +86,7 @@ impl Action for Do {
     const ALL: &'static [Self] = &[
         Do::Forward, Do::Back, Do::Left, Do::Right, Do::Hurry, Do::Crouch, Do::Use, Do::Harvest, Do::Remove, Do::Undo,
         Do::Box(0), Do::Box(1), Do::Box(2), Do::Box(3), Do::Box(4), Do::Box(5), Do::Box(6), Do::Box(7), Do::Box(8), Do::Box(9),
-        Do::Guide, Do::Choose, Do::NextKind, Do::LastKind, Do::Snap, Do::Lamp, Do::Faster,
+        Do::Guide, Do::Notices, Do::Choose, Do::NextKind, Do::LastKind, Do::Snap, Do::Lamp, Do::Faster,
     ];
     fn id(self) -> &'static str {
         self.about().0

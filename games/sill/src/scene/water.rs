@@ -1,0 +1,381 @@
+//! Water in the yard: the hose, from the tap to the hand of whoever holds it, what flies out of it, and the
+//! sprinklers in the beds with the drippers in the pots.
+
+use super::{Falling, Kit, Places, dress, mesh, people::Folk, visible};
+use crate::{
+    cans::{CanKind, HOSE, HOSE_ENDS},
+    game::{Game, Home},
+    house::{House, Site},
+    play::{Body, Play, Pours, Sprinklers, Tool},
+    plants::{Pile, PotKind},
+    shape::{Dice, Look, Shape, curve, hex, mix},
+};
+use bevy::{light::NotShadowCaster, platform::collections::HashMap, prelude::*};
+use std::f32::consts::TAU;
+
+/// Where water leaves the nozzle.
+pub const NOZZLE: Vec3 = Vec3::new(0.0, 0.156, -0.23);
+
+/// The hose before the eye, held level while it sprays.
+pub fn grip(sprays: f32) -> Transform {
+    Transform::from_xyz(mix(0.24, 0.19, sprays), mix(-0.37, -0.33, sprays), mix(-0.5, -0.56, sprays)).with_rotation(Quat::from_rotation_y(mix(0.3, 0.12, sprays)) * Quat::from_rotation_x(mix(-0.25, 0.04, sprays)))
+}
+
+/// Whether somebody holds the hose.
+pub fn has_hose(b: &Body) -> bool {
+    b.tool == Tool::Water && CanKind::ALL.get(b.kind as usize) == Some(&CanKind::Hose)
+}
+
+/// A hose that is pulled about the yard: points on the ground, from the tap on.
+pub struct Rope {
+    tap: Vec3,
+    points: Vec<Vec2>,
+    /// Metres of it that have been pulled out.
+    long: f32,
+    end: Vec3,
+    drawn: Entity,
+    mesh: Handle<Mesh>,
+}
+
+/// Pieces that the part on the ground is made of.
+const PIECES: usize = 40;
+
+fn flat(p: Vec3) -> Vec2 {
+    Vec2::new(p.x, p.z)
+}
+
+/// Lays it anew after its end has moved. It lies where it lay, until it is pulled.
+fn pull(points: &mut [Vec2], long: &mut f32, from: Vec2, to: Vec2, site: Site) {
+    /// How much longer than the straight way it always is.
+    const SLACK: f32 = 1.06;
+    /// Metres it stays away from a wall.
+    const OFF: f32 = 0.12;
+    *long = long.max(from.distance(to) * SLACK);
+    let piece = *long / (points.len() - 1) as f32;
+    let last = points.len() - 1;
+    for _ in 0..4 {
+        points[last] = to;
+        for i in (1..last).rev() {
+            let off = points[i] - points[i + 1];
+            if off.length() > piece {
+                points[i] = points[i + 1] + off.normalize() * piece;
+            }
+        }
+        points[0] = from;
+        for i in 1..last {
+            let off = points[i] - points[i - 1];
+            if off.length() > piece {
+                points[i] = points[i - 1] + off.normalize() * piece;
+            }
+            for [w, n, e, s] in site.roofed() {
+                let ([w, n], [e, s]) = ([w - OFF, n - OFF], [e + OFF, s + OFF]);
+                let p = &mut points[i];
+                if p.x > w && p.x < e && p.y > n && p.y < s {
+                    // Out by the nearest side.
+                    let ways = [(p.x - w, Vec2::new(w, p.y)), (e - p.x, Vec2::new(e, p.y)), (p.y - n, Vec2::new(p.x, n)), (s - p.y, Vec2::new(p.x, s))];
+                    *p = ways.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map_or(*p, |x| x.1);
+                }
+            }
+        }
+    }
+}
+
+/// How it runs: down from the tap, over the ground, and up to the hand.
+fn runs(rope: &Rope, house: &House) -> Shape {
+    const THICK: f32 = 0.0105;
+    let lies = |p: Vec2| {
+        let at = Vec3::new(p.x, 0.0, p.y);
+        at.with_y(house.ground(at) + THICK)
+    };
+    let mut way = vec![rope.tap, rope.tap - Vec3::Y * 0.14];
+    way.extend(rope.points.iter().skip(1).map(|p| lies(*p)));
+    let (foot, end) = (lies(rope.points[PIECES]), rope.end);
+    way.push(foot.lerp(end, 0.4) - Vec3::Y * 0.12);
+    way.push(end - Vec3::Y * 0.1);
+    way.push(end);
+    let mut s = Shape::default();
+    s.tube(&curve(&way, 3), 8, None, |_| THICK, |_| hex(HOSE));
+    s
+}
+
+/// The hoses of everybody who holds one.
+#[allow(clippy::too_many_arguments)]
+pub fn hoses(mut commands: Commands, home: Res<Home>, game: Res<Game>, folk: Res<Folk>, kit: Res<Kit>, places: Res<Places>, mut meshes: ResMut<Assets<Mesh>>, hands: Query<(&super::InHand, &Transform)>, mut ropes: Local<HashMap<Option<u8>, Rope>>) {
+    let p = &game.play;
+    // Who holds one, where they stand, and where it ends.
+    let mut held: Vec<(Option<u8>, Vec3, Vec3)> = Vec::new();
+    let hose = CanKind::ALL.iter().position(|k| *k == CanKind::Hose).unwrap_or(0);
+    if p.hosing() && game.hands_free() && let Some((_, at)) = hands.iter().find(|(h, _)| **h == super::InHand(Tool::Water, hose)) {
+        let eye = Transform::from_translation(p.eye()).looking_to(p.ahead(), Vec3::Y);
+        held.push((None, p.feet, (eye * *at).transform_point(HOSE_ENDS)));
+    }
+    held.extend(p.others.iter().filter(|o| has_hose(&o.body) && o.holds.is_none() && !o.body.typing).filter_map(|o| folk.0.get(&o.seat).map(|f| (Some(o.seat), f.feet, f.hose))));
+    held.retain(|(_, feet, _)| Site::at(*feet) == p.site() && !p.site().covers(*feet));
+    ropes.retain(|who, rope| {
+        let stays = held.iter().any(|(x, feet, _)| x == who && Site::at(rope.tap) == Site::at(*feet));
+        if !stays {
+            commands.entity(rope.drawn).despawn();
+        }
+        stays
+    });
+    for (who, feet, end) in held {
+        /// Metres it moves before it is laid anew.
+        const STILL: f32 = 0.004;
+        let Some(tap) = home.house.taps.iter().filter(|t| t.hose && Site::at(t.spout) == Site::at(feet)).min_by(|a, b| a.spout.distance(feet).total_cmp(&b.spout.distance(feet))) else { continue };
+        // It comes to them from behind.
+        let foot = flat(end).lerp(flat(feet), 0.6);
+        let fresh = !ropes.contains_key(&who);
+        let rope = ropes.entry(who).or_insert_with(|| {
+            let mesh = meshes.add(Mesh::from(Rectangle::new(0.01, 0.01)));
+            let drawn = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(kit.looks[&Look::Paint].clone()), bevy::camera::visibility::NoFrustumCulling, Transform::default(), places.at(feet))).id();
+            let (from, side) = (flat(tap.spout), (foot - flat(tap.spout)).perp().normalize_or_zero());
+            // In a loose bend or two, for somebody has carried it here.
+            let points = (0..=PIECES).map(|i| i as f32 / PIECES as f32).map(|t| from.lerp(foot, t) + side * (t * TAU).sin() * 0.35).collect();
+            Rope { tap: tap.spout, points, long: 0.0, end, drawn, mesh }
+        });
+        if !fresh && rope.end.distance(end) < STILL {
+            continue;
+        }
+        rope.end = end;
+        let from = flat(rope.tap);
+        pull(&mut rope.points, &mut rope.long, from, foot, Site::at(feet));
+        let _ = meshes.insert(&rope.mesh, mesh(runs(rope, &home.house)));
+    }
+}
+
+/// What flies out of the hoses.
+pub fn spray(mut commands: Commands, time: Res<Time>, game: Res<Game>, folk: Res<Folk>, kit: Res<Kit>, mut meshes: ResMut<Assets<Mesh>>, mut ball: Local<Option<Handle<Mesh>>>, mut dice: Local<Option<Dice>>) {
+    const GRAVITY: f32 = 9.8;
+    /// Drops each second, and how far about the middle they come down, for each metre they fly.
+    const DROPS: f32 = 620.0;
+    const WIDE: f32 = 0.09;
+    let p = &game.play;
+    if game.waits() {
+        return;
+    }
+    let eye = Transform::from_translation(p.eye()).looking_to(p.ahead(), Vec3::Y);
+    let mine = (p.pours == Pours::Water && p.hosing() && !game.paused).then(|| ((eye * grip(1.0)).transform_point(NOZZLE), p.onto));
+    let theirs = p.others.iter().filter(|o| o.body.pours == Pours::Water && has_hose(&o.body)).filter_map(|o| Some((folk.0.get(&o.seat)?.spout, o.body.onto)));
+    let ball = ball.get_or_insert_with(|| {
+        let mut s = Shape::default();
+        s.ball(Vec3::ZERO, 1.0, Vec3::ONE, 6, 1.5);
+        meshes.add(mesh(s))
+    });
+    let dice = dice.get_or_insert_with(|| Dice::new(53));
+    for (from, onto) in mine.into_iter().chain(theirs) {
+        let onto = leaves(p, onto);
+        let far = from.distance(onto).max(0.4);
+        for _ in 0..(DROPS * time.delta_secs().min(0.05) + dice.roll()) as usize {
+            let (a, out) = (dice.roll() * TAU, dice.roll().sqrt() * (0.06 + far * WIDE));
+            let to = onto + Vec3::new(a.cos() * out, 0.0, a.sin() * out);
+            let left = (0.12 + far * 0.075) * (0.92 + dice.roll() * 0.16);
+            let way = (to - from) / left + Vec3::Y * GRAVITY * 0.5 * left;
+            let size = 0.0022 + dice.roll() * 0.0026;
+            // (Some are on their way already: all at once they would come in rings.)
+            let gone = dice.roll() * 0.02;
+            commands.spawn((Falling::drop(way, left), Mesh3d(ball.clone()), MeshMaterial3d(kit.drop.clone()), Transform::from_translation(from + way * gone).with_scale(Vec3::splat(size)), NotShadowCaster));
+        }
+    }
+}
+
+/// Onto the soil of a pot that is aimed at, not onto what it stands on.
+fn leaves(p: &Play, onto: Vec3) -> Vec3 {
+    const SAME: f32 = 0.02;
+    p.pots.iter().find(|x| x.at.distance(onto) < SAME).map_or(onto, |x| x.at + Vec3::Y * x.kind.soil_height(x.soil.max(0.05)))
+}
+
+/// The heads of the sprinklers of a house, for as long as they are theirs.
+#[derive(Component)]
+pub struct Heads(Site);
+/// What flies out of one of them.
+#[derive(Component)]
+pub struct Jets(Site, f32);
+/// The drippers in all pots of a house.
+#[derive(Component)]
+pub struct Drippers;
+
+/// How high a head is, and how far it throws.
+const HEAD: f32 = 0.2;
+const THROWS: f32 = 2.4;
+
+fn head(at: Vec3) -> Pile {
+    let (iron, brass) = (hex(0x2b2f2d), hex(0xb08a4e));
+    let mut all = Pile::new();
+    all.entry(Look::Paint).or_default().lathe(at, &[(0.0, 0.0), (0.03, 0.0), (0.03, 0.008), (0.011, 0.014), (0.011, HEAD - 0.03), (0.0, HEAD - 0.03)], iron, 16);
+    all.entry(Look::Metal).or_default().lathe(at + Vec3::Y * (HEAD - 0.034), &[(0.0, 0.0), (0.017, 0.0), (0.02, 0.008), (0.02, 0.022), (0.012, 0.034), (0.0, 0.036)], brass, 18);
+    all
+}
+
+/// The least that looks like a drop from a few steps away: there are thousands of them.
+fn drop(s: &mut Shape, at: Vec3, r: f32) {
+    let first = s.pos.len() as u32;
+    for way in [Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z, Vec3::Y * 1.5, Vec3::Y * -1.5] {
+        s.pos.push((at + way * r).to_array());
+        s.nor.push(way.normalize().to_array());
+        s.uv.push([0.0, 0.0]);
+        s.tan.push([1.0, 0.0, 0.0, 1.0]);
+        s.col.push([1.0; 4]);
+    }
+    for i in 0..4 {
+        let next = (i + 1) % 4;
+        s.idx.extend([first + 4, first + next, first + i, first + 5, first + i, first + next]);
+    }
+}
+
+/// Three curved fans of drops, from the middle of the head.
+fn jets() -> Shape {
+    const ARMS: usize = 3;
+    const DROPS: usize = 150;
+    let mut s = Shape::default();
+    let mut dice = Dice::new(12);
+    for arm in 0..ARMS {
+        for i in 0..DROPS {
+            let t = (i as f32 + dice.roll()) / DROPS as f32;
+            // (What left the head earlier lags behind: a spiral.)
+            let a = arm as f32 / ARMS as f32 * TAU - t * 0.55 + (dice.roll() - 0.5) * 0.12;
+            let out = t * THROWS * (0.9 + dice.roll() * 0.1);
+            let high = HEAD + t * 1.9 - t * t * (1.9 + HEAD) + (dice.roll() - 0.5) * 0.12 * t;
+            drop(&mut s, Vec3::new(a.cos() * out, high.max(0.01), a.sin() * out), 0.006 + t * 0.008 * dice.roll());
+        }
+    }
+    s
+}
+
+/// The finest drops between them, too small to be seen one by one: a thin veil along each fan.
+fn veil() -> Shape {
+    const ARMS: usize = 3;
+    const STEPS: usize = 14;
+    let mut s = Shape::default();
+    for arm in 0..ARMS {
+        let first = s.pos.len() as u32;
+        for i in 0..=STEPS {
+            let t = i as f32 / STEPS as f32;
+            let a = arm as f32 / ARMS as f32 * TAU - t * 0.55;
+            let (out, high) = (t * THROWS * 0.95, HEAD + t * 1.9 - t * t * (1.9 + HEAD));
+            for side in [-1.0, 1.0] {
+                s.pos.push([a.cos() * out, (high + side * (0.006 + t * 0.09)).max(0.01), a.sin() * out]);
+                s.nor.push([0.0, 1.0, 0.0]);
+                s.uv.push([0.0, 0.0]);
+                s.tan.push([1.0, 0.0, 0.0, 1.0]);
+                s.col.push([1.0; 4]);
+            }
+        }
+        for i in 0..STEPS as u32 {
+            let [a, b, c, d] = [0, 1, 2, 3].map(|k| first + i * 2 + k);
+            // (From both sides.)
+            s.idx.extend([a, b, c, b, d, c, a, c, b, b, c, d]);
+        }
+    }
+    s
+}
+
+/// How much of its throw a head has before the next wall.
+fn reaches(at: Vec3) -> f32 {
+    const LEAST: f32 = 0.35;
+    let off = Site::at(at).roofed().iter().map(|[w, n, e, s]| Vec2::new((w - at.x).max(at.x - e).max(0.0), (n - at.z).max(at.z - s).max(0.0)).length()).fold(THROWS, f32::min);
+    (off / THROWS).max(LEAST)
+}
+
+pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home: &Home, places: &Places) {
+    let water = [(meshes.add(mesh(jets())), &kit.drop), (meshes.add(mesh(veil())), &kit.mist)];
+    for site in Site::ALL {
+        let root = commands.spawn((Heads(site), Transform::default(), Visibility::Hidden, places.of(site))).id();
+        let mut all = Pile::new();
+        for at in home.house.sprinklers.iter().filter(|at| Site::at(**at) == site) {
+            for (look, shape) in head(*at) {
+                all.entry(look).or_default().join(shape);
+            }
+            let far = reaches(*at);
+            for (shape, look) in &water {
+                commands.spawn((Jets(site, at.x + at.z), Mesh3d(shape.clone()), MeshMaterial3d((*look).clone()), Transform::from_translation(*at).with_scale(Vec3::new(far, far.sqrt(), far)), Visibility::Hidden, NotShadowCaster, places.of(site)));
+            }
+        }
+        dress(commands, meshes, kit, &home.light, Vec3::ZERO, 0.0, root, all);
+    }
+}
+
+/// Shows the heads of whoever bought them, and turns their water.
+pub fn sprinklers(time: Res<Time>, game: Res<Game>, mut heads: Query<(&Heads, &mut Visibility), Without<Jets>>, mut jets: Query<(&Jets, &mut Transform, &mut Visibility)>) {
+    /// Radians in a second.
+    const TURNS: f32 = 2.6;
+    let p = &game.play;
+    for (head, mut shown) in &mut heads {
+        shown.set_if_neq(visible(p.sprinklers(head.0) != Sprinklers::Missing));
+    }
+    for (jet, mut at, mut shown) in &mut jets {
+        let on = p.sprinkling(jet.0);
+        shown.set_if_neq(visible(on));
+        if on && !game.waits() {
+            at.rotation = Quat::from_rotation_y(jet.1 + time.elapsed_secs() * TURNS);
+        }
+    }
+}
+
+/// Where a pot stands, how high its soil is, and how wide it is: what a dripper needs to know.
+type Standing = (IVec3, i32, PotKind);
+
+/// A dripper in every pot of a house that waters itself.
+#[allow(clippy::too_many_arguments)]
+pub fn drippers(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, places: Res<Places>, mut meshes: ResMut<Assets<Mesh>>, old: Query<Entity, With<Drippers>>, mut was: Local<Vec<Standing>>) {
+    const FINE: f32 = 200.0;
+    let p = &game.play;
+    let pots = || p.pots.iter().filter(|x| x.kind != PotKind::Ground && x.soil >= 0.1 && p.sprinklers(Site::at(x.at)) != Sprinklers::Missing);
+    let high = |x: &crate::play::Pot| x.kind.soil_height(x.soil);
+    let now: Vec<Standing> = pots().map(|x| ((x.at * FINE).round().as_ivec3(), (high(x) * FINE) as i32, x.kind)).collect();
+    if *was == now {
+        return;
+    }
+    *was = now;
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    for site in Site::ALL {
+        let mut all = Pile::new();
+        for x in pots().filter(|x| Site::at(x.at) == site) {
+            let (soil, out) = (high(x), x.kind.inside(high(x)) * 0.72);
+            let foot = x.at + Vec3::new(out * 0.8, soil, out * 0.6);
+            let up = |by: f32| foot + Vec3::Y * by;
+            let s = all.entry(Look::Paint).or_default();
+            s.tube(&[up(-0.01), up(0.05)], 6, None, |_| 0.0032, |_| hex(0x2b2f2d));
+            // The thin hose to it, over the rim of the pot.
+            let rim = x.at + Vec3::new(x.kind.def().radius * 0.86, x.kind.def().height + 0.012, x.kind.def().radius * 0.645);
+            let down = rim + Vec3::new(0.02, -x.kind.def().height * 0.6, 0.015);
+            s.tube(&curve(&[up(0.045), up(0.055).lerp(rim, 0.6).max(rim), down], 5), 6, None, |_| 0.0022, |_| hex(0x2b2f2d));
+        }
+        if !all.is_empty() {
+            let root = commands.spawn((Drippers, Transform::default(), Visibility::Inherited, places.of(site))).id();
+            dress(&mut commands, &mut meshes, &kit, &home.light, Vec3::ZERO, 0.0, root, all);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::home;
+
+    #[test]
+    fn a_hose_reaches_the_hand_and_goes_round_the_house() {
+        let tap = home().house.taps.iter().find(|t| t.hose && Site::at(t.spout) == Site::House).expect("one in the yard").spout;
+        let from = flat(tap);
+        let mut points = vec![from; PIECES + 1];
+        let mut long = 0.0;
+        for i in 0..=200 {
+            let to = from + Vec2::new(-(i as f32) * 0.05, i as f32 * 0.03);
+            pull(&mut points, &mut long, from, to, Site::House);
+            assert!(points[0] == from && points[PIECES] == to);
+            assert!(points[1..PIECES].iter().all(|p| !Site::House.covers(Vec3::new(p.x, 0.0, p.y))));
+        }
+        let piece = long / PIECES as f32;
+        assert!(points.windows(2).all(|w| w[0].distance(w[1]) < piece * 2.0), "it stays in one piece");
+    }
+
+    #[test]
+    fn both_yards_have_sprinklers_out_in_the_open() {
+        for site in Site::ALL {
+            let heads: Vec<Vec3> = home().house.sprinklers.iter().copied().filter(|at| Site::at(*at) == site).collect();
+            assert!((3..=40).contains(&heads.len()), "{site:?}: {}", heads.len());
+            assert!(heads.iter().all(|at| !site.covers(*at)), "{site:?}");
+        }
+    }
+}

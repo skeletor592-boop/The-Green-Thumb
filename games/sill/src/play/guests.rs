@@ -73,7 +73,7 @@ impl Play {
             }
             Act::Water { id, by } => {
                 if let Some(p) = self.pots.iter_mut().find(|p| p.id == id) {
-                    p.pour(part(by));
+                    self.water.meter += p.pour(part(by));
                 }
             }
             Act::Sow { id, species, seed } => {
@@ -146,6 +146,8 @@ impl Play {
             Act::Buy(list) => drop(self.order(list)),
             Act::Open { id } => drop(self.open(id)),
             Act::BuyHouse => drop(self.buy_house()),
+            Act::BuySprinklers(site) => drop(self.buy_sprinklers(site)),
+            Act::Sprinklers(site, on) => self.turn_sprinklers(site, on),
             Act::Sell { id } => drop(self.sell(id)),
             Act::SellGoods(species) => drop(self.sell_goods(species)),
             Act::Lamp(room, on) => {

@@ -178,6 +178,7 @@ impl Bag {
         };
         let left = match item {
             _ if p.stock.count(item) == 0 => "NONE LEFT: ORDER ON THE COMPUTER".into(),
+            Item::Can(crate::cans::CanKind::Hose) => "NEVER EMPTY".into(),
             Item::Can(k) => format!("{:.0}% FULL", p.full(k) * 100.0),
             _ => format!("YOU HAVE {}", p.stock.amount(item)),
         };
@@ -221,14 +222,14 @@ mod tests {
                     had.push(pick);
                     let [name, _, left, about] = bag.says(&p);
                     assert!(!name.is_empty() && !about.is_empty() && about.len() < 170, "{about}");
-                    // (The first can is always there.)
-                    let there = full || bag.held(&p) == Some(Item::Can(crate::cans::CanKind::ALL[0]));
+                    // (The first can and the hose are always there.)
+                    let there = full || matches!(bag.held(&p), Some(Item::Can(crate::cans::CanKind::Classic | crate::cans::CanKind::Hose)));
                     assert_eq!(left.starts_with("NONE"), !there, "{name}: {left}");
                 }
             }
             assert_eq!(had.len(), Item::all().count());
             // The first page has the hands, and only what there is.
-            assert_eq!(Bag::default().things(&p).len(), if full { 1 + Item::all().count() } else { 2 });
+            assert_eq!(Bag::default().things(&p).len(), if full { 1 + Item::all().count() } else { 3 });
             assert_eq!(Bag::default().pick(&p).tool, Tool::Hands);
         }
     }

@@ -174,6 +174,6 @@ mod tests {
         let body = HIGH - HEAD - GAP;
         assert!(SORTS + SHOWN as f32 * LINE + 20.0 + 24.0 <= body, "their order, the lines, and that there are more");
         assert!(PICTURE.max.x <= DRAWN_FOR.x / 2.0 && PICTURE.width() > 300.0);
-        assert!([Book::Computer, Book::Storage, Book::Guide].iter().all(|b| b.tabs().len() <= MOST_TABS));
+        assert!([Book::Computer, Book::Storage, Book::Guide, Book::Notices].iter().all(|b| b.tabs().len() <= MOST_TABS));
     }
 }

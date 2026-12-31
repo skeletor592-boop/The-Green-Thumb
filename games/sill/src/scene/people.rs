@@ -1,13 +1,15 @@
 //! The other people in the house: walking, reaching, and what they do with what is in their hands.
 //! Everything here follows from what is heard of them (`play::Body`), so all see the same.
 
-use super::{InHand, Kit, Pile, mesh, tools, water_level};
+use super::{InHand, Kit, mesh, tools, water::has_hose, water_level};
 use crate::{
+    ails::Cure,
     cans::CanKind,
     folk::{self, HAND, Piece},
     game::{Game, Home},
     house::{Site, Tap},
     play::{Body, Deed, Pours, Tool},
+    plants::Pile,
     shape::{Look, mix, smooth},
 };
 use bevy::{light::NotShadowCaster, platform::collections::HashMap, prelude::*};
@@ -23,7 +25,7 @@ const ARM: f32 = 0.56;
 pub struct Figure {
     root: Entity,
     stream: Entity,
-    feet: Vec3,
+    pub feet: Vec3,
     yaw: f32,
     pitch: f32,
     low: f32,
@@ -43,9 +45,11 @@ pub struct Figure {
     tap: Option<Tap>,
     /// The deed that was seen last, and for how many seconds it has gone on.
     deeds: u8,
-    since: f32,
+    pub since: f32,
     /// Where water leaves the can, or soil the trowel.
     pub spout: Vec3,
+    /// Where the hose is fixed to what they hold.
+    pub hose: Vec3,
 }
 
 impl Figure {
@@ -90,13 +94,19 @@ impl Figure {
         self.can += (b.can - self.can) * part(8.0);
         // Down to what stands on the floor.
         let busy = self.tipped.max(self.reach(b));
+        // (With a hose nobody has to bend down.)
+        let busy = if has_hose(b) { 0.0 } else { busy };
         let down = busy * (1.0 - self.onto.y / 0.7).clamp(0.0, 1.0) * 0.85;
         self.low += ((b.crouched as u8 as f32).max(down) - self.low) * part(9.0);
     }
 
     /// How far a hand is out for something that is done in a moment.
     fn reach(&self, b: &Body) -> f32 {
-        if b.deed == Deed::Nothing { 0.0 } else { Deed::reach(self.since) }
+        match b.deed {
+            Deed::Nothing => 0.0,
+            Deed::Spray => Deed::aims(self.since),
+            _ => Deed::reach(self.since),
+        }
     }
 
     /// How far down the hips and what is over them are.
@@ -118,10 +128,11 @@ impl Figure {
         let (mut left, mut right) = (-swing, if b.tool == Tool::Hands { swing } else { 0.55 + swing * 0.27 });
         // Over the pot, high enough for what the tool holds.
         let over = if b.tool == Tool::Water { 0.52 } else { 0.42 };
-        right = mix(right, self.lifted_to(self.onto.y + over), self.tipped);
+        let up = if has_hose(b) { self.lifted_to(1.0 - 0.42 * self.low) } else { self.lifted_to(self.onto.y + over) };
+        right = mix(right, up, self.tipped);
         right = mix(right, self.lifted_to(self.onto.y + 0.25), self.sunk);
         let deed = self.reach(b);
-        let to = self.lifted_to(self.onto.y + if b.deed == Deed::Lamp { -0.2 } else { 0.2 });
+        let to = self.lifted_to(self.onto.y + match b.deed { Deed::Lamp => -0.2, Deed::Spray => 0.38, _ => 0.2 });
         right = mix(right, to, deed);
         if matches!(b.deed, Deed::Set | Deed::Lift | Deed::Open | Deed::Harvest | Deed::Clear) {
             left = mix(left, to, deed);
@@ -192,16 +203,18 @@ fn enters(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, seat: u
     }
     for (InHand(tool, kind), pile) in tools() {
         let held = commands.spawn((TheirTool(seat, tool, kind), Transform::default(), Visibility::Hidden, ChildOf(hand))).id();
-        if tool == Tool::Water {
+        if tool == Tool::Water && kind != super::HOSE_KIND {
             commands.spawn((TheirLevel(seat), Mesh3d(meshes.add(mesh(water_level()))), MeshMaterial3d(kit.looks[&Look::Glaze].clone()), Transform::default(), NotShadowCaster, ChildOf(held)));
         }
         wears(commands, meshes, pile, held);
+        super::spray::trigger(commands, meshes, kit, &InHand(tool, kind), Some(seat), held);
+        super::packets::stick(commands, kit, &InHand(tool, kind), held);
     }
     let stream = commands.spawn((TheirStream(seat), Mesh3d(meshes.add(mesh(super::running()))), MeshMaterial3d(kit.drop.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster)).id();
     Figure {
         root, stream, feet: b.feet, yaw: b.yaw, pitch: b.pitch, low: 0.0, pace: 0.0, stride: 0.0, seated: 0.0, tipped: 0.0, sunk: 0.0, size: 1.0, can: b.can,
         // (What they did before they were seen is over.)
-        onto: b.onto, tap: None, deeds: b.deeds, since: Deed::TAKES, spout: b.feet,
+        onto: b.onto, tap: None, deeds: b.deeds, since: Deed::TAKES, spout: b.feet, hose: b.feet,
     }
 }
 
@@ -244,7 +257,18 @@ pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Re
         let arm = posed(Piece::ArmRight, f, b, false, t);
         let own = Transform::from_translation(f.feet).with_rotation(Quat::from_rotation_y(f.yaw)) * arm;
         *at = f.held(*tool, f.arms(b, false, t)[1], shake);
-        if matches!(tool, Tool::Food | Tool::Care) {
+        if *tool == Tool::Water && *kind == super::HOSE_KIND {
+            // Level, or a little down at what is watered.
+            let turn = Quat::from_rotation_x(mix(-0.35, -0.12, f.tipped) - f.arms(b, false, t)[1]);
+            *at = Transform::from_translation(HAND - turn * Vec3::new(0.0, 0.09, 0.05)).with_rotation(turn);
+            let hand = own * *at;
+            (f.spout, f.hose) = (hand.transform_point(super::water::NOZZLE), hand.transform_point(crate::cans::HOSE_ENDS));
+            continue;
+        }
+        let sprays = *tool == Tool::Care && Cure::ALL.get(*kind).is_some_and(|c| c.sprays());
+        if sprays {
+            at.rotation *= Quat::from_rotation_y(PI);
+        } else if matches!(tool, Tool::Food | Tool::Care) {
             at.rotation *= Quat::from_rotation_x(super::SHAKES_OUT * f.reach(b));
         }
         if let (Tool::Water, Some(tap)) = (tool, f.tap) {
@@ -254,8 +278,12 @@ pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Re
             f.size = CanKind::ALL.get(*kind).map_or(1.0, |k| k.def().size);
             at.scale = Vec3::splat(f.size);
         }
-        // The rose of the can, or the tip of the trowel.
-        f.spout = (own * *at).transform_point(if *tool == Tool::Water { Vec3::new(0.0, 0.155, -0.225) } else { Vec3::new(0.0, 0.26, 0.012) });
+        // The rose of the can, the nozzle of a bottle, or the tip of the trowel.
+        f.spout = (own * *at).transform_point(match tool {
+            Tool::Water => Vec3::new(0.0, 0.155, -0.225),
+            _ if sprays => Cure::NOZZLE,
+            _ => Vec3::new(0.0, 0.26, 0.012),
+        });
     }
     for (TheirLevel(seat), mut at) in &mut all.p2() {
         if let Some(f) = folk.0.get(seat) {

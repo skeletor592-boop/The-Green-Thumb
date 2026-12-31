@@ -2,6 +2,7 @@
 
 use super::{Act, Deed, Heard, List, Parcel, Play, REACH, Thing, Wish};
 use crate::{
+    notices::Kind,
     house::{House, Site, Solid, enters},
     plants::{PotKind, Species},
     stock::{CLEARED, DELIVERY, DOORSTEP_HOLDS, MOST_ORDERED, MOST_PARCELS, cost},
@@ -56,13 +57,14 @@ impl Play {
             Thing::Storage => "SEE WHAT IS IN STORAGE",
             Thing::Parcel(_) => "OPEN THE PARCEL",
             Thing::Bed if self.guest => "ONLY THE HOST CAN SLEEP TILL MORNING",
+            Thing::Bed if !self.sleepy() => "YOU CAN SLEEP FROM 16:00 ON",
             Thing::Bed => "SLEEP TILL MORNING",
         }.into();
         if !w.used {
             return;
         }
         if thing == Thing::Bed {
-            if self.guest {
+            if self.guest || !self.sleepy() {
                 return self.heard.push(Heard::Refuse);
             }
             self.go_to_bed();
@@ -163,6 +165,19 @@ impl Play {
                     return why.into();
                 }
             },
+            Act::BuySprinklers(site) => match self.buy_sprinklers(*site) {
+                Ok(()) => "THEY ARE IN, AND COME ON EVERY MORNING AT 6".into(),
+                Err(why) => {
+                    self.heard.push(Heard::Refuse);
+                    return why.into();
+                }
+            },
+            Act::Sprinklers(site, on) => {
+                self.turn_sprinklers(*site, *on);
+                self.acts.push(act.clone());
+                self.heard.push(Heard::Lamp);
+                return if *on { "ON: THEY WATER EVERYTHING AT 6 IN THE MORNING" } else { "OFF: YOU WATER BY HAND" }.into();
+            }
             _ => return String::new(),
         };
         self.acts.push(act);
@@ -177,7 +192,7 @@ impl Play {
         }
         self.stock.money = self.stock.money.checked_sub(Site::House.price()).ok_or("THERE IS NOT ENOUGH MONEY FOR THAT")?;
         self.owns_house = true;
-        self.spread.push(format!("THE {} IS YOURS. GO THERE BY COMPUTER", Site::House.name()));
+        self.note(Kind::House, format!("THE {} IS YOURS. GO THERE BY COMPUTER", Site::House.name()));
         Ok(())
     }
 
@@ -236,9 +251,7 @@ impl Play {
             self.parcels[i].slot = Some(free);
             self.rebuild();
             self.heard.push(Heard::Bell);
-            const NEWS: &str = "A PARCEL IS AT THE FRONT DOOR";
-            self.spread.push(NEWS.into());
-            self.tell(NEWS);
+            self.note(Kind::Parcel, "A PARCEL IS AT THE FRONT DOOR");
         }
     }
 }

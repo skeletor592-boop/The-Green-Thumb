@@ -125,8 +125,8 @@ fn place<T: PartialEq>(all: &[T], one: &T) -> usize {
 }
 
 impl Stock {
-    /// Nothing but the can that was always there.
-    pub const EMPTY: Stock = Stock { money: 0, soils: [0.0; SOILS], cans: [1, 0, 0, 0, 0], seeds: [0; SPECIES], pots: [0; POTS], shelves: [0; SHELVES], foods: [0; FOODS], cures: [0; CURES], goods: [0; SPECIES] };
+    /// Nothing but the can and the hose that were always there.
+    pub const EMPTY: Stock = Stock { money: 0, soils: [0.0; SOILS], cans: [1, 0, 0, 0, 0, 1], seeds: [0; SPECIES], pots: [0; POTS], shelves: [0; SHELVES], foods: [0; FOODS], cures: [0; CURES], goods: [0; SPECIES] };
 
     /// What a new house begins with: enough for the first plants, and to buy a few more.
     pub fn starter() -> Self {
@@ -238,7 +238,10 @@ impl Stock {
         for x in &mut self.soils {
             *x = if x.is_finite() { x.clamp(0.0, MOST_KEPT as f32 * BAG) } else { 0.0 };
         }
-        self.cans[0] = self.cans[0].max(1);
+        for always in [CanKind::Classic, CanKind::Hose] {
+            let n = &mut self.cans[place(&CanKind::ALL, &always)];
+            *n = (*n).max(1);
+        }
         for n in self.seeds.iter_mut().chain(&mut self.cans).chain(&mut self.pots).chain(&mut self.shelves).chain(&mut self.foods).chain(&mut self.cures).chain(&mut self.goods) {
             *n = (*n).min(MOST_KEPT);
         }
@@ -267,7 +270,7 @@ mod tests {
     fn what_is_put_in_can_be_taken_out() {
         for item in Item::all() {
             let mut s = Stock::EMPTY;
-            // (One can is always there.)
+            // (A can and the hose are always there.)
             s.cans = [0; CANS];
             assert!(s.count(item) == 0 && !s.take(item) && item.price() > 0 && !item.name().is_empty());
             s.add(item, 2);

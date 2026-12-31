@@ -9,9 +9,11 @@ mod books;
 mod fades;
 mod menu;
 mod texts;
+mod toasts;
 
 #[cfg(test)]
 pub use books::PAGE;
+pub use bar::Pictures;
 pub use books::PICTURE;
 pub use menu::Pressed;
 
@@ -189,9 +191,13 @@ struct Night;
 struct Shade;
 
 fn words(c: &mut ChildSpawnerCommands, says: Says, size: f32, colour: Color) {
-    // A shadow under it, to be read over a bright window as well.
+    c.spawn((says, words_of(size, colour)));
+}
+
+/// Words to be filled in, with a shadow under them, to be read over a bright window as well.
+fn words_of(size: f32, colour: Color) -> impl Bundle {
     let shadow = TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.0, 0.0, SHADOW) };
-    c.spawn((says, Text::new(""), TextFont::from_font_size(size), TextColor(colour), TextLayout::justify(Justify::Left), shadow));
+    (Text::new(""), TextFont::from_font_size(size), TextColor(colour), TextLayout::justify(Justify::Left), shadow)
 }
 
 fn column(gap: f32) -> Node {
@@ -229,6 +235,7 @@ fn build(mut commands: Commands) {
             });
         });
         card(c);
+        toasts::build(c);
         // What can be done here, on a plate: over a bright lawn it could not be read else.
         c.spawn((Shows::Hint, across(bar::OVER + 38.0))).with_children(|c| {
             c.spawn((Fades::Hint, Node { align_items: AlignItems::Center, padding: UiRect::axes(px(16.0), px(6.0)), border_radius: BorderRadius::all(px(8.0)), ..column(2.0) }, BackgroundColor(PLATE))).with_children(|c| {
@@ -455,5 +462,6 @@ pub fn plugin(app: &mut App) {
         .init_resource::<bar::Pictures>()
         .add_systems(Startup, build)
         .add_systems(Update, (menu::point, books::point, bag::point, asks::point).before(Rules))
-        .add_systems(Update, (scale, write, fill, show, menu::arrange, menu::veil, books::light, shade, sleep, names, bar::show, bag::light, board::arrange, board::light, asks::light, fades::fade).after(Rules));
+        .add_systems(Update, (scale, write, fill, show, menu::arrange, menu::veil, books::light, shade, sleep, names, bar::show, bag::light, board::arrange, board::light, asks::light).after(Rules))
+        .add_systems(Update, (toasts::show, fades::fade).after(Rules));
 }

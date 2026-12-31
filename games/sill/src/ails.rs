@@ -252,8 +252,34 @@ impl Cure {
         self.def().against.contains(&ail)
     }
 
+    /// Where the mist leaves a spray bottle, and what its trigger turns about.
+    pub const NOZZLE: Vec3 = Vec3::new(0.0, 0.163, 0.042);
+    pub const HINGE: Vec3 = Vec3::new(0.0, 0.15, 0.022);
+
+    /// The trigger of a spray bottle, hanging from its hinge.
+    pub fn trigger(self) -> Shape {
+        let v = Vec3::new;
+        let mut s = Shape::default();
+        s.block(v(-0.004, -0.04, 0.0), v(0.004, 0.004, 0.007), hex(self.def().label), 0.002, false);
+        s.block(v(-0.004, -0.046, 0.003), v(0.004, -0.036, 0.012), hex(self.def().label), 0.002, false);
+        s
+    }
+
     /// Its package, standing.
     pub fn pile(self) -> Pile {
+        let mut pile = self.package();
+        if self.sprays() {
+            let mut trigger = self.trigger();
+            for p in &mut trigger.pos {
+                *p = (Vec3::from_array(*p) + Self::HINGE).to_array();
+            }
+            pile.entry(Look::Glaze).or_default().join(trigger);
+        }
+        pile
+    }
+
+    /// The same without the trigger, which moves in a hand.
+    pub fn package(self) -> Pile {
         let v = Vec3::new;
         let d = self.def();
         let (body, label) = (hex(d.colour), hex(d.label));
@@ -262,11 +288,10 @@ impl Cure {
             Package::Spray => {
                 s.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.032, 0.0), (0.036, 0.006), (0.036, 0.1), (0.028, 0.125), (0.013, 0.14), (0.013, 0.15), (0.0, 0.15)], body, 32);
                 s.lathe(Vec3::ZERO, &[(0.0365, 0.025), (0.0368, 0.026), (0.0368, 0.09), (0.0365, 0.091)], label, 32);
-                // The head, its nozzle and the trigger.
+                // The head and its nozzle.
                 let grey = hex(0x3d4448);
                 s.block(v(-0.012, 0.148, -0.03), v(0.012, 0.176, 0.026), grey, 0.004, false);
                 s.block(v(-0.005, 0.156, 0.024), v(0.005, 0.17, 0.04), label, 0.002, false);
-                s.block(v(-0.004, 0.112, 0.02), v(0.004, 0.152, 0.028), label, 0.002, false);
             }
             Package::Cards => {
                 for (i, lean) in [-0.012, 0.0, 0.012].into_iter().enumerate() {

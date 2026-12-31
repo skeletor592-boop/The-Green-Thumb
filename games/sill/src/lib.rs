@@ -29,6 +29,7 @@ mod lesson;
 mod light;
 mod menu;
 mod net;
+mod notices;
 mod plants;
 mod play;
 mod scene;

@@ -65,7 +65,7 @@ impl Step {
             Step::Carry => format!("{}. PRESS {used} TO PICK THE POT UP, {kinds} TURNS IT, AND {used} SETS IT DOWN. BRIGHT PLACES ARE BY THE WINDOWS.", tool("HANDS")),
             Step::Refill => format!("THE CAN IS NEARLY EMPTY. TAKE IT TO THE KITCHEN SINK OR TO THE TAP OUTSIDE, LOOK AT THE TAP AND HOLD {used}."),
             Step::Lamp => format!("PRESS {} INSIDE A ROOM FOR ITS LAMP. ON THE PORCH, THE LIGHTS ALONG THE PATH COME ON WITH IT.", key(Do::Lamp)),
-            Step::Time => format!("PRESS {} FOR FASTER TIME, AND WATCH THE SEED COME UP. THE BED IS FOR SLEEPING TILL MORNING.", key(Do::Faster)),
+            Step::Time => format!("PRESS {} FOR FASTER TIME, AND WATCH THE SEED COME UP. FROM 16:00 ON YOU CAN SLEEP IN THE BED TILL MORNING.", key(Do::Faster)),
             Step::Harvest => format!("SOME DAYS LATER IT IS RIPE. LOOK AT THE PLANT AND PRESS {}. IT WILL GROW BACK, AND THE COMPUTER SELLS IT.", key(Do::Harvest)),
             Step::Over => format!("{} TAKES A PLANT OR A POT AWAY, AND {} BRINGS IT BACK. SAVE UP FOR THE LARGE HOUSE ON THE COMPUTER. PRESS {used} TO GO TO THE MENU.", key(Do::Remove), key(Do::Undo)),
         }

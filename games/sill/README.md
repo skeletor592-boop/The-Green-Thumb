@@ -22,7 +22,8 @@ cargo run --release -p sill
 | Harvest, remove (it asks first), undo | H, X, Z | X, Y, B |
 | Lamp of this room | F | D-pad up |
 | Faster time | T | D-pad down |
-| Sleep till morning | look at the bed in the bedroom, left click | the same with RT |
+| List of notifications | N | Menu: NOTIFICATIONS |
+| Sleep till morning, from 16:00 on | look at the bed in the bedroom, left click | the same with RT |
 | In the shop: put it in order by name, price or what you have | click on the buttons, or R | X |
 | Crouch, hurry | C, Shift | right stick, left stick |
 | Menu | Escape | Start |
@@ -36,6 +37,14 @@ Time stands still while the menu, the bag, the computer, the storage list or the
 while the host has the menu open. T makes it quicker. How bright a spot is counts: the card beside a pot says so. Plants in the
 dark grow long and pale, dry ones hang and die, and soaked roots suffer too. The lamp in the
 sunroom is one for plants. Cans are filled at a sink, or at a tap outside.
+
+**Water** (`play/water.rs`, `scene/water.rs`): out in the yard the garden hose, by the tap or in the bag, sprays seven metres
+far and never runs empty. Automatic watering is on the computer under WATER, $150 for each house: sprinklers in the
+beds and a dripper in every pot, at 6 every morning. It can be turned off there. Water costs $1 for ten litres, from
+cans too; the bill comes in the morning, and is never more than there is.
+
+**Notifications** (`notices.rs`): thirsty, sick and grown plants, bills, parcels and friends show up at the top right.
+The last forty can be read in a list. GRAPHICS SETTINGS says whether all of them come up, only the urgent ones, or none.
 
 **Ten boxes** at the bottom hold what you want at hand; an empty one is your bare hands. The key of the box you
 hold puts it away and leaves your hands free; once more takes it out again. What is written over the boxes goes away

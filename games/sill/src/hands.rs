@@ -110,6 +110,7 @@ pub fn read(
     }
     let pushed = |b: GamepadButton| all.iter().any(|g| g.just_pressed(b));
     let guide = hit(Do::Guide);
+    let notices = hit(Do::Notices);
     if game.book.is_some() && !game.paused {
         // A book has all the keys to itself, and always the same.
         let mut nav = UiNav::default();
@@ -126,7 +127,7 @@ pub fn read(
                 // Whoever is done typing has not yet said what is to be bought.
                 nav.accept = false;
             } else {
-                nav.back |= guide && book.book == Book::Guide;
+                nav.back |= guide && book.book == Book::Guide || notices && book.book == Book::Notices;
                 if keys.just_pressed(KeyCode::KeyR) || pushed(GamepadButton::West) {
                     game.click = Some(Click::Sort(None));
                 }
@@ -200,6 +201,11 @@ pub fn read(
         let p = &game.play;
         let about = p.aimed().and_then(|x| x.plant.as_ref()).map(|x| x.species).or((p.tool == Tool::Seeds).then(|| Species::ALL[p.seed_kind]));
         (game.book, game.bag) = (Some(about.map_or(Reading::open(Book::Guide), Reading::about)), None);
+        (game.wish, *let_go) = (Wish::default(), true);
+        return;
+    }
+    if notices && !game.paused && game.film.is_none() {
+        game.read_notices();
         (game.wish, *let_go) = (Wish::default(), true);
         return;
     }

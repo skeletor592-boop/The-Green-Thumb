@@ -283,28 +283,42 @@ fn lay(all: &mut Pile, pile: Pile, at: Vec3, turn: f32) {
     }
 }
 
+/// Trays for seeds.
+const TRAYS: usize = 20;
+
+/// The seeds that lie in them.
+fn in_trays(s: &Stock) -> Vec<Species> {
+    Species::ALL.into_iter().filter(|x| s.count(Item::Seeds(*x)) > 0).take(TRAYS).collect()
+}
+
+/// Where one of them stands on its rack: the middle of its front, on the board.
+fn tray(rack: &(Vec3, Vec3), i: usize) -> Vec3 {
+    let (col, row) = (i % 10, i / 10);
+    Vec3::new(rack.0.x + 0.12 + col as f32 * 0.184, board(rack, 4, 3 - row), rack.1.z - 0.02)
+}
+
+/// How high the board with a number is, of so many. (As high as the boards of `House::shelves` are.)
+fn board(rack: &(Vec3, Vec3), many: usize, i: usize) -> f32 {
+    0.108 + i as f32 * (rack.1.y - 0.11) / many as f32
+}
+
 /// Everything in the storage room, one thing beside the other.
 fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
     let v = Vec3::new;
     let mut all = Pile::new();
     let [wide, side, pallet] = racks else { return all };
-    // (As high as the boards of `House::shelves` are.)
-    let board = |rack: &(Vec3, Vec3), many: usize, i: usize| 0.108 + i as f32 * (rack.1.y - 0.11) / many as f32;
     let mut paint = Shape::default();
     // Seeds: trays with packets standing in them, on the two boards at eye level. There are more kinds
     // than trays, so they are for those there are any of.
-    const TRAYS: usize = 20;
-    let kept: Vec<Species> = Species::ALL.into_iter().filter(|x| s.count(Item::Seeds(*x)) > 0).take(TRAYS).collect();
+    let kept = in_trays(s);
     for i in 0..TRAYS {
-        let (col, row) = (i % 10, i / 10);
-        let x = wide.0.x + 0.12 + col as f32 * 0.184;
-        let y = board(wide, 4, 3 - row);
+        let Vec3 { x, y, .. } = tray(wide, i);
         paint.block(v(x - 0.055, y, wide.1.z - 0.2), v(x + 0.055, y + 0.05, wide.1.z - 0.02), hex(0x8f6a45), 0.002, false);
         let Some(species) = kept.get(i).copied() else { continue };
         for n in 0..s.count(Item::Seeds(species)).min(PACKETS) {
             let z = wide.1.z - 0.05 - n as f32 * 0.03;
             paint.block(v(x - 0.042, y + 0.012, z - 0.003), v(x + 0.042, y + 0.15, z + 0.003), hex(0xf0e6d0), 0.001, false);
-            paint.block(v(x - 0.034, y + 0.06, z + 0.003), v(x + 0.034, y + 0.14, z + 0.0042), hex(species.def().packet), 0.0, false);
+            paint.block(v(x - 0.034, y + 0.06, z + 0.003), v(x + 0.034, y + 0.14, z + 0.0042), super::front(species), 0.0, false);
         }
     }
     // Pots, one in the other, side by side on the two boards under them, and what finds no place there
@@ -333,8 +347,8 @@ fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
             lay(&mut all, pot, at + Vec3::Y * n as f32 * step, n as f32 * 0.4);
         }
     }
-    // Cans, on top of the other rack.
-    for (i, kind) in CanKind::ALL.into_iter().enumerate().filter(|(_, k)| s.count(Item::Can(*k)) > 0) {
+    // Cans, on top of the other rack. (The hose is out in the yard.)
+    for (i, kind) in CanKind::ALL.into_iter().enumerate().filter(|(_, k)| *k != CanKind::Hose && s.count(Item::Can(*k)) > 0) {
         lay(&mut all, kind.pile(), v((side.0.x + side.1.x) * 0.5 + 0.06, board(side, 3, 3), side.0.z + 0.24 + i as f32 * 0.37), std::f32::consts::FRAC_PI_2);
     }
     // Fertilizer between them, one package behind the other.
@@ -401,6 +415,11 @@ pub fn storage(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Re
     for racks in home.house.racks.chunks(RACKS) {
         let root = commands.spawn((Lying, Transform::default(), Visibility::Inherited, places.at(racks[0].0))).id();
         dress(&mut commands, &mut meshes, &kit, &home.light, Vec3::ZERO, 0.0, root, laid_out(&game.play.stock, racks));
+        // The foremost packet in each tray shows what it is.
+        for (i, species) in in_trays(&game.play.stock).into_iter().enumerate() {
+            let at = tray(&racks[0], i) + Vec3::new(0.0, 0.1, -0.03 + 0.0046);
+            commands.spawn((super::packets::picture(&kit, species as usize, at), ChildOf(root)));
+        }
     }
 }
 

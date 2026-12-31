@@ -1,14 +1,19 @@
 //! The house as text, for a save file, and back again.
 
-use super::{BRIMFUL, MARGIN, MOST_POTS, Play, Plant, Pot};
+use super::{BRIMFUL, MARGIN, MOST_POTS, Play, Plant, Pot, Sprinklers};
 use crate::{ails::{Ail, Cure, Guard, Sick}, bar::Bar, cans::CanKind, foods::{Fed, Food}, house::{House, Room, Site}, light::Light, plants::{PotKind, Species}, shelves::{Shelf, ShelfKind}, soils::{Earth, Mix}, stock::{self, Item, List, MOST_KEPT, MOST_PARCELS, Parcel, Stock}};
 use glam::{Vec2, Vec3};
+
+/// Litres on the meter that a file can say.
+const MOST_OWED: f32 = 1000.0;
 
 impl Play {
     /// Everything worth keeping, as text.
     pub fn save(&self) -> String {
         let mut out = format!("version=2\ntime={}\ncan={}\nharvests={}\nat={},{},{},{}\n", self.time, self.can, self.harvests, self.feet.x, self.feet.z, self.yaw, self.pitch);
         out += &format!("owns={}\n", self.owns_house as u8);
+        out += &format!("water={},{}\n", self.water.meter, self.water.sprinklers.map(|s| (s as u8).to_string()).join(","));
+        out += &self.notices.save();
         if !self.name.is_empty() {
             out += &format!("name={}\n", self.name);
         }
@@ -70,6 +75,10 @@ impl Play {
                 p.name = crate::files::tidy(value, crate::files::MOST_LETTERS);
                 continue;
             }
+            if key == "notice" {
+                p.notices.load(value);
+                continue;
+            }
             if key == "bar" {
                 p.bar = Bar::parse(value).unwrap_or(p.bar);
                 p.hold();
@@ -83,6 +92,12 @@ impl Play {
                 ("can", [c]) => p.can = c.clamp(0.0, 1.0),
                 // (Older ones know only the house with the garden, and it stays theirs.)
                 ("owns", [n]) => p.owns_house = *n > 0.0,
+                ("water", [meter, sprinklers @ ..]) => {
+                    p.water.meter = meter.clamp(0.0, MOST_OWED);
+                    for (to, n) in p.water.sprinklers.iter_mut().zip(sprinklers) {
+                        *to = Sprinklers::ALL.get(*n as usize).copied().unwrap_or_default();
+                    }
+                }
                 ("harvests", [n]) => p.harvests = *n as u32,
                 ("at", [x, z, yaw, pitch]) => {
                     let at = Site::at(Vec3::new(*x, 0.0, *z)).within(Vec2::new(*x, *z), MARGIN);
@@ -195,8 +210,8 @@ impl Play {
                     *self.stock.litres_of(e) = n.parse().unwrap_or(0.0);
                 }
             }
-            // (That one is always there already.)
-            ("has", Some((what, _))) if of(what) == Some(Item::Can(CanKind::Classic)) => {}
+            // (Those are always there already.)
+            ("has", Some((what, _))) if matches!(of(what), Some(Item::Can(k)) if k == CanKind::Classic || k == CanKind::Hose) => {}
             ("has", Some((what, n))) => {
                 if let Some(item) = of(what) {
                     self.stock.add(item, n);

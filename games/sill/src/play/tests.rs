@@ -1,7 +1,7 @@
 //! Playing by the rules, without a picture.
 
 use super::*;
-use crate::{ails::{Ail, Free}, testing::{home, look_at, look_from}};
+use crate::{ails::{Ail, Free}, house::LOW, testing::{home, look_at, look_from}};
 
 fn world() -> (&'static House, &'static Light) {
     (&home().house, &home().light)
@@ -474,7 +474,7 @@ fn there_is_a_way_for_nothing_against_all_of_them() {
     for ail in Ail::ALL {
         let mut p = healer(ail, Cure::Soap);
         match ail.def().free {
-            Free::Washing => (0..3).for_each(|_| { p.pots[0].wet = 0.3; p.pots[0].pour(0.7) }),
+            Free::Washing => (0..3).for_each(|_| { p.pots[0].wet = 0.3; p.pots[0].pour(0.7); }),
             Free::Picking => (0..2).for_each(|_| go(&mut p, Wish { harvest: true, ..Default::default() }, 1)),
             Free::Drying(to) => for _ in 0..30 { p.pots[0].wet = to - 0.05; p.grow(1.0 / 24.0) },
         }
@@ -526,6 +526,12 @@ fn the_bed_is_for_sleeping_till_morning() {
     ahead(&mut p);
     go(&mut p, with(Tool::Hands), 1);
     assert_eq!(p.thing, Some(Thing::Bed), "{}", p.hint);
+    // Not in the middle of the day.
+    p.time = p.time.floor() + 15.9 / 24.0;
+    go(&mut p, HOLD, 1);
+    assert!(!p.asleep() && p.hint.contains("16:00"), "{}", p.hint);
+    go(&mut p, with(Tool::Hands), 1);
+    p.time = p.time.floor() + 16.1 / 24.0;
     let day = p.time.floor();
     go(&mut p, HOLD, 1);
     assert!(p.asleep());
@@ -612,4 +618,97 @@ fn a_parcel_stands_before_the_door_one_is_at() {
     look_from(&mut p, at + Vec3::new(0.0, 0.0, 1.0), at + Vec3::Y * 0.2);
     go(&mut p, Wish { used: true, ..Default::default() }, 1);
     assert!(p.parcels[0].open.is_some(), "{}", p.hint);
+}
+
+/// One that stands in the yard of the old house, with a hose in the hand and pots before the feet.
+fn in_the_yard() -> Play {
+    let mut p = Play::bare();
+    for i in 0..3 {
+        let mut pot = Pot { soil: 1.0, wet: 0.2, light: 1.0, ..p.fresh(PotKind::Terracotta, Vec3::new(3.2 + i as f32 * 0.4, LOW, 17.0)) };
+        pot.plant = Some(Plant::new(Species::Tomato, 0.5, 1));
+        p.pots.push(pot);
+    }
+    p.take(Pick { tool: Tool::Water, kind: Some(CanKind::Hose as usize) });
+    p.feet = Vec3::new(3.6, LOW, 19.2);
+    look_at(&mut p, Vec3::new(3.6, LOW + 0.1, 17.0));
+    p
+}
+
+#[test]
+fn the_hose_waters_from_afar_and_never_runs_empty() {
+    let mut p = in_the_yard();
+    assert!(p.hosing());
+    go(&mut p, HOLD, 60 * 4);
+    assert!(p.pots.iter().rev().take(3).all(|x| x.wet > 0.6), "{:?} {} from {}", p.pots.iter().map(|x| x.wet).collect::<Vec<_>>(), p.hint, p.feet);
+    assert!(p.water.meter > 0.0);
+    // Not in the house: it does not get there.
+    let meter = p.water.meter;
+    p.feet = Vec3::new(4.0, 0.0, 6.0);
+    go(&mut p, HOLD, 30);
+    assert!(p.water.meter == meter && p.hint.contains("OUTSIDE"), "{}", p.hint);
+}
+
+#[test]
+fn water_is_paid_for_every_morning_and_costs_little() {
+    let mut p = in_the_yard();
+    (p.stock.money, p.water.meter) = (100, 27.0);
+    p.time = 3.0 + 5.5 / 24.0;
+    go(&mut p, with(Tool::Hands), 90);
+    assert_eq!(p.stock.money, 100);
+    p.time = 3.0 + 6.1 / 24.0;
+    go(&mut p, with(Tool::Hands), 90);
+    assert_eq!(p.stock.money, 98);
+    assert!((p.water.meter - 7.0).abs() < 0.01 && p.notices.list[0].text.contains("WATER BILL"));
+    // Whoever has nothing is not in debt, and can go on watering.
+    (p.stock.money, p.water.meter) = (1, 300.0);
+    p.time += 1.0;
+    go(&mut p, with(Tool::Hands), 90);
+    assert!(p.stock.money == 0 && p.water.meter < LITRES_A_DOLLAR);
+}
+
+#[test]
+fn sprinklers_are_bought_and_then_keep_everything_watered() {
+    let mut p = in_the_yard();
+    p.stock.money = Sprinklers::PRICE - 1;
+    p.trade(Act::BuySprinklers(Site::House));
+    assert_eq!(p.sprinklers(Site::House), Sprinklers::Missing);
+    p.stock.money = Sprinklers::PRICE;
+    p.trade(Act::BuySprinklers(Site::House));
+    assert_eq!((p.sprinklers(Site::House), p.stock.money), (Sprinklers::On, 0));
+    p.stock.money = 500;
+    p.time = 4.0 + 5.9 / 24.0;
+    go(&mut p, with(Tool::Hands), 90);
+    assert!(!p.sprinkling(Site::House));
+    p.time = 4.0 + 6.2 / 24.0;
+    go(&mut p, with(Tool::Hands), 90);
+    assert!(p.sprinkling(Site::House) && !p.sprinkling(Site::Cabin));
+    assert!(p.pots.iter().filter(|x| Site::at(x.at) == Site::House && x.plant.is_some()).all(|x| x.wet > 0.85));
+    // Turned off, they give nothing.
+    p.trade(Act::Sprinklers(Site::House, false));
+    p.pots.iter_mut().for_each(|x| x.wet = 0.3);
+    p.time += 1.0;
+    go(&mut p, with(Tool::Hands), 90);
+    assert!(p.pots.iter().all(|x| x.wet <= 0.3));
+}
+
+#[test]
+fn whatever_grows_does_well_under_sprinklers() {
+    let mut p = Play::bare();
+    p.water.sprinklers = [Sprinklers::On; 2];
+    p.stock.money = 100_000;
+    for (i, species) in Species::ALL.into_iter().enumerate() {
+        let mut pot = Pot { soil: 1.0, wet: 0.6, light: 1.0, ..p.fresh(PotKind::Terracotta, Vec3::new(1.0 + (i % 12) as f32, LOW, 13.0 + (i / 12) as f32 * 0.6)) };
+        pot.plant = Some(Plant::new(species, 0.5, i as u32));
+        p.pots.push(pot);
+    }
+    // A week, an hour at a time.
+    for _ in 0..24 * 7 {
+        p.time += 1.0 / 24.0;
+        p.grow(1.0 / 24.0);
+        // (Bugs and mildew are another matter.)
+        p.pots.iter_mut().filter_map(|x| x.plant.as_mut()).for_each(|x| x.sick = None);
+    }
+    for x in p.pots.iter().filter_map(|x| x.plant.as_ref().map(|y| (x, y))) {
+        assert!(!x.1.dead && x.0.wet > 0.0, "{:?} wet {}", x.1.species, x.0.wet);
+    }
 }

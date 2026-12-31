@@ -15,15 +15,16 @@ use crate::{
     game::{Click, Game, Home},
     house::{CABIN, LOW, Room, Site},
     menu::{Page, Row, Why},
+    notices::Kind,
     plants::{PotKind, Species},
-    play::{Body, Pick, Plant, Play, Pot, Pours, Tool, Wish, chevrons},
+    play::{Body, Deed, Pick, Plant, Play, Pot, Pours, Tool, Wish, chevrons},
     shelves::{Shelf, ShelfKind},
     search::Search,
     stock::{Item, Parcel, Stock},
 };
 use bevy::{prelude::*, render::view::screenshot::Screenshot, time::TimeUpdateStrategy};
 use oz_shell::curtain::Curtain;
-use std::time::Duration;
+use std::{f32::consts::PI, time::Duration};
 
 /// Frames until everything has been drawn once, and until a scene has settled.
 const FIRST: u32 = 30;
@@ -161,6 +162,25 @@ const SCENES: &[Scene] = &[
     ("ails_bugs", |g| sick_plants(g, &[Ail::Aphids, Ail::Mites, Ail::Mealybugs, Ail::Gnats]), false),
     ("ails_ills", |g| sick_plants(g, &[Ail::Mildew, Ail::LeafSpot, Ail::RootRot]), false),
     ("ails_near", |g| { sick_plants(g, &[Ail::LeafSpot, Ail::Aphids]); from_outside(g, v(2.1, 0.9, 12.75), v(2.15, 0.3, 11.9)) }, false),
+    ("spray_rest", |g| sprays(g, 9.0), false),
+    ("spray_a", |g| sprays(g, 0.18), false),
+    ("spray_b", |g| sprays(g, 0.29), false),
+    ("spray_c", |g| sprays(g, 0.56), false),
+    ("spray_friend", friend_sprays, false),
+    ("hose", |g| hoses(g, true), true),
+    ("hose_rest", |g| hoses(g, false), false),
+    ("hose_friend", |g| { hoses(g, false); let feet = g.play.feet; let body = Body { pours: Pours::Water, deeds: 1, onto: v(3.6, LOW, 17.0), ..g.play.body() }; g.play.others = vec![Person { seat: 1, name: "ROBIN".into(), body, holds: None }]; g.play.take(Pick { tool: Tool::Hands, kind: None }); look_from(&mut g.play, feet + v(-2.3, 0.0, 0.4), feet + v(0.2, 0.7, -1.4)) }, false),
+    ("sprinklers", |g| { sprinkles(g); look_from(&mut g.play, v(6.5, LOW, 19.0), v(3.5, 0.2, 14.3)) }, false),
+    ("sprinklers_near", |g| { sprinkles(g); look_from(&mut g.play, v(3.4, LOW, 16.4), v(3.2, 0.1, 14.3)) }, false),
+    ("sprinklers_cabin", |g| { sprinkles(g); at_cabin(g, 6.8, v(5.0, 2.2, 13.0), v(4.5, 0.3, 5.0)) }, false),
+    ("shop_water", |g| reads(g, Book::Computer, 6, 1), false),
+    ("shop_water_have", |g| { sprinkles(g); reads(g, Book::Computer, 6, 0) }, false),
+    ("cart_order", |g| { g.cart = vec![(Item::Seeds(Species::Basil), 2), (Item::Pot(PotKind::Terracotta), 1)]; reads(g, Book::Computer, 11, 1) }, false),
+    ("cart_empty", |g| reads(g, Book::Computer, 11, 0), false),
+    ("toasts", |g| { has(g, Tool::Hands, 0.0); happens(g) }, false),
+    ("notices", |g| { happens(g); reads(g, Book::Notices, 0, 2) }, false),
+    ("notices_none", |g| { g.play.notices = Default::default(); reads(g, Book::Notices, 0, 0) }, false),
+    ("packets", |g| { g.play.stock = Stock::plenty(); g.play.lamps.push(Room::Storage); has(g, Tool::Hands, 0.0); g.play.take(Pick { tool: Tool::Seeds, kind: Some(3) }); look_from(&mut g.play, v(16.6, 0.0, 9.0), v(16.6, 1.3, 7.6)) }, false),
     ("treating", |g| { grown_house(g); look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2)); g.play.stock.add(Item::Cure(Cure::Copper), 2); g.play.pots[2].plant.as_mut().expect("it").sick = Some(Sick { ail: Ail::LeafSpot, much: 0.8 }); g.play.take(Pick { tool: Tool::Care, kind: Some(3) }) }, false),
     ("guide_ails", |g| { let mut r = Reading::open(Book::Guide); r.go(Book::Guide.tabs().len() - 1); r.choose(1); g.book = Some(r) }, false),
     ("shop_cures", |g| reads(g, Book::Computer, 5, 2), false),
@@ -303,6 +323,52 @@ fn sown(g: &mut Game) {
         pot.plant = Some(Plant::new(species, 0.45 + (i % 4) as f32 * 0.18, i as u32 * 7 + 3));
         g.play.pots.push(pot);
     }
+}
+
+/// A bottle in the hand before a sick plant, so many seconds after it was used.
+fn sprays(g: &mut Game, since: f32) {
+    if let Some((_, set, _)) = SCENES.iter().find(|s| s.0 == "treating") {
+        set(g);
+    }
+    let taken = (SETTLES - 4) as f32 * FRAME.as_secs_f32();
+    let p = &mut g.play;
+    p.take(Pick { tool: Tool::Care, kind: Some(0) });
+    (p.deed, p.deeds, p.since_deed, p.onto) = (Deed::Spray, 1, since - taken, p.pots[2].at);
+}
+
+/// In the yard with the hose, before a few pots.
+fn hoses(g: &mut Game, on: bool) {
+    let p = &mut g.play;
+    for (i, species) in [Species::Tomato, Species::Lavender, Species::Basil].into_iter().enumerate() {
+        let mut pot = Pot { soil: 1.0, wet: 0.2, light: 1.0, ..p.fresh(PotKind::Terracotta, v(3.2 + i as f32 * 0.4, LOW, 17.0)) };
+        pot.plant = Some(Plant::new(species, 0.8, i as u32 + 3));
+        p.pots.push(pot);
+    }
+    p.take(Pick { tool: Tool::Water, kind: Some(crate::cans::CanKind::Hose as usize) });
+    look_from(p, v(3.6, LOW, if on { 19.4 } else { 18.8 }), v(3.6, 0.1, 17.0));
+}
+
+fn sprinkles(g: &mut Game) {
+    sown(g);
+    g.play.water.sprinklers = [crate::play::Sprinklers::On; 2];
+    g.play.time = 3.0 + 6.8 / 24.0;
+    has(g, Tool::Hands, 0.0);
+}
+
+/// Some things that a day brings.
+fn happens(g: &mut Game) {
+    g.play.notices = Default::default();
+    for (kind, text) in [(Kind::Grown, "YOUR TOMATO IS FULLY GROWN"), (Kind::Money, "WATER BILL: $2 FOR 20 LITRES"), (Kind::Parcel, "A PARCEL IS AT THE FRONT DOOR"), (Kind::Thirst, "YOUR BOSTON FERN IS THIRSTY"), (Kind::Sick, "YOUR ROSE HAS APHIDS. SOAP SPRAY HELPS")] {
+        g.play.note(kind, text);
+    }
+}
+
+fn friend_sprays(g: &mut Game) {
+    sprays(g, 9.0);
+    let (at, eye) = (g.play.pots[2].at, g.play.feet);
+    let body = Body { feet: eye, yaw: PI, pitch: -0.3, crouched: false, tool: Tool::Care, kind: 0, deed: Deed::Spray, deeds: 1, onto: at, ..g.play.body() };
+    g.play.others = vec![Person { seat: 1, name: "ROBIN".into(), body, holds: None }];
+    look_from(&mut g.play, eye + v(1.7, 0.0, -0.5), eye + v(0.1, 1.05, 0.5));
 }
 
 #[derive(Default)]

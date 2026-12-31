@@ -95,6 +95,7 @@ pub fn say(says: Says, g: &Game) -> String {
                 Tool::Care => left(Cure::ALL[p.cure_kind].def().name.into(), Item::Cure(Cure::ALL[p.cure_kind])),
                 Tool::Shelves => left(ShelfKind::ALL[p.shelf_kind].def().name.into(), Item::Shelf(ShelfKind::ALL[p.shelf_kind])),
                 Tool::Soil => format!("{}, {}", Earth::ALL[p.soil_kind].def().name, p.stock.amount(Item::Soil(Earth::ALL[p.soil_kind]))),
+                Tool::Water if p.hosing() => CanKind::Hose.def().name.into(),
                 Tool::Water => format!("{} {:.0}%", CanKind::ALL[p.can_kind].def().name, p.can * 100.0),
                 tool => tool.name().to_string(),
             }
@@ -145,8 +146,8 @@ pub fn say(says: Says, g: &Game) -> String {
             // What is carried is turned with what goes along the boxes at other times.
             let along = if g.pad { format!("{} {}", g.prompt(Do::LastKind), g.prompt(Do::NextKind)) } else { "WHEEL".into() };
             all.push((along, if p.carried.is_some() { "TURN THE POT" } else { "NEXT BOX" }));
-            let others = [(Do::Guide, "PLANT GUIDE"), (Do::Harvest, "HARVEST"), (Do::Remove, "REMOVE"), (Do::Undo, "UNDO"), (Do::Snap, if g.settings.snap { "SNAP IS ON" } else { "SNAP IS OFF" }), (Do::Lamp, "LAMP"), (Do::Faster, "TIME")];
-            all.extend(others.map(|(what, word)| (g.prompt(what), word)));
+            let others = [(Do::Guide, "PLANT GUIDE"), (Do::Notices, "NOTIFICATIONS"), (Do::Harvest, "HARVEST"), (Do::Remove, "REMOVE"), (Do::Undo, "UNDO"), (Do::Snap, if g.settings.snap { "SNAP IS ON" } else { "SNAP IS OFF" }), (Do::Lamp, "LAMP"), (Do::Faster, "TIME")];
+            all.extend(others.into_iter().filter(|x| !g.pad || g.settings.binds.pad(x.0).is_some()).map(|(what, word)| (g.prompt(what), word)));
             all.push((if g.pad { "START" } else { "ESC" }.into(), "MENU"));
             // (All letters are equally wide: what they do stands in a column of its own.)
             let wide = all.iter().map(|x| x.0.chars().count()).max().unwrap_or(0);
