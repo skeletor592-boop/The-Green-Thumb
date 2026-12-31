@@ -95,6 +95,8 @@ const SCENES: &[Scene] = &[
     ("c_homes", |g| reads(g, Book::Computer, 10, 1), false),
     ("c_homes_rich", |g| { reads(g, Book::Computer, 10, 0); g.play.arrive(Site::Cabin); g.play.owns_house = false; g.play.stock.money = 1300; if let Some(b) = &mut g.book { b.choose(1) } }, false),
     ("menu", |g| g.paused = true, false),
+    ("title_new", |g| g.begun = false, false),
+    ("title_named", |g| { g.begun = true; g.play.name = "GRANDMAS GARDENS".into(); g.play.harvests = 1234; g.play.time = 128.4; }, false),
     ("title0", |g| g.saves = some_saves(), false),
     ("title1", |g| g.saves = some_saves(), false),
     ("title2", |g| g.saves = some_saves(), false),
@@ -346,7 +348,7 @@ pub fn direct(mut commands: Commands, home: Res<Home>, curtain: Res<Curtain>, mu
             }
         }
         // The main menu, before the picture with that number.
-        if let Some(view) = name.strip_prefix("title").and_then(|n| n.parse().ok()) {
+        if let Some(view) = name.strip_prefix("title").map(|n| n.parse().unwrap_or(0)) {
             game.show_title(&home);
             let game = &mut *game;
             if let Some(title) = &mut game.title {

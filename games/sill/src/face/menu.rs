@@ -30,9 +30,17 @@ const VEIL: Color = Color::srgba(0.05, 0.047, 0.03, 0.80);
 /// How wide the main menu is.
 const SIDE: f32 = 510.0;
 const TITLE_ROW: f32 = 400.0;
+/// How far the page is from the window's left edge.
+const MARGIN: f32 = 64.0;
+/// How wide the note under the title may be there: longer ones go on in a second line.
+const TITLE_NOTE: f32 = SIDE - MARGIN - 24.0;
 
 #[derive(Component)]
 pub struct MenuVeil;
+
+/// Around the note under the title.
+#[derive(Component)]
+pub struct NoteRoom;
 
 #[derive(Component)]
 pub struct MenuPlate(pub usize);
@@ -62,13 +70,13 @@ const LISTENS: f32 = 18.0;
 
 /// The page over the house: a title, a note, and the rows.
 pub fn build(commands: &mut Commands, whole: Node) {
-    let page = Node { padding: UiRect::axes(px(64.0), px(30.0)), row_gap: px(6.0), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::FlexStart, ..whole };
+    let page = Node { padding: UiRect::axes(px(MARGIN), px(30.0)), row_gap: px(6.0), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::FlexStart, ..whole };
     // The main menu has its rows on a plate of their own, and the pictures are clear beside it.
     let side = Node { position_type: PositionType::Absolute, left: px(0.0), top: px(0.0), width: px(SIDE), height: Val::Percent(100.0), ..default() };
     commands.spawn((Shows::Title, GlobalZIndex(1), side, BackgroundColor(VEIL)));
     commands.spawn((Shows::Menu, GlobalZIndex(2), page, MenuVeil, BackgroundColor(VEIL))).with_children(|c| {
         words(c, Says::MenuTitle, 48.0, CREAM);
-        words(c, Says::MenuNote, 16.0, QUIET);
+        c.spawn((NoteRoom, Node::default())).with_children(|c| words(c, Says::MenuNote, 16.0, QUIET));
         let rows = Node { height: px(MOST_ROWS as f32 * (ROW + ROW_GAP)), margin: UiRect { top: px(14.0), bottom: px(8.0), ..default() }, ..column(ROW_GAP) };
         c.spawn(rows).with_children(|c| {
             for i in 0..MOST_ROWS {
@@ -111,7 +119,7 @@ fn slider(c: &mut ChildSpawnerCommands, i: usize) {
 }
 
 /// No veil over the pictures of the main menu, and shorter rows, so that there is more to be seen of them.
-pub fn veil(game: Res<Game>, mut all: Query<&mut BackgroundColor, With<MenuVeil>>, mut rows: Query<&mut Node, With<MenuPlate>>) {
+pub fn veil(game: Res<Game>, mut all: Query<&mut BackgroundColor, With<MenuVeil>>, mut rows: Query<&mut Node, With<MenuPlate>>, mut notes: Query<&mut Node, (With<NoteRoom>, Without<MenuPlate>)>) {
     let clear = game.title.is_some() && game.page == Page::Main;
     for mut colour in &mut all {
         colour.set_if_neq(BackgroundColor(if clear { Color::NONE } else { VEIL }));
@@ -120,6 +128,12 @@ pub fn veil(game: Res<Game>, mut all: Query<&mut BackgroundColor, With<MenuVeil>
     for mut row in &mut rows {
         if row.width != wide {
             row.width = wide;
+        }
+    }
+    let room = if clear { px(TITLE_NOTE) } else { Val::Auto };
+    for mut note in &mut notes {
+        if note.max_width != room {
+            note.max_width = room;
         }
     }
 }
