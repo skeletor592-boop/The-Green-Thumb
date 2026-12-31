@@ -28,7 +28,9 @@ cargo run --release -p sill
 These are the usual keys. All of them but Escape, Start, the mouse and the sticks can be changed under
 **CONTROLS** in the menu, which also has the graphics and the sound settings.
 
-A minute in the house is a second for you, so a day takes 24 minutes. T makes it quicker. How bright a spot is counts: the card beside a pot says so. Plants in the
+A minute in the house is a second for you, so a day takes 24 minutes.
+Time stands still while the menu, the ring, the computer, the storage list or the encyclopedia is open; with friends,
+while the host has the menu open. T makes it quicker. How bright a spot is counts: the card beside a pot says so. Plants in the
 dark grow long and pale, dry ones hang and die, and soaked roots suffer too. The lamp in the
 sunroom is one for plants. The can is filled at the kitchen or the bathroom sink.
 

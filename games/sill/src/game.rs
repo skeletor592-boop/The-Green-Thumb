@@ -213,6 +213,12 @@ impl Game {
         self.paused && !self.coop.together()
     }
 
+    /// Whether the clock should stand. Alone, whatever is opened stops it; in company only the host's menu
+    /// does, for everybody, and they can go on with what they are doing. (A guest hears of it from the host.)
+    fn stops_the_clock(&self) -> bool {
+        if self.coop.together() { self.paused } else { !self.hands_free() }
+    }
+
     /// Shows the intro in place of the player's own house, which waits.
     pub fn show_film(&mut self, home: &Home) {
         self.end_film();
@@ -389,6 +395,9 @@ fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Optio
         return;
     }
     let wish = if game.paused { Wish::default() } else { game.wish };
+    if game.coop.state != Company::Visiting {
+        game.play.still = game.stops_the_clock();
+    }
     game.play.step(&wish, &home.house, &home.light, dt);
     game.read_on();
     if let Some(lesson) = &mut game.lesson

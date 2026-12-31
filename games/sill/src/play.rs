@@ -298,6 +298,8 @@ pub struct Play {
     /// Days since the beginning, which was day 1.
     pub time: f32,
     pub speed: usize,
+    /// The clock stands, and nothing grows or dries, while people may walk about.
+    pub still: bool,
     pub can: f32,
     pub lamps: Vec<Room>,
     pub feet: Vec3,
@@ -417,7 +419,7 @@ const TOUGH: f32 = 0.5;
 impl Play {
     pub fn new(house: &House, light: &Light) -> Self {
         let mut p = Self {
-            pots: Vec::new(), carried: None, time: 1.0 + 9.5 / 24.0, speed: 0, can: 1.0, lamps: Vec::new(),
+            pots: Vec::new(), carried: None, time: 1.0 + 9.5 / 24.0, speed: 0, still: false, can: 1.0, lamps: Vec::new(),
             feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, going: Vec2::ZERO, paces: 0.0,
             tool: Tool::Pots, pot_kind: 0, seed_kind: 0, aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
             stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, aim_shelf: None, thing: None, called: None, typing: false,
@@ -784,6 +786,9 @@ impl Play {
 
     /// Lets the clock go on, and what grows with it.
     fn pass(&mut self, dt: f32) {
+        if self.still {
+            return;
+        }
         // A frame is so small a part of a day that it would be lost in the rounding of a late one:
         // what could not be added is added with the next.
         self.owed += dt / DAY * SPEEDS[self.speed];

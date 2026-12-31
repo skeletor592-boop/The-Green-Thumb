@@ -77,12 +77,16 @@ pub struct Person {
     pub holds: Option<Pot>,
 }
 
+/// What is said of the speed while the clock stands.
+const STILL: u8 = u8::MAX;
+
 /// The house as it is, for one guest.
 #[derive(Clone, Debug, PartialEq)]
 pub struct World {
     /// The last of the guest's own doings that is in it.
     pub ack: u32,
     pub time: f32,
+    /// How fast the clock runs, or [`STILL`].
     pub speed: u8,
     pub lamps: Vec<Room>,
     pub harvests: u32,
@@ -189,7 +193,7 @@ impl Hosting {
         World {
             ack: self.guests.iter().find(|g| g.seat == seat).map_or(0, |g| g.ack),
             time: play.time,
-            speed: play.speed as u8,
+            speed: if play.still { STILL } else { play.speed as u8 },
             lamps: play.lamps.clone(),
             harvests: play.harvests,
             pots: play.pots.clone(),
@@ -314,7 +318,8 @@ impl Visiting {
         if (play.time - world.time).abs() > OFF * crate::play::SPEEDS[play.speed.min(2)] {
             play.time = world.time;
         }
-        (play.speed, play.harvests) = ((world.speed as usize).min(crate::play::SPEEDS.len() - 1), world.harvests);
+        play.still = world.speed == STILL;
+        (play.speed, play.harvests) = (if play.still { play.speed } else { world.speed as usize }.min(crate::play::SPEEDS.len() - 1), world.harvests);
         if known(self.carried) {
             // Two people may have reached for the same pot: only one has it.
             let mine = world.people.iter().find(|p| p.seat == self.seat).and_then(|p| p.holds.as_ref()).map(|p| p.id);

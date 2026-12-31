@@ -218,3 +218,21 @@ fn nonsense_from_outside_does_no_harm() {
     assert!(play.pots.len() < 80 && play.pots.iter().all(|p| p.at.is_finite() && p.soil <= 1.0 && p.wet <= 1.31));
     play.step(&Wish::default(), house, light, FRAME);
 }
+
+#[test]
+fn while_the_host_is_in_the_menu_the_clock_stands_for_everybody() {
+    let mut t = Table::new(1);
+    t.wait(30);
+    t.host.still = true;
+    t.wait(30);
+    let (own, theirs) = (t.host.time, t.guests[0].1.time);
+    assert!(t.guests[0].1.still);
+    // The guest can still walk about.
+    let from = t.guests[0].1.feet;
+    t.does(0, Wish { walk: glam::Vec2::Y, ..Default::default() }, 60);
+    assert!(t.host.time == own && t.guests[0].1.time == theirs && t.guests[0].1.feet != from);
+    t.host.still = false;
+    t.wait(60);
+    assert!(t.host.time > own && t.guests[0].1.time > theirs && !t.guests[0].1.still);
+    t.same();
+}

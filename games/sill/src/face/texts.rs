@@ -33,7 +33,9 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::Money => format!("${}", p.stock.money),
         Says::Place => {
             let place = Room::at(p.feet).map_or("", Room::name);
-            if p.speed == 0 { place.into() } else { format!("{place}  TIME X{}", SPEEDS[p.speed]) }
+            if p.still {
+                format!("{place}  TIME IS PAUSED")
+            } else if p.speed == 0 { place.into() } else { format!("{place}  TIME X{}", SPEEDS[p.speed]) }
         }
         Says::News => p.news.0.clone(),
         // While something is chosen, only that is spoken of.
