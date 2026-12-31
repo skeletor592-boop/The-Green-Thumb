@@ -2,7 +2,7 @@
 //! is pressed, is in `crate::menu`.
 
 use super::{CLAY, CREAM, LEAF, PLATE, QUIET, Says, Shows, TROUGH, column, words};
-use crate::{game::Game, menu::{MOST_PICKS, MOST_ROWS, Row}};
+use crate::{game::Game, menu::{MOST_PICKS, MOST_ROWS, Page, Row}};
 use bevy::{prelude::*, ui::{FocusPolicy, RelativeCursorPosition}};
 
 /// How high a row of the menu is, and the gap under it.
@@ -24,6 +24,15 @@ pub struct Pressed {
     pub row: Option<Row>,
     pub pick: Option<usize>,
 }
+
+/// What lies over the house while the menu is up.
+const VEIL: Color = Color::srgba(0.05, 0.047, 0.03, 0.80);
+/// How wide the main menu is.
+const SIDE: f32 = 510.0;
+const TITLE_ROW: f32 = 400.0;
+
+#[derive(Component)]
+pub struct MenuVeil;
 
 #[derive(Component)]
 pub struct MenuPlate(pub usize);
@@ -51,7 +60,10 @@ pub struct Knob(usize);
 /// The page over the house: a title, a note, the rows, and what the keys do.
 pub fn build(commands: &mut Commands, whole: Node) {
     let page = Node { padding: UiRect::axes(px(64.0), px(30.0)), row_gap: px(6.0), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::FlexStart, ..whole };
-    commands.spawn((Shows::Menu, GlobalZIndex(2), page, BackgroundColor(Color::srgba(0.05, 0.047, 0.03, 0.80)))).with_children(|c| {
+    // The main menu has its rows on a plate of their own, and the pictures are clear beside it.
+    let side = Node { position_type: PositionType::Absolute, left: px(0.0), top: px(0.0), width: px(SIDE), height: Val::Percent(100.0), ..default() };
+    commands.spawn((Shows::Title, GlobalZIndex(1), side, BackgroundColor(VEIL)));
+    commands.spawn((Shows::Menu, GlobalZIndex(2), page, MenuVeil, BackgroundColor(VEIL))).with_children(|c| {
         words(c, Says::MenuTitle, 48.0, CREAM);
         words(c, Says::MenuNote, 16.0, QUIET);
         let rows = Node { height: px(MOST_ROWS as f32 * (ROW + ROW_GAP)), margin: UiRect { top: px(14.0), bottom: px(8.0), ..default() }, ..column(ROW_GAP) };
@@ -92,6 +104,20 @@ fn slider(c: &mut ChildSpawnerCommands, i: usize) {
             c.spawn((Knob(i), knob, BackgroundColor(CREAM)));
         });
     });
+}
+
+/// No veil over the pictures of the main menu, and shorter rows, so that there is more to be seen of them.
+pub fn veil(game: Res<Game>, mut all: Query<&mut BackgroundColor, With<MenuVeil>>, mut rows: Query<&mut Node, With<MenuPlate>>) {
+    let clear = game.title.is_some() && game.page == Page::Main;
+    for mut colour in &mut all {
+        colour.set_if_neq(BackgroundColor(if clear { Color::NONE } else { VEIL }));
+    }
+    let wide = px(if clear { TITLE_ROW } else { ROW_WIDE });
+    for mut row in &mut rows {
+        if row.width != wide {
+            row.width = wide;
+        }
+    }
 }
 
 /// The list where it belongs, sliders as far as they are, and plates under what can be opened.

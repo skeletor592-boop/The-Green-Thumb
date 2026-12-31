@@ -74,7 +74,7 @@ pub fn sit(
     // (In a window of another shape the page is smaller than the window, and so has the screen to be.)
     let (middle, size) = screen(&home.house);
     let fills = FILLS * DRAWN_FOR.y * scale.0 / window.height().max(1.0);
-    let reading = middle - Vec3::Z * before(size.y, game.settings.picture.view.to_radians(), fills);
+    let reading = middle - Vec3::Z * before(size.y, game.view.to_radians(), fills);
     *eye = on_the_way(seat, *eye, middle, reading);
 }
 
@@ -84,16 +84,16 @@ mod tests {
     use crate::{face::PAGE, testing::home};
 
     #[test]
-    fn the_page_fits_on_the_screen_in_every_angle_of_view() {
+    fn the_page_fits_on_the_screen() {
         let (_, size) = screen(&home().house);
         // The screen in pixels of the size the page is drawn for.
         let high = FILLS * DRAWN_FOR.y;
         let wide = high * size.x / size.y;
         assert!(PAGE.x <= wide && PAGE.y <= high && wide <= DRAWN_FOR.x, "{wide} x {high}");
-        for view in [45.0_f32, 60.0, 90.0] {
-            let far = before(size.y, view.to_radians(), FILLS);
+        for ui_size in [crate::settings::UI_SIZE[0], 1.0] {
+            let far = before(size.y, Game::NARROW.to_radians(), FILLS * ui_size);
             // Clear of what is shown before the page, and not through the back of the chair.
-            assert!(far > super::super::ring::BEHIND + 0.01 && far < 0.6, "{view}: {far}");
+            assert!(far > super::super::things::BEHIND + 0.01 && far < 0.6, "{ui_size}: {far}");
         }
     }
 

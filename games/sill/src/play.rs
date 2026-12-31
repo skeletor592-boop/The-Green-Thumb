@@ -145,7 +145,7 @@ pub struct Wish {
     pub faster: bool,
 }
 
-/// Something taken from the chooser: a tool, and which kind of it.
+/// Something taken from the bag: a tool, and which kind of it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Pick {
     pub tool: Tool,

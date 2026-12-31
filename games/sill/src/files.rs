@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use oz_shell::shared::config_dir;
 use std::{fs, path::PathBuf};
 
-fn folder() -> Option<PathBuf> {
+pub fn folder() -> Option<PathBuf> {
     if cfg!(test) {
         // Tests leave the player's own files alone, and one another's.
         return Some(std::env::temp_dir().join(format!("sill-test-{}-{:?}", std::process::id(), std::thread::current().id())));

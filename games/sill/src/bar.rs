@@ -83,7 +83,7 @@ impl Bar {
 
 impl Play {
     /// What a choice means. Without a kind, the one that was last in the hand.
-    fn meant(&self, pick: Pick) -> Option<Item> {
+    pub fn meant(&self, pick: Pick) -> Option<Item> {
         let kind = |own: usize, many: usize| pick.kind.unwrap_or(own) % many;
         Some(match pick.tool {
             Tool::Hands => return None,

@@ -10,11 +10,11 @@ pub fn home() -> &'static Home {
     HOME.get_or_init(Home::new)
 }
 
-
 /// A game as it is when it was never played, past the intro.
 pub fn game() -> Game {
     let mut g = Game::open(home());
-    g.end_film();
+    g.leave_stage();
+    g.paused = true;
     g.sizes = vec![(2560, 1440), (1920, 1080), (1280, 720)];
     g
 }

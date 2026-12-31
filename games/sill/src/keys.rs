@@ -68,7 +68,7 @@ impl Do {
             Do::Undo => ("undo", "UNDO", [key(K::KeyZ), None], Some(B::East)),
             Do::Box(i) => BOXED[i as usize % BOXES],
             Do::Guide => ("guide", "PLANT ENCYCLOPEDIA", [key(K::KeyG), key(K::Tab)], Some(B::RightTrigger)),
-            Do::Choose => ("choose", "TOOL RING", [Some(Bind::Mouse(MouseButton::Right)), key(K::KeyQ)], Some(B::LeftTrigger)),
+            Do::Choose => ("choose", "BAG", [Some(Bind::Mouse(MouseButton::Right)), key(K::KeyQ)], Some(B::LeftTrigger)),
             Do::NextKind => ("next_kind", "NEXT BOX, OR TURN POT", [key(K::BracketRight), None], Some(B::DPadRight)),
             Do::LastKind => ("last_kind", "LAST BOX, OR TURN POT", [key(K::BracketLeft), None], Some(B::DPadLeft)),
             Do::Snap => ("snap", "SNAP INTO ROWS", [key(K::KeyV), None], Some(B::South)),

@@ -379,7 +379,7 @@ fn feeder(food: Food) -> Play {
     p.stand(pot, h, l);
     p.feet = Vec3::new(8.8, 0.0, 2.1);
     look_at(&mut p, at + Vec3::Y * 0.1);
-    Food::ALL.map(|f| p.stock.add(Item::Food(f), 2));
+    Food::ALL.into_iter().for_each(|f| p.stock.add(Item::Food(f), 2));
     p.take(Pick { tool: Tool::Food, kind: Food::ALL.iter().position(|f| *f == food) });
     p
 }

@@ -14,9 +14,12 @@ fn turning_stops_at_the_ends_and_pressing_goes_round() {
 #[test]
 fn lists_drop_down_and_are_picked_from() {
     let mut g = game();
+    g.songs = vec!["FIRST".into(), "SECOND".into()];
+    g.page = Page::Sound;
+    let sound = g.rows();
     g.page = Page::Graphics;
-    for row in g.rows() {
-        let Some((all, now)) = g.picks(row) else { assert_eq!(row, Row::Back); continue };
+    for row in g.rows().into_iter().chain(sound) {
+        let Some((all, now)) = g.picks(row) else { assert!(row == Row::Back || row.slides()); continue };
         assert!(all.len() <= MOST_PICKS && now < all.len(), "{row:?}");
         for i in 0..all.len() {
             g.drop = Some((row, i));
@@ -39,13 +42,33 @@ fn lists_drop_down_and_are_picked_from() {
 #[test]
 fn sliders_go_from_nothing_to_all() {
     let mut g = game();
-    for row in [Row::Master, Row::Effects, Row::Nature] {
+    for row in [Row::Master, Row::Effects, Row::Nature, Row::Music] {
         for (to, is) in [(-3.0, 0.0), (0.333, 0.33), (7.0, 1.0)] {
             g.slide(row, to);
             assert_eq!(g.slider(row), is);
         }
     }
     assert!(g.slid);
+    // The two that do not begin at nothing, by the pointer and by keys.
+    for (row, all) in [(Row::View, crate::settings::VIEW), (Row::UiSize, crate::settings::UI_SIZE)] {
+        let now = |g: &Game| if row == Row::View { g.settings.picture.view } else { g.settings.ui_size };
+        g.slide(row, -1.0);
+        assert_eq!((now(&g), g.slider(row)), (all[0], 0.0));
+        let mut steps = 0;
+        while g.slider(row) < 1.0 {
+            let was = now(&g);
+            g.press(row, 1, home());
+            assert!(now(&g) > was);
+            steps += 1;
+        }
+        assert!(now(&g) == all[1] && steps < 15);
+    }
+    assert_eq!((Row::View.value(&g), Row::UiSize.value(&g)), ("110".into(), "130%".into()));
+    // What fills the screen does not outgrow it.
+    assert_eq!(g.ui_size(), 1.0);
+    g.leave_stage();
+    g.paused = false;
+    assert_eq!(g.ui_size(), 1.3);
 }
 
 #[test]
@@ -74,8 +97,10 @@ fn a_visit_leaves_the_own_house_alone() {
     let world = World { ack: 0, time: 3.25, speed: 0, lamps: Vec::new(), harvests: 2, pots: Vec::new(), people: Vec::new(), parcels: Vec::new(), shelves: Vec::new(), stock: crate::stock::Stock::starter() };
     g.visit(1, world, home);
     assert!(!g.paused && g.play.time == 3.25 && g.play.pots.is_empty());
-    g.go_home(Page::Coop);
-    assert!(g.paused && g.play.time == 7.5 && g.play.pots.len() == 3 && g.page == Page::Coop);
+    g.go_home(home);
+    assert!(g.paused && g.title.is_some() && g.page == Page::Coop);
+    g.press(Row::Continue, 0, home);
+    assert!(!g.paused && g.play.time == 7.5 && g.play.pots.len() == 3);
 }
 
 #[test]
@@ -136,7 +161,7 @@ fn games_are_saved_and_loaded_by_file() {
     g.press(Row::File(3), 0, home);
     assert!(g.said.contains("CANNOT") && g.play.time == 6.5 && g.free_slot() == Some(4));
     let mut again = Game::open(home);
-    again.end_film();
+    again.leave_stage();
     assert_eq!((again.play.time, again.settings.slot, again.saves.len()), (6.5, 1, 3));
 }
 
@@ -156,7 +181,7 @@ fn the_tutorial_leaves_the_own_house_alone() {
     assert!(!rows.contains(&Row::Open(Page::Files(Why::Save))));
     assert_eq!(files::load(1, home).expect("it").time, 5.5);
     g.press(Row::EndLesson, 0, home);
-    assert!(g.lesson.is_none() && g.paused && g.play.time == 5.5 && g.play.pots.len() == 3);
+    assert!(g.lesson.is_none() && g.paused && g.title.is_some() && g.own().time == 5.5 && g.own().pots.len() == 3);
     assert!(g.press(Row::Exit, 0, home));
 }
 
@@ -211,4 +236,46 @@ fn a_copied_code_is_joined_with() {
     assert!(g.coop.ask.is_none() && g.coop.says.contains("NOTHING"));
     g.join_pasted(Some("  k7q-4mz ".into()));
     assert_eq!(g.coop.ask, Some(Ask::Join("K7Q-4MZ".into())));
+}
+
+#[test]
+fn whoever_leaves_a_game_is_asked_where_to() {
+    let home = home();
+    let mut g = Game::open(home);
+    g.end_film(home);
+    // The main menu, before anything was played.
+    assert!(g.title.is_some() && g.paused && !g.rows().contains(&Row::Continue));
+    g.back();
+    assert!(g.paused, "there is nothing to go back to");
+    g.press(Row::New, 0, home);
+    assert!(g.title.is_none() && !g.paused && g.play.pots.len() == 3);
+    g.play.time = 6.25;
+    g.pause();
+    // Not at once: there are two ways to go, and one to stay.
+    let ask = |g: &mut Game| {
+        assert!(!g.press(Row::Exit, 0, home) && g.asks.as_ref().is_some_and(|a| a.buttons().len() == 3));
+    };
+    let right = UiNav { right: true, ..default() };
+    let accept = UiNav { accept: true, ..default() };
+    ask(&mut g);
+    assert_eq!(g.answer(&accept), Some(Target::Leave));
+    assert!(g.may_leave());
+    ask(&mut g);
+    assert_eq!((g.answer(&right), g.answer(&right), g.answer(&right), g.answer(&accept)), (None, None, None, None));
+    assert!(g.asks.is_none() && g.title.is_none());
+    ask(&mut g);
+    g.answer(&right);
+    assert_eq!(g.answer(&accept), Some(Target::Title));
+    g.go_to_title(home);
+    assert!(g.title.is_some() && g.paused && files::load(1, home).is_some_and(|p| p.time == 6.25));
+    // What is done there is done to the own house, and it is still there.
+    g.play.time = 1.0;
+    assert!(g.save() && files::load(1, home).is_some_and(|p| p.time == 6.25));
+    assert!(g.rename(1, "ROSES", home));
+    g.press(Row::Continue, 0, home);
+    assert!(g.title.is_none() && !g.paused && g.play.time == 6.25 && g.play.name == "ROSES");
+    // With friends in the house, they are parted from first.
+    g.coop.state = Company::HostingLocal;
+    g.go_to_title(home);
+    assert!(g.title.is_none() && g.leaving && g.coop.ask == Some(Ask::Part));
 }

@@ -27,7 +27,7 @@ pub struct FoodDef {
     /// What a save calls it. Never change one.
     pub id: &'static str,
     pub name: &'static str,
-    /// In a few words, for the ring.
+    /// In a few words, for the bag.
     pub about: &'static str,
     /// And in a few more, for the shop.
     pub more: &'static str,

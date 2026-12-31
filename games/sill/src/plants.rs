@@ -4,6 +4,7 @@
 
 mod guide;
 mod more;
+mod wild;
 
 pub use guide::Chapter;
 
@@ -233,6 +234,37 @@ pub enum Species {
     SpiderPlant,
     Cactus,
     Lemon,
+    Olive,
+    Maple,
+    Pine,
+    Apple,
+    Palm,
+    Hydrangea,
+    Blueberry,
+    Boxwood,
+    Azalea,
+    Rosemary,
+    Parsley,
+    Chives,
+    Thyme,
+    Ivy,
+    MorningGlory,
+    Jasmine,
+    CreepingJenny,
+    Lemongrass,
+    BlueFescue,
+    FountainGrass,
+    Papyrus,
+    Bamboo,
+    Echeveria,
+    Jade,
+    PricklyPear,
+    StringOfPearls,
+    Daffodil,
+    Hyacinth,
+    Amaryllis,
+    Potato,
+    Caladium,
 }
 
 /// What a plant wants, and what it gives.
@@ -260,10 +292,14 @@ pub struct SpeciesDef {
 
 impl Species {
     /// (Their order goes over the wire. New ones go last.)
-    pub const ALL: [Species; 20] = [
+    pub const ALL: [Species; 51] = [
         Species::Basil, Species::Tomato, Species::Sunflower, Species::Lavender, Species::Monstera, Species::SnakePlant, Species::Aloe, Species::Pothos,
         Species::Mint, Species::Lettuce, Species::Carrot, Species::Strawberry, Species::Chili, Species::Daisy, Species::Tulip, Species::Rose,
         Species::Fern, Species::SpiderPlant, Species::Cactus, Species::Lemon,
+        Species::Olive, Species::Maple, Species::Pine, Species::Apple, Species::Palm, Species::Hydrangea, Species::Blueberry, Species::Boxwood,
+        Species::Azalea, Species::Rosemary, Species::Parsley, Species::Chives, Species::Thyme, Species::Ivy, Species::MorningGlory, Species::Jasmine,
+        Species::CreepingJenny, Species::Lemongrass, Species::BlueFescue, Species::FountainGrass, Species::Papyrus, Species::Bamboo, Species::Echeveria, Species::Jade,
+        Species::PricklyPear, Species::StringOfPearls, Species::Daffodil, Species::Hyacinth, Species::Amaryllis, Species::Potato, Species::Caladium,
     ];
 
     pub fn def(self) -> &'static SpeciesDef {
@@ -288,11 +324,47 @@ impl Species {
             Species::SpiderPlant => &SpeciesDef { id: "spider", name: "SPIDER PLANT", days: 6.0, light: (0.2, 0.9), drinks: 0.8, likes: "ANY LIGHT, SOME WATER", harvest: None, tall: 0.25, packet: 0xa6c46a, seed_price: 4, sells: 20, harvest_sells: 0 },
             Species::Cactus => &SpeciesDef { id: "cactus", name: "CACTUS", days: 12.0, light: (0.55, 1.0), drinks: 0.25, likes: "FULL SUN, HARDLY ANY WATER", harvest: None, tall: 0.2, packet: 0x5a8a5a, seed_price: 8, sells: 44, harvest_sells: 0 },
             Species::Lemon => &SpeciesDef { id: "lemon", name: "LEMON TREE", days: 14.0, light: (0.6, 1.0), drinks: 1.1, likes: "FULL SUN, SOME WATER", harvest: Some(("LEMONS", 0.74)), tall: 0.75, packet: 0xe6d23a, seed_price: 14, sells: 70, harvest_sells: 18 },
+            Species::Olive => &SpeciesDef { id: "olive", name: "OLIVE TREE", days: 13.0, light: (0.6, 1.0), drinks: 0.55, likes: "FULL SUN, LET IT DRY OUT", harvest: Some(("OLIVES", 0.72)), tall: 0.75, packet: 0x7f8f5a, seed_price: 13, sells: 62, harvest_sells: 16 },
+            Species::Maple => &SpeciesDef { id: "maple", name: "JAPANESE MAPLE", days: 13.0, light: (0.35, 0.9), drinks: 1.1, likes: "MEDIUM LIGHT, SOME WATER", harvest: None, tall: 0.75, packet: 0xb0352a, seed_price: 14, sells: 66, harvest_sells: 0 },
+            Species::Pine => &SpeciesDef { id: "pine", name: "DWARF PINE", days: 14.0, light: (0.55, 1.0), drinks: 0.7, likes: "FULL SUN, SOME WATER", harvest: None, tall: 0.65, packet: 0x2f6040, seed_price: 12, sells: 64, harvest_sells: 0 },
+            Species::Apple => &SpeciesDef { id: "apple", name: "APPLE TREE", days: 13.0, light: (0.6, 1.0), drinks: 1.15, likes: "FULL SUN, SOME WATER", harvest: Some(("APPLES", 0.72)), tall: 0.78, packet: 0xc3202a, seed_price: 13, sells: 66, harvest_sells: 17 },
+            Species::Palm => &SpeciesDef { id: "palm", name: "PARLOR PALM", days: 10.0, light: (0.2, 0.8), drinks: 0.95, likes: "LOW LIGHT WILL DO, SOME WATER", harvest: None, tall: 0.5, packet: 0x3a7a30, seed_price: 9, sells: 42, harvest_sells: 0 },
+            Species::Hydrangea => &SpeciesDef { id: "hydrangea", name: "HYDRANGEA", days: 9.0, light: (0.35, 0.9), drinks: 1.5, likes: "MEDIUM LIGHT, LOTS OF WATER", harvest: Some(("HYDRANGEAS", 0.66)), tall: 0.42, packet: 0x7f8fd8, seed_price: 7, sells: 36, harvest_sells: 13 },
+            Species::Blueberry => &SpeciesDef { id: "blueberry", name: "BLUEBERRY", days: 9.0, light: (0.55, 1.0), drinks: 1.25, likes: "FULL SUN, DAMP SOIL", harvest: Some(("BLUEBERRIES", 0.7)), tall: 0.45, packet: 0x3d4f94, seed_price: 6, sells: 34, harvest_sells: 12 },
+            Species::Boxwood => &SpeciesDef { id: "boxwood", name: "BOXWOOD", days: 10.0, light: (0.3, 1.0), drinks: 0.8, likes: "MEDIUM LIGHT, SOME WATER", harvest: None, tall: 0.3, packet: 0x3f7a34, seed_price: 7, sells: 38, harvest_sells: 0 },
+            Species::Azalea => &SpeciesDef { id: "azalea", name: "AZALEA", days: 8.0, light: (0.3, 0.85), drinks: 1.2, likes: "MEDIUM LIGHT, DAMP SOIL", harvest: None, tall: 0.38, packet: 0xe0488a, seed_price: 6, sells: 32, harvest_sells: 0 },
+            Species::Rosemary => &SpeciesDef { id: "rosemary", name: "ROSEMARY", days: 7.0, light: (0.55, 1.0), drinks: 0.6, likes: "FULL SUN, LET IT DRY OUT", harvest: Some(("ROSEMARY", 0.62)), tall: 0.3, packet: 0x5f8a6a, seed_price: 3, sells: 21, harvest_sells: 8 },
+            Species::Parsley => &SpeciesDef { id: "parsley", name: "PARSLEY", days: 5.0, light: (0.35, 0.95), drinks: 1.2, likes: "MEDIUM LIGHT, DAMP SOIL", harvest: Some(("PARSLEY", 0.5)), tall: 0.22, packet: 0x4f9a34, seed_price: 2, sells: 13, harvest_sells: 5 },
+            Species::Chives => &SpeciesDef { id: "chives", name: "CHIVES", days: 5.0, light: (0.45, 1.0), drinks: 1.0, likes: "BRIGHT LIGHT, SOME WATER", harvest: Some(("CHIVES", 0.45)), tall: 0.28, packet: 0xa06ac4, seed_price: 2, sells: 14, harvest_sells: 5 },
+            Species::Thyme => &SpeciesDef { id: "thyme", name: "THYME", days: 6.0, light: (0.55, 1.0), drinks: 0.55, likes: "FULL SUN, LET IT DRY OUT", harvest: Some(("THYME", 0.55)), tall: 0.14, packet: 0x8a9a6c, seed_price: 3, sells: 18, harvest_sells: 7 },
+            Species::Ivy => &SpeciesDef { id: "ivy", name: "IVY", days: 6.0, light: (0.15, 0.8), drinks: 0.9, likes: "LOW LIGHT WILL DO, SOME WATER", harvest: None, tall: 0.15, packet: 0x2f6a38, seed_price: 4, sells: 20, harvest_sells: 0 },
+            Species::MorningGlory => &SpeciesDef { id: "glory", name: "MORNING GLORY", days: 6.0, light: (0.55, 1.0), drinks: 1.2, likes: "FULL SUN, DAMP SOIL", harvest: None, tall: 0.72, packet: 0x4a62d8, seed_price: 3, sells: 19, harvest_sells: 0 },
+            Species::Jasmine => &SpeciesDef { id: "jasmine", name: "JASMINE", days: 9.0, light: (0.5, 1.0), drinks: 1.1, likes: "BRIGHT LIGHT, SOME WATER", harvest: Some(("JASMINE FLOWERS", 0.68)), tall: 0.66, packet: 0xe8dfa8, seed_price: 7, sells: 37, harvest_sells: 13 },
+            Species::CreepingJenny => &SpeciesDef { id: "jenny", name: "CREEPING JENNY", days: 5.0, light: (0.3, 0.95), drinks: 1.4, likes: "MEDIUM LIGHT, DAMP SOIL", harvest: None, tall: 0.12, packet: 0xc2d84a, seed_price: 3, sells: 16, harvest_sells: 0 },
+            Species::Lemongrass => &SpeciesDef { id: "lemongrass", name: "LEMONGRASS", days: 6.0, light: (0.55, 1.0), drinks: 1.25, likes: "FULL SUN, DAMP SOIL", harvest: Some(("LEMONGRASS", 0.5)), tall: 0.45, packet: 0xa8c060, seed_price: 3, sells: 19, harvest_sells: 7 },
+            Species::BlueFescue => &SpeciesDef { id: "fescue", name: "BLUE FESCUE", days: 5.0, light: (0.5, 1.0), drinks: 0.6, likes: "BRIGHT LIGHT, LET IT DRY OUT", harvest: None, tall: 0.18, packet: 0x7f9fae, seed_price: 3, sells: 17, harvest_sells: 0 },
+            Species::FountainGrass => &SpeciesDef { id: "fountain", name: "FOUNTAIN GRASS", days: 7.0, light: (0.55, 1.0), drinks: 0.85, likes: "FULL SUN, SOME WATER", harvest: None, tall: 0.42, packet: 0xb8788a, seed_price: 4, sells: 23, harvest_sells: 0 },
+            Species::Papyrus => &SpeciesDef { id: "papyrus", name: "PAPYRUS", days: 7.0, light: (0.5, 1.0), drinks: 1.6, likes: "BRIGHT LIGHT, LOTS OF WATER", harvest: None, tall: 0.62, packet: 0x6fa040, seed_price: 5, sells: 27, harvest_sells: 0 },
+            Species::Bamboo => &SpeciesDef { id: "bamboo", name: "BAMBOO", days: 9.0, light: (0.35, 0.95), drinks: 1.3, likes: "MEDIUM LIGHT, DAMP SOIL", harvest: None, tall: 0.8, packet: 0x9ab04a, seed_price: 8, sells: 40, harvest_sells: 0 },
+            Species::Echeveria => &SpeciesDef { id: "echeveria", name: "ECHEVERIA", days: 8.0, light: (0.5, 1.0), drinks: 0.35, likes: "BRIGHT LIGHT, LITTLE WATER", harvest: None, tall: 0.1, packet: 0x9dbfb4, seed_price: 5, sells: 27, harvest_sells: 0 },
+            Species::Jade => &SpeciesDef { id: "jade", name: "JADE PLANT", days: 11.0, light: (0.45, 1.0), drinks: 0.35, likes: "BRIGHT LIGHT, LITTLE WATER", harvest: None, tall: 0.34, packet: 0x4f8f46, seed_price: 7, sells: 38, harvest_sells: 0 },
+            Species::PricklyPear => &SpeciesDef { id: "pricklypear", name: "PRICKLY PEAR", days: 12.0, light: (0.6, 1.0), drinks: 0.25, likes: "FULL SUN, HARDLY ANY WATER", harvest: Some(("PRICKLY PEARS", 0.72)), tall: 0.35, packet: 0xc42a58, seed_price: 8, sells: 45, harvest_sells: 14 },
+            Species::StringOfPearls => &SpeciesDef { id: "pearls", name: "STRING OF PEARLS", days: 8.0, light: (0.45, 0.95), drinks: 0.4, likes: "BRIGHT LIGHT, LITTLE WATER", harvest: None, tall: 0.1, packet: 0x7ab05a, seed_price: 6, sells: 31, harvest_sells: 0 },
+            Species::Daffodil => &SpeciesDef { id: "daffodil", name: "DAFFODIL", days: 6.0, light: (0.45, 1.0), drinks: 1.0, likes: "BRIGHT LIGHT, SOME WATER", harvest: Some(("DAFFODILS", 0.55)), tall: 0.3, packet: 0xf6d838, seed_price: 3, sells: 18, harvest_sells: 7 },
+            Species::Hyacinth => &SpeciesDef { id: "hyacinth", name: "HYACINTH", days: 6.0, light: (0.45, 1.0), drinks: 0.95, likes: "BRIGHT LIGHT, SOME WATER", harvest: None, tall: 0.24, packet: 0x6a5cc8, seed_price: 4, sells: 21, harvest_sells: 0 },
+            Species::Amaryllis => &SpeciesDef { id: "amaryllis", name: "AMARYLLIS", days: 8.0, light: (0.45, 1.0), drinks: 0.8, likes: "BRIGHT LIGHT, SOME WATER", harvest: None, tall: 0.45, packet: 0xc81e28, seed_price: 7, sells: 35, harvest_sells: 0 },
+            Species::Potato => &SpeciesDef { id: "potato", name: "POTATO", days: 7.0, light: (0.5, 1.0), drinks: 1.2, likes: "BRIGHT LIGHT, DAMP SOIL", harvest: Some(("POTATOES", 0.12)), tall: 0.32, packet: 0xb88a50, seed_price: 2, sells: 20, harvest_sells: 13 },
+            Species::Caladium => &SpeciesDef { id: "caladium", name: "CALADIUM", days: 7.0, light: (0.2, 0.75), drinks: 1.25, likes: "LOW LIGHT WILL DO, DAMP SOIL", harvest: None, tall: 0.25, packet: 0xe08a9c, seed_price: 5, sells: 26, harvest_sells: 0 },
         }
     }
 
     pub fn by_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|s| s.def().id == id)
+    }
+
+    /// Whether it grows over the rim and down, rather than up.
+    pub fn trails(self) -> bool {
+        matches!(self, Species::Pothos | Species::Ivy | Species::CreepingJenny | Species::StringOfPearls)
     }
 
     /// What it is doing at an age.
@@ -302,13 +374,13 @@ impl Species {
             (_, a) if a < 0.05 => "SPROUTING",
             (_, a) if a < 0.15 => "SEEDLING",
             (_, a) if a < 0.5 => "YOUNG PLANT",
-            (Species::Tomato | Species::Strawberry | Species::Chili | Species::Lemon, a) if a >= 1.0 => "RIPE FRUIT",
-            (Species::Tomato | Species::Strawberry | Species::Chili | Species::Lemon, a) if a > 0.8 => "FRUIT RIPENING",
+            (Species::Tomato | Species::Strawberry | Species::Chili | Species::Lemon | Species::Olive | Species::Apple | Species::Blueberry | Species::PricklyPear, a) if a >= 1.0 => "RIPE FRUIT",
+            (Species::Tomato | Species::Strawberry | Species::Chili | Species::Lemon | Species::Olive | Species::Apple | Species::Blueberry | Species::PricklyPear, a) if a > 0.8 => "FRUIT RIPENING",
             (Species::Tomato, _) => "FLOWERING",
-            (Species::Strawberry | Species::Chili | Species::Lemon, a) if a > 0.62 => "FLOWERING",
-            (Species::Lettuce | Species::Carrot, a) if a >= 1.0 => "READY TO PICK",
-            (Species::Tulip | Species::Rose | Species::Daisy, a) if a > 0.66 && a < 1.0 => "IN BUD",
-            (Species::Sunflower | Species::Lavender | Species::Tulip | Species::Rose | Species::Daisy | Species::Cactus, a) if a >= 1.0 => "IN FULL BLOOM",
+            (Species::Strawberry | Species::Chili | Species::Lemon | Species::Olive | Species::Apple | Species::Blueberry | Species::PricklyPear, a) if a > 0.62 => "FLOWERING",
+            (Species::Lettuce | Species::Carrot | Species::Potato, a) if a >= 1.0 => "READY TO PICK",
+            (Species::Tulip | Species::Rose | Species::Daisy | Species::Hydrangea | Species::Azalea | Species::MorningGlory | Species::Jasmine | Species::Chives | Species::Daffodil | Species::Hyacinth | Species::Amaryllis | Species::FountainGrass, a) if a > 0.66 && a < 1.0 => "IN BUD",
+            (Species::Sunflower | Species::Lavender | Species::Tulip | Species::Rose | Species::Daisy | Species::Cactus | Species::Hydrangea | Species::Azalea | Species::MorningGlory | Species::Jasmine | Species::Chives | Species::Daffodil | Species::Hyacinth | Species::Amaryllis | Species::FountainGrass, a) if a >= 1.0 => "IN FULL BLOOM",
             (Species::Sunflower, a) if a > 0.76 => "OPENING",
             (Species::Sunflower, a) if a > 0.56 => "IN BUD",
             (Species::Lavender, a) if a > 0.64 => "FLOWERING",
@@ -720,41 +792,69 @@ impl Grower<'_> {
         }
     }
 
-    /// Vines that creep to the rim, over it, and down until something is in the way.
-    fn pothos(&mut self) {
+    /// One vine, by its number: from the middle to the rim, over it and down until something is in the
+    /// way. Gives it, and how long it is; `reach` metres at most.
+    fn vine(&mut self, v: usize, reach: f32) -> Option<(Vec<Vec3>, f32)> {
         const STEP: f32 = 0.024;
         /// Clear of whatever it lies on.
         const CLEAR: f32 = 0.007;
-        let (w, thin, seed, tall, rim, wide) = (self.s.wilt, 1.0 - self.s.leggy * 0.3, self.s.seed as f32, self.tall(), self.s.rim, self.s.wide);
-        for v in 0..6 {
-            let k = v as f32;
-            let grown = self.since(0.05 + k * 0.07, 0.9 - k * 0.05);
-            let reach = 0.62 + 0.35 * self.dice.roll();
-            if grown < 0.01 {
+        let (w, seed, tall, rim, wide) = (self.s.wilt, self.s.seed as f32, self.tall(), self.s.rim, self.s.wide);
+        let k = v as f32;
+        let grown = self.since(0.05 + k * 0.05, 0.9 - k * 0.05);
+        let reach = reach * (0.64 + 0.36 * self.dice.roll());
+        if grown < 0.01 {
+            return None;
+        }
+        let long = reach * tall * grown;
+        let n = ((long / STEP).ceil() as usize).max(2);
+        let step = long / n as f32;
+        let (mut yaw, mut pitch) = (k * GOLDEN + seed, 1.25 - w * 0.3);
+        let mut line = vec![self.at(yaw.cos() * 0.012, 0.003, yaw.sin() * 0.012)];
+        for i in 1..=n {
+            let last = line[i - 1];
+            let out = last.x.hypot(last.z);
+            pitch = if out < wide * 0.98 { mix(pitch, 0.2, 0.3) } else { mix(pitch, -1.46, 0.34) };
+            yaw += (i as f32 * 0.7 + k).sin() * 0.09;
+            let level = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+            let mut next = last + (level * pitch.cos() + Vec3::Y * pitch.sin()) * step;
+            if out < wide * 1.12 {
+                next.y = next.y.max(rim + CLEAR);
+            }
+            let floor = (self.s.ground)(last) + CLEAR;
+            if next.y < floor {
+                next = last + level * step;
+                next.y = floor;
+            }
+            line.push(next);
+        }
+        Some((line, long))
+    }
+
+    /// Something every `apart` steps of a vine: where, which way out, how steep, and how old it is
+    /// there, 0 to 1.
+    fn along_vine(&mut self, line: &[Vec3], long: f32, apart: f32, mut put: impl FnMut(&mut Self, Vec3, f32, f32, f32)) {
+        let n = line.len() - 1;
+        let mut at = 1.0;
+        while at < n as f32 {
+            let i = at as usize;
+            at += apart;
+            let old = ((long * (1.0 - i as f32 / n as f32)) / 0.16).clamp(0.0, 1.0);
+            if old < 0.03 {
                 continue;
             }
-            let long = reach * tall * grown;
-            let n = ((long / STEP).ceil() as usize).max(2);
-            let step = long / n as f32;
-            let (mut yaw, mut pitch) = (k * GOLDEN + seed, 1.25 - w * 0.3);
-            let mut line = vec![self.at(yaw.cos() * 0.012, 0.003, yaw.sin() * 0.012)];
-            for i in 1..=n {
-                let last = line[i - 1];
-                let out = last.x.hypot(last.z);
-                pitch = if out < wide * 0.98 { mix(pitch, 0.2, 0.3) } else { mix(pitch, -1.46, 0.34) };
-                yaw += (i as f32 * 0.7 + k).sin() * 0.09;
-                let level = Vec3::new(yaw.cos(), 0.0, yaw.sin());
-                let mut next = last + (level * pitch.cos() + Vec3::Y * pitch.sin()) * step;
-                if out < wide * 1.12 {
-                    next.y = next.y.max(rim + CLEAR);
-                }
-                let floor = (self.s.ground)(last) + CLEAR;
-                if next.y < floor {
-                    next = last + level * step;
-                    next.y = floor;
-                }
-                line.push(next);
-            }
+            let way = line[(i + 1).min(n)] - line[i];
+            let turn = way.z.atan2(way.x) + if i.is_multiple_of(2) { -1.1 } else { 1.1 } * (0.7 + self.dice.roll() * 0.5);
+            let pitch = if line[i].y < self.s.rim { -0.45 } else { -0.1 };
+            put(self, line[i], turn, pitch, old);
+        }
+    }
+
+    /// Vines with large leaves, marked with cream.
+    fn pothos(&mut self) {
+        let (w, thin, rim) = (self.s.wilt, 1.0 - self.s.leggy * 0.3, self.s.rim);
+        for v in 0..6 {
+            let Some((line, long)) = self.vine(v, 0.97) else { continue };
+            let n = line.len() - 1;
             self.stem(&line, 6, |t| 0.0021 - 0.0009 * t, hex(0x7e9b48));
             let mut at = 1.0;
             while at < n as f32 {
@@ -796,7 +896,7 @@ impl Green {
 /// The plant about the foot of its pot.
 pub fn plant(s: &State) -> Pile {
     let mut g = Grower { s, leaves: Shape::default(), stems: Shape::default(), petals: Shape::default(), fruit: Shape::default(), dice: Dice::new(s.seed.wrapping_mul(7919).wrapping_add(13)) };
-    if !matches!(s.species, Species::SnakePlant | Species::Aloe | Species::Tulip | Species::Cactus) {
+    if !matches!(s.species, Species::SnakePlant | Species::Aloe | Species::Cactus | Species::Echeveria | Species::PricklyPear) && !matches!(s.species.entry().chapter, Chapter::Bulbs | Chapter::Grasses) {
         g.sprout();
     }
     match s.species {
@@ -820,10 +920,44 @@ pub fn plant(s: &State) -> Pile {
         Species::SpiderPlant => g.spider_plant(),
         Species::Cactus => g.cactus(),
         Species::Lemon => g.lemon(),
+        Species::Olive => g.olive(),
+        Species::Maple => g.maple(),
+        Species::Pine => g.pine(),
+        Species::Apple => g.apple(),
+        Species::Palm => g.palm(),
+        Species::Hydrangea => g.hydrangea(),
+        Species::Blueberry => g.blueberry(),
+        Species::Boxwood => g.boxwood(),
+        Species::Azalea => g.azalea(),
+        Species::Rosemary => g.rosemary(),
+        Species::Parsley => g.parsley(),
+        Species::Chives => g.chives(),
+        Species::Thyme => g.thyme(),
+        Species::Ivy => g.ivy(),
+        Species::MorningGlory => g.morning_glory(),
+        Species::Jasmine => g.jasmine(),
+        Species::CreepingJenny => g.creeping_jenny(),
+        Species::Lemongrass => g.lemongrass(),
+        Species::BlueFescue => g.blue_fescue(),
+        Species::FountainGrass => g.fountain_grass(),
+        Species::Papyrus => g.papyrus(),
+        Species::Bamboo => g.bamboo(),
+        Species::Echeveria => g.echeveria(),
+        Species::Jade => g.jade(),
+        Species::PricklyPear => g.prickly_pear(),
+        Species::StringOfPearls => g.string_of_pearls(),
+        Species::Daffodil => g.daffodil(),
+        Species::Hyacinth => g.hyacinth(),
+        Species::Amaryllis => g.amaryllis(),
+        Species::Potato => g.potato(),
+        Species::Caladium => g.caladium(),
     }
     // Everything leans to the light; fat leaves hardly.
     let give = match s.species {
-        Species::Pothos => 0.0,
+        trailing if trailing.trails() => 0.0,
+        // What winds up a cane stays at it.
+        Species::MorningGlory | Species::Jasmine => 0.0,
+        Species::Echeveria | Species::PricklyPear | Species::Jade | Species::Boxwood | Species::Bamboo | Species::Pine => 0.05,
         Species::SnakePlant | Species::Aloe | Species::Cactus | Species::Carrot | Species::Lettuce => 0.05,
         _ => 0.2,
     } * (0.4 + s.leggy * 1.4) * g.since(0.03, 0.4);
@@ -872,7 +1006,7 @@ mod tests {
             let seed = plant(&state(species, 0.0));
             assert!(seed.values().flat_map(|s| &s.pos).all(|p| p[1] < 0.13), "{species:?} shows before it has sprouted");
             // (A vine goes sideways instead.)
-            let size = |age| plant(&state(species, age)).values().flat_map(|s| &s.pos).map(|p| if matches!(species, Species::Pothos) { p[0].hypot(p[2]) } else { p[1] - 0.13 }).fold(0.0, f32::max);
+            let size = |age| plant(&state(species, age)).values().flat_map(|s| &s.pos).map(|p| if species.trails() { p[0].hypot(p[2]) } else { p[1] - 0.13 }).fold(0.0, f32::max);
             assert!(size(0.15) > 0.005 && size(0.5) > size(0.15) && size(1.0) >= size(0.5), "{species:?}: {} {} {}", size(0.15), size(0.5), size(1.0));
         }
     }

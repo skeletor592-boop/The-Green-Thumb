@@ -1,7 +1,7 @@
-//! The box that asks before something is taken away.
+//! The box that asks before something is taken away, or the game is left.
 
 use crate::{
-    game::Game,
+    game::{Company, Game},
     menu::Why,
     plants::PotKind,
     play::{Heard, Play},
@@ -15,6 +15,18 @@ pub enum Target {
     Shelf(u32),
     /// The game in a save file, which another is written over.
     Save(usize, Why),
+    /// The player: out of the game, or to the main menu.
+    Leave,
+    Title,
+}
+
+/// The buttons of the box.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Button {
+    Yes,
+    /// (Only where there are two ways to go.)
+    Title,
+    No,
 }
 
 /// The box, while it is open.
@@ -23,8 +35,26 @@ pub struct Asks {
     pub about: Target,
     pub title: String,
     pub text: &'static str,
-    /// Which of the two buttons is chosen: whether to take it away.
-    pub yes: bool,
+    pub chosen: Button,
+}
+
+impl Asks {
+    pub fn buttons(&self) -> &'static [Button] {
+        if self.about == Target::Leave { &[Button::Yes, Button::Title, Button::No] } else { &[Button::Yes, Button::No] }
+    }
+
+    pub fn label(&self, button: Button) -> &'static str {
+        match (button, self.about) {
+            (Button::Title, _) => "MAIN MENU",
+            // With a shelf of games to go back to, that is where it leads.
+            (Button::Yes, Target::Leave) if oz_shell::launched() => oz_shell::quit_label(),
+            (Button::Yes, Target::Leave) => "SAVE AND QUIT",
+            (Button::Yes, Target::Save(..)) => "REPLACE IT",
+            (Button::Yes, _) => "REMOVE IT",
+            (Button::No, Target::Leave) => "KEEP PLAYING",
+            (Button::No, _) => "KEEP IT",
+        }
+    }
 }
 
 impl Play {
@@ -38,10 +68,10 @@ impl Play {
                 None if pot.soil > 0.0 => (pot.kind.def().name, "IT GOES BACK TO THE STORAGE ROOM. ITS SOIL IS LOST."),
                 None => (pot.kind.def().name, "IT GOES BACK TO THE STORAGE ROOM."),
             };
-            return Some(Asks { about: Target::Pot(pot.id), title: format!("REMOVE THE {name}?"), text, yes: true });
+            return Some(Asks { about: Target::Pot(pot.id), title: format!("REMOVE THE {name}?"), text, chosen: Button::Yes });
         }
         let shelf = self.shelves.iter().find(|s| Some(s.id) == self.aim_shelf).filter(|s| !self.in_use(s))?;
-        Some(Asks { about: Target::Shelf(shelf.id), title: format!("REMOVE THE {}?", shelf.kind.def().name), text: "IT GOES BACK TO THE STORAGE ROOM.", yes: true })
+        Some(Asks { about: Target::Shelf(shelf.id), title: format!("REMOVE THE {}?", shelf.kind.def().name), text: "IT GOES BACK TO THE STORAGE ROOM.", chosen: Button::Yes })
     }
 
     /// Whether that is still what is looked at. (Somebody else may have been quicker.)
@@ -49,7 +79,7 @@ impl Play {
         match what {
             Target::Pot(id) => self.aim == Some(id),
             Target::Shelf(id) => self.aim_shelf == Some(id),
-            Target::Save(..) => true,
+            Target::Save(..) | Target::Leave | Target::Title => true,
         }
     }
 }
@@ -66,7 +96,18 @@ impl Game {
 
     /// A game should be written over another: asks first.
     pub fn ask_to_replace(&mut self, slot: usize, why: Why) {
-        self.asks = Some(Asks { about: Target::Save(slot, why), title: format!("REPLACE {}?", self.file_name(slot)), text: "THE GAME THAT IS IN IT NOW IS LOST FOR GOOD.", yes: true });
+        self.asks = Some(Asks { about: Target::Save(slot, why), title: format!("REPLACE {}?", self.file_name(slot)), text: "THE GAME THAT IS IN IT NOW IS LOST FOR GOOD.", chosen: Button::Yes });
+    }
+
+    /// Somebody wants to go: asks where to.
+    pub fn ask_to_leave(&mut self) {
+        let text = match self.coop.state {
+            Company::Alone if self.lesson.is_some() => "THE TUTORIAL ENDS. YOUR OWN HOUSE IS SAVED.",
+            Company::Alone | Company::Joining => "YOUR GAME IS SAVED EITHER WAY.",
+            Company::Visiting => "YOU LEAVE YOUR FRIEND'S HOUSE. YOUR OWN IS SAVED.",
+            _ => "YOUR GAME IS SAVED EITHER WAY. YOUR FRIENDS GO HOME.",
+        };
+        self.asks = Some(Asks { about: Target::Leave, title: "LEAVE THE GAME?".into(), text, chosen: Button::Yes });
     }
 
     /// One frame of the open box. What it asked about, if that is to go now.
@@ -78,17 +119,25 @@ impl Game {
             self.play.heard_from_afar.push(Heard::Choose);
             return None;
         }
-        if nav.left != nav.right && asks.yes != nav.left {
-            asks.yes = nav.left;
+        let (all, now) = (asks.buttons(), asks.chosen);
+        let at = all.iter().position(|b| *b == now).unwrap_or(0);
+        let to = (at + nav.right as usize).saturating_sub(nav.left as usize).min(all.len() - 1);
+        if to != at {
+            asks.chosen = all[to];
             self.play.heard_from_afar.push(Heard::Choose);
         }
-        let yes = clicked.or(nav.accept.then_some(asks.yes))?;
+        let button = clicked.or(nav.accept.then_some(asks.chosen)).filter(|b| all.contains(b))?;
         let about = asks.about;
         self.asks = None;
-        if !yes {
-            self.play.heard_from_afar.push(Heard::Choose);
-        }
-        (yes && self.play.looks_at(about)).then_some(about)
+        let about = match button {
+            Button::Yes => about,
+            Button::Title => Target::Title,
+            Button::No => {
+                self.play.heard_from_afar.push(Heard::Choose);
+                return None;
+            }
+        };
+        self.play.looks_at(about).then_some(about)
     }
 }
 
@@ -120,7 +169,7 @@ mod tests {
             assert!(g.asks.is_none() && still(&g));
         }
         g.ask_to_remove();
-        g.answered = Some(false);
+        g.answered = Some(Button::No);
         assert!(g.answer(&UiNav::default()).is_none() && g.asks.is_none());
         // Yes.
         g.ask_to_remove();

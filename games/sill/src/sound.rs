@@ -86,16 +86,18 @@ fn eased(up: f32) -> f32 {
     up * up * (3.0 - 2.0 * up)
 }
 
-fn wav(samples: &[f32]) -> AudioSource {
+/// Samples as a file that can be played; with more than one side, one of each after the other.
+pub fn wav(samples: &[f32], sides: u16) -> AudioSource {
     let size = samples.len() as u32 * 2;
     let mut out = Vec::with_capacity(44 + size as usize);
     out.extend(b"RIFF");
     out.extend((36 + size).to_le_bytes());
-    // Sixteen bytes about the format: plain samples, one side.
-    out.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    // Sixteen bytes about the format: plain samples.
+    out.extend(b"WAVEfmt \x10\0\0\0\x01\0");
+    out.extend(sides.to_le_bytes());
     out.extend((RATE as u32).to_le_bytes());
-    out.extend((RATE as u32 * 2).to_le_bytes());
-    out.extend(2_u16.to_le_bytes());
+    out.extend((RATE as u32 * 2 * sides as u32).to_le_bytes());
+    out.extend((2 * sides).to_le_bytes());
     out.extend(16_u16.to_le_bytes());
     out.extend(b"data");
     out.extend(size.to_le_bytes());
@@ -265,16 +267,16 @@ fn make(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
         rug: takes!(sources, "rug1", "rug2", "rug3", "rug4", "rug5", "rug6"),
         drop: takes!(sources, "drop1", "drop2", "drop3"),
         bird: takes!(sources, "bird1", "bird2", "bird3", "bird4", "bird5"),
-        tune: sources.add(wav(&tune())),
+        tune: sources.add(wav(&tune(), 1)),
         quiet: 3.0,
         drops: Vec::new(),
         dice: Dice::new(77),
         deeds: HashMap::default(),
-        bell: Takes { all: vec![sources.add(wav(&bell()))], last: 0 },
-        open: Takes { all: vec![sources.add(wav(&tear(5))), sources.add(wav(&tear(6)))], last: 0 },
-        grass: Takes { all: (0..5).map(|i| sources.add(wav(&rustle(20 + i)))).collect(), last: 0 },
-        sit: Takes { all: vec![sources.add(wav(&creak(3))), sources.add(wav(&creak(8)))], last: 0 },
-        till: Takes { all: vec![sources.add(wav(&till()))], last: 0 },
+        bell: Takes { all: vec![sources.add(wav(&bell(), 1))], last: 0 },
+        open: Takes { all: vec![sources.add(wav(&tear(5), 1)), sources.add(wav(&tear(6), 1))], last: 0 },
+        grass: Takes { all: (0..5).map(|i| sources.add(wav(&rustle(20 + i), 1))).collect(), last: 0 },
+        sit: Takes { all: vec![sources.add(wav(&creak(3), 1)), sources.add(wav(&creak(8), 1))], last: 0 },
+        till: Takes { all: vec![sources.add(wav(&till(), 1))], last: 0 },
     };
     commands.insert_resource(clips);
     let endless = [(Pours::Water, takes!(sources, "water"), 0.55), (Pours::Tap, takes!(sources, "tap"), 0.6), (Pours::Soil, takes!(sources, "soil"), 0.5), (Pours::Nothing, takes!(sources, "air"), 0.16)];
@@ -364,11 +366,11 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, game: 
     }
 }
 
-/// Plays while the film does, and stops with it.
+/// Plays while the film does, and stops with it. (Elsewhere there is `music.rs`.)
 fn score(mut commands: Commands, game: Res<Game>, clips: Res<Clips>, on: Query<Entity, With<Tune>>) {
     if game.film.is_some() {
         if on.is_empty() {
-            commands.spawn((Tune, AudioPlayer(clips.tune.clone()), PlaybackSettings::ONCE.with_volume(Volume::Linear(0.6 * game.shared.volume))));
+            commands.spawn((Tune, AudioPlayer(clips.tune.clone()), PlaybackSettings::ONCE.with_volume(Volume::Linear(0.6 * game.shared.volume * game.settings.music.sqrt()))));
         }
     } else {
         for e in &on {

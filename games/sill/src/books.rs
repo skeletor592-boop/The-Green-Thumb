@@ -47,7 +47,7 @@ pub enum Goods {
 }
 
 impl Goods {
-    fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Goods::Seeds => "SEEDS",
             Goods::Pots => "POTS",
@@ -75,7 +75,7 @@ impl Goods {
         }
     }
 
-    fn all(self) -> impl Iterator<Item = Item> {
+    pub fn all(self) -> impl Iterator<Item = Item> {
         Item::all().filter(move |i| Goods::of(*i) == self)
     }
 }
@@ -168,7 +168,7 @@ impl Book {
                 Tab::Have(Goods::Seeds), Tab::Have(Goods::Pots), Tab::Have(Goods::Soils), Tab::Have(Goods::Foods), Tab::Have(Goods::Cans), Tab::Have(Goods::Shelves), Tab::Have(Goods::Hooks), Tab::Have(Goods::Lights), Tab::Harvest, Tab::Parcels,
             ],
             Book::Guide => &[
-                Tab::Plants(Chapter::Trees), Tab::Plants(Chapter::Shrubs), Tab::Plants(Chapter::Herbs), Tab::Plants(Chapter::Vegetables), Tab::Plants(Chapter::Flowers), Tab::Plants(Chapter::Climbers), Tab::Plants(Chapter::Creepers), Tab::Plants(Chapter::Succulents), Tab::Plants(Chapter::Ferns),
+                Tab::Plants(Chapter::Trees), Tab::Plants(Chapter::Shrubs), Tab::Plants(Chapter::Herbs), Tab::Plants(Chapter::Climbers), Tab::Plants(Chapter::Grasses), Tab::Plants(Chapter::Succulents), Tab::Plants(Chapter::Bulbs), Tab::Plants(Chapter::Vegetables), Tab::Plants(Chapter::Flowers), Tab::Plants(Chapter::Ferns),
             ],
         }
     }
@@ -424,6 +424,11 @@ impl Reading {
         self.said.clear();
     }
 
+    /// The part of the encyclopedia that is open.
+    pub fn chapter(&self) -> Option<Chapter> {
+        if let Tab::Plants(c) = self.now() { Some(c) } else { None }
+    }
+
     /// Whether what is open can be put in another order.
     pub fn sorts(&self) -> bool {
         matches!(self.now(), Tab::Shop(_))
@@ -524,7 +529,7 @@ impl Reading {
 }
 
 /// What to choose to have a thing in the hand.
-fn in_hand(item: Item) -> Pick {
+pub fn in_hand(item: Item) -> Pick {
     match item {
         Item::Seeds(s) => Pick { tool: Tool::Seeds, kind: Species::ALL.iter().position(|x| *x == s) },
         Item::Pot(k) => Pick { tool: Tool::Pots, kind: PotKind::ALL.iter().position(|x| *x == k) },
@@ -541,11 +546,11 @@ fn due(days: f32) -> String {
 }
 
 /// A thing in a few words, and in a few more.
-fn describe(item: Item) -> (String, String) {
+pub fn describe(item: Item) -> (String, String) {
     match item {
         Item::Seeds(s) => {
             let d = s.def();
-            (format!("${} ONCE GROWN", d.sells), format!("LIKES {}. GROWN IN ABOUT {} DAYS, AND THEN WORTH ${}.", d.likes, d.days, d.sells))
+            (format!("{}. ${} ONCE GROWN", s.entry().chapter.whole_name(), d.sells), format!("LIKES {}. GROWN IN ABOUT {} DAYS, AND THEN WORTH ${}.", d.likes, d.days, d.sells))
         }
         Item::Pot(k) => (format!("{:.0} LITRES", k.litres()), format!("HOLDS {:.0} LITRES OF SOIL. {}", k.litres(), if k.hangs() { "HANGS FROM A HOOK." } else if k.def().radius > 0.12 { "LARGE POTS STAY DAMP FOR LONGER." } else { "FITS ON ANY SHELF." })),
         Item::Soil(e) => (format!("{:.0} LITRES IN A BAG", crate::stock::BAG), format!("{} A BAG FILLS {:.0} TERRACOTTA POTS.", e.def().more, crate::stock::BAG / PotKind::Terracotta.litres())),

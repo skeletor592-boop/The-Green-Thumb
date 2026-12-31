@@ -1,7 +1,7 @@
 # The Green Thumb
 
 A quiet house with good light, seen in first person. Stand pots on any surface, hang them from the
-ceiling, fill them with one of several soils, sow one of twenty kinds of seed there or in the beds of the yard, water them, and watch them grow. What is grown can be sold on the
+ceiling, fill them with one of several soils, sow one of fifty-one kinds of seed there or in the beds of the yard, water them, and watch them grow. What is grown can be sold on the
 computer in the office, which also orders seeds, pots, soil, shelves, hooks and grow lights. They come in
 a parcel to the front door.
 
@@ -13,11 +13,11 @@ cargo run --release -p sill
 |---|---|---|
 | Walk, look | W A S D, mouse | sticks |
 | Use the tool | click (hold for soil and water) or E | RT |
-| Choose pots, soil, seeds, cans, fertilizer, hands, shelves, hooks or lights | right click or Q: the ring opens; point and click, or hold the button, pull to a thing and let go; or wheel | LB: the ring opens; stick, A or RT |
+| Choose pots, soil, seeds, cans, fertilizer, hands, shelves, hooks or lights | right click or Q: the bag opens; click on a thing. Wheel scrolls, Q and E turn the pages, right click closes | LB: the bag opens; stick or D-pad, A takes, LB and RB turn the pages, B closes |
 | The next of the ten boxes; turn the pot in your hands | wheel, or [ and ] | D-pad left, right |
 | Snapping on or off: pots and shelves line up in rows, pots turn by eighths | V | A |
 | Plant encyclopedia | G or Tab | RB |
-| Straight to a box, or put away what is in it; in the ring: put the thing in that box | 1 to 0 | |
+| Straight to a box, or put away what is in it; in the bag: put the thing in that box | 1 to 0 | in the bag: X, for the box that is chosen |
 | Harvest, remove (it asks first), undo | H, X, Z | X, Y, B |
 | Lamp of this room | F | D-pad up |
 | Faster time | T | D-pad down |
@@ -31,15 +31,15 @@ These are the usual keys. All of them but Escape, Start, the mouse and the stick
 second page (Q and E, or LB and RB) a controller. Press a label, then the new key or button.
 
 A minute in the house is a second for you, so a day takes 24 minutes.
-Time stands still while the menu, the ring, the computer, the storage list or the encyclopedia is open; with friends,
+Time stands still while the menu, the bag, the computer, the storage list or the encyclopedia is open; with friends,
 while the host has the menu open. T makes it quicker. How bright a spot is counts: the card beside a pot says so. Plants in the
 dark grow long and pale, dry ones hang and die, and soaked roots suffer too. The lamp in the
 sunroom is one for plants. Cans are filled at the kitchen or the bathroom sink, or at a tap in the yard.
 
 **Ten boxes** at the bottom hold what you want at hand; an empty one is your bare hands. The key of the box you
 hold puts it away and leaves your hands free; once more takes it out again. What is written over the boxes goes away
-after a few seconds, and comes back when there is something new to say. In the ring, what you
-are out of is red and says NONE.
+after a few seconds, and comes back when there is something new to say. The **bag** opens on what the pot before
+you needs. ALL has everything there is; the other pages also show what you are out of, faint and red, with NONE.
 
 **Soils** (`soils.rs`): potting soil suits everything, cactus mix dries quickly, rich compost makes plants grow
 faster, coconut coir stays damp. They do not mix with each other, but perlite can go into any of them, up to
@@ -50,13 +50,29 @@ The **yard** can be walked, and seeds go straight into the soil of its beds. Pot
 
 **TUTORIAL** in the menu walks through everything in a house to practise in (`lesson.rs`).
 
+The **main menu** stands before pictures of the house full of grown plants. They are no files: the game takes them
+as it goes, of a house made for them (`gallery.rs`). **EXIT GAME** in the middle of a game asks whether to save and
+quit or to go to the main menu; both save.
+
 The intro is not a video: `film.rs` plays it in the house itself. Any key ends it, and it can be turned
 off under **GRAPHICS SETTINGS**.
+
+**FIELD OF VIEW** goes from 65 to 110 degrees, counted from the lower edge of the picture to the upper, and **UI SIZE** from 70% to 130%.
+Pages that fill the screen, as the menu and the shop, only get smaller, never larger than it.
 
 It starts on the whole screen. **RESOLUTION** lists what the monitor can show in its own shape, and the usual smaller sizes; the
 house is drawn at that size and fills the screen, while the words stay sharp.
 
 A loading screen comes first: all shaders are made behind it (`scene/ready.rs`), so that nothing stutters later.
+
+## Music
+
+Three slow pieces, made by the game itself while it runs (`music.rs`), play in turn. **SOUND SETTINGS** has a slider
+for them and a list to choose one from.
+
+To hear music of your own, for example songs made with Suno, put MP3 or WAV files into `opnix-zone/sill/music/` in the
+user's config folder (`%APPDATA%` in Windows, `~/.config` in Linux) and start the game anew. They are played in place of
+its own, and stand in the list by the names of their files. At most eight are read.
 
 ## Fertilizer
 
@@ -108,20 +124,21 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | `shelves.rs`, `soils.rs`, `cans.rs`, `stock.rs` | the kinds of shelves, hooks and lights, of soil and of cans; what is owned, what it costs, and parcels |
 | `foods.rs` | the kinds of fertilizer: what each does and for how long |
 | `books.rs`, `plants/guide.rs` | what the computer, the storage list and the encyclopedia show |
-| `plants.rs`, `house.rs` (`house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes), where, in what light, and how all of it is shaped |
+| `plants.rs`, `house.rs` (`house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes; `plants/more.rs` and `plants/wild.rs` draw the later kinds), where, in what light, and how all of it is shaped |
 | `coop.rs` | several people in one house; `coop/wire.rs`: what they say to one another, as bytes |
-| `asks.rs` | the box that asks before something is removed (`face/asks.rs` draws it) |
-| `chooser.rs`, `bar.rs` | the ring that everything is chosen from (`scene/ring.rs` draws it), and the ten boxes |
-| `lesson.rs`, `film.rs` | the tutorial and the intro |
+| `asks.rs` | the box that asks before something is removed or the game is left (`face/asks.rs` draws it) |
+| `bag.rs`, `bar.rs` | the bag that everything is chosen from, and the ten boxes (`face/bag.rs` and `face/bar.rs` draw them) |
+| `lesson.rs`, `film.rs`, `gallery.rs` | the tutorial, the intro, and the pictures of the main menu |
 | **The game around them** | |
 | `game.rs` | whose house is played in, and going from one to another |
 | `menu.rs`, `settings.rs`, `files.rs`, `keys.rs` | the menu, what can be set, what is kept on disk, and what can be done with which keys |
 | `board.rs` | where the keys, buttons, labels and lines of the controls pages are (`face/board.rs` draws them) |
 | `hands.rs`, `net.rs` | what the player presses, and other players |
 | **What is seen and heard** | |
-| `scene.rs`, `grain.rs`, `folk.rs` | the picture, textures, and other people (`scene/people.rs` moves them); `scene/stores.rs`: shelves, parcels, storage and grow lights |
+| `scene.rs`, `grain.rs`, `folk.rs` | the picture, textures, and other people (`scene/people.rs` moves them); `scene/stores.rs`: shelves, parcels, storage and grow lights; `scene/things.rs`: everything one can own, as the books and the bag show it |
 | `face.rs` | everything written; `face/menu.rs`: how the menu looks; `face/books.rs`: the computer and the encyclopedia; `face/fades.rs`: what goes away once it was read; `face/texts.rs`: the words |
 | `sound.rs` | everything heard, from the recordings in `sounds/` (all CC0, see `sounds/SOURCES.md`) |
+| `music.rs` | the music, made in code, and the player's own |
 
 `SILL_SHOTS=folder` takes pictures of the scenes in `shots.rs` and closes the game; pushed to a branch that
 begins with `look`, GitHub does it and prints them into the log.

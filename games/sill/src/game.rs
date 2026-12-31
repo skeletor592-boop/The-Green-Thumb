@@ -1,12 +1,13 @@
 //! What is going on: whose house is played in, and going from one to another.
 
 use crate::{
-    asks::Asks,
+    bag::{Bag, Press},
+    asks::{Asks, Button},
     books::{Book, By, Reading, Sort},
-    chooser::Chooser,
     coop::{Visiting, World, name_of},
     files::{self, MOST_SAVES, Save},
     film::Film,
+    gallery::Gallery,
     hands,
     house::House,
     keys::Do,
@@ -49,12 +50,17 @@ pub struct Game {
     pub play: Play,
     /// While it is shown, `play` is the house it plays in.
     pub film: Option<Film>,
+    /// The main menu, with its pictures: `play` is the house they are of.
+    pub title: Option<Gallery>,
+    /// To the main menu, as soon as the friends are gone.
+    pub leaving: bool,
     /// While it is given, `play` is the house to practise in.
     pub lesson: Option<Lesson>,
     /// What the player wants this frame.
     pub wish: Wish,
-    /// What branches out to choose from, while it does.
-    pub chooser: Option<Chooser>,
+    /// The bag, while it is open, and what the pointer pressed in it.
+    pub bag: Option<Bag>,
+    pub pressed: Option<Press>,
     /// The computer, the list of the storage room or the encyclopedia, while it is open.
     pub book: Option<Reading>,
     /// What was pressed in it in this frame, and with the pointer.
@@ -62,11 +68,13 @@ pub struct Game {
     pub click: Option<Click>,
     /// What is asked before something is taken away, and what the pointer answered.
     pub asks: Option<Asks>,
-    pub answered: Option<bool>,
+    pub answered: Option<Button>,
     /// The order that the shop was last in.
     sort: Sort,
     /// What is about to be ordered.
     pub cart: List,
+    /// Degrees that the eye sees just now, from the lower edge of the picture to the upper.
+    pub view: f32,
     /// How far the player has sat down at the computer: from 0, standing, to 1, reading.
     pub seat: f32,
     /// The menu is up, which page of it, and which row is chosen.
@@ -82,6 +90,8 @@ pub struct Game {
     pub family: Family,
     pub settings: Settings,
     pub shared: Shared,
+    /// The music there is, by name, as far as it is ready.
+    pub songs: Vec<String>,
     /// The whole screen, or a window. (Each start begins with the whole screen.)
     pub full: bool,
     /// What the monitor can show, the largest first: that is its own.
@@ -177,9 +187,12 @@ impl Game {
         let mut game = Self {
             play: kept.unwrap_or_else(|| Play::new(&home.house, &home.light)),
             film: None,
+            title: None,
+            leaving: false,
             lesson: None,
             wish: Wish::default(),
-            chooser: None,
+            bag: None,
+            pressed: None,
             book: None,
             nav: UiNav::default(),
             click: None,
@@ -188,6 +201,7 @@ impl Game {
             sort: Sort::default(),
             cart: List::new(),
             seat: 0.0,
+            view: Self::NARROW,
             paused: true,
             page: Page::Main,
             row: 0,
@@ -197,6 +211,7 @@ impl Game {
             family: Family::default(),
             settings,
             shared: Shared::load(),
+            songs: Vec::new(),
             full: true,
             sizes: Vec::new(),
             drop: None,
@@ -212,19 +227,39 @@ impl Game {
         };
         if game.settings.intro {
             game.show_film(home);
+        } else {
+            game.show_title(home);
         }
         game
     }
 
     /// Whether nothing is before the player's eyes but the house, and their hands are free to act.
     pub fn hands_free(&self) -> bool {
-        !self.paused && self.chooser.is_none() && self.book.is_none() && self.asks.is_none() && !self.play.asleep()
+        !self.paused && self.bag.is_none() && self.book.is_none() && self.asks.is_none() && !self.play.asleep()
     }
 
     /// Near enough to the computer's screen to read what is on it.
     pub fn seated(&self) -> bool {
         const NEAR: f32 = 0.97;
         self.seat >= NEAR
+    }
+
+    /// Degrees of view for a page with something to look at in it, for the film and for the pictures of
+    /// the main menu. With a wide one, whatever is not in the middle is drawn out.
+    pub const NARROW: f32 = crate::settings::VIEW[0];
+
+    /// How much the eye is to see, in degrees.
+    pub fn view_wanted(&self) -> f32 {
+        if self.book.is_some() || self.film.is_some() || self.title.is_some() { Self::NARROW } else { self.settings.picture.view }
+    }
+
+    /// How large everything on the screen is, against what it is drawn for. A page that fills the screen
+    /// cannot be larger than that.
+    pub fn ui_size(&self) -> f32 {
+        /// The tutorial's plate is wide, and has the clock beside it.
+        const BESIDE_LESSON: f32 = 1.1;
+        let most = if self.paused || self.book.is_some() || self.bag.is_some() || self.film.is_some() { 1.0 } else if self.lesson.is_some() { BESIDE_LESSON } else { f32::MAX };
+        self.settings.ui_size.min(most)
     }
 
     /// The book whose page can be seen: that of the computer is on its screen, and has to be sat down to.
@@ -245,24 +280,76 @@ impl Game {
 
     /// Shows the intro in place of the player's own house, which waits.
     pub fn show_film(&mut self, home: &Home) {
-        self.end_film();
+        self.leave_stage();
         let own = std::mem::replace(&mut self.play, Play::new(&home.house, &home.light));
         let (film, stage) = Film::begin(own, &home.house, &home.light);
         (self.film, self.play, self.fresh, self.paused) = (Some(film), stage, true, false);
     }
 
-    /// Back to the player's own house, and to the menu.
-    pub fn end_film(&mut self) {
-        if let Some(film) = self.film.take() {
-            (self.play, self.fresh, self.paused, self.page, self.row) = (film.kept, true, true, Page::Main, 0);
+    /// The film is over: the main menu.
+    pub fn end_film(&mut self, home: &Home) {
+        if self.film.is_some() {
+            self.show_title(home);
         }
+    }
+
+    /// The main menu, in front of its pictures. The player's own house waits, saved, and so it does when
+    /// they were in the one to practise in.
+    pub fn show_title(&mut self, home: &Home) {
+        self.leave_stage();
+        self.close();
+        self.lesson = None;
+        if let Some(own) = self.away.take() {
+            self.play = own;
+        }
+        self.save();
+        let own = std::mem::replace(&mut self.play, Play::new(&home.house, &home.light));
+        let (title, stage) = Gallery::open(own, &home.house, &home.light);
+        (self.title, self.play, self.fresh, self.paused, self.leaving) = (Some(title), stage, true, true, false);
+        (self.page, self.row, self.drop, self.typing, self.listening) = (Page::Main, 0, None, None, None);
+        self.said.clear();
+    }
+
+    /// Out of the house of the film or of the main menu, into the player's own.
+    pub fn leave_stage(&mut self) {
+        let kept = self.film.take().map(|f| f.kept).or(self.title.take().map(|t| t.kept));
+        if let Some(own) = kept {
+            (self.play, self.fresh) = (own, true);
+        }
+    }
+
+    /// The player's own house, wherever they are.
+    pub fn own(&self) -> &Play {
+        self.away.as_ref().or(self.film.as_ref().map(|f| &f.kept)).or(self.title.as_ref().map(|t| &t.kept)).unwrap_or(&self.play)
+    }
+
+    pub fn own_mut(&mut self) -> &mut Play {
+        self.away.as_mut().or(self.film.as_mut().map(|f| &mut f.kept)).or(self.title.as_mut().map(|t| &mut t.kept)).unwrap_or(&mut self.play)
+    }
+
+    /// From a game to the main menu. Friends are parted from first, for the house has to know of it.
+    pub fn go_to_title(&mut self, home: &Home) {
+        if self.coop.state == Company::Alone {
+            self.show_title(home);
+        } else {
+            (self.coop.ask, self.leaving) = (Some(Ask::Part), true);
+        }
+    }
+
+    /// Saves, to leave the game. False if that went wrong: they are told, and can leave all the same.
+    pub fn may_leave(&mut self) -> bool {
+        const FAILED: &str = "IT COULD NOT BE SAVED. IS THE DISK FULL? QUIT AGAIN TO LEAVE ALL THE SAME";
+        if self.save() || self.said == FAILED {
+            return true;
+        }
+        self.said = FAILED.into();
+        false
     }
 
     /// Keeps the player's own house in its file. False if that went wrong.
     pub fn save(&mut self) -> bool {
         self.since_save = 0.0;
-        let own = self.away.as_ref().or(self.film.as_ref().map(|f| &f.kept)).unwrap_or(&self.play);
-        !self.begun || files::write(&files::file_of(self.settings.slot), &own.save())
+        !self.begun || files::write(&files::file_of(self.settings.slot), &self.own().save())
     }
 
     /// What a save file is called.
@@ -274,7 +361,7 @@ impl Game {
     pub fn rename(&mut self, slot: usize, name: &str, home: &Home) -> bool {
         let name = files::tidy(name, files::MOST_LETTERS);
         let done = if self.begun && slot == self.settings.slot {
-            self.away.as_mut().unwrap_or(&mut self.play).name = name;
+            self.own_mut().name = name;
             self.save()
         } else if let Some(mut play) = files::load(slot, home) {
             play.name = name;
@@ -300,6 +387,7 @@ impl Game {
     pub fn begin(&mut self, slot: usize, home: &Home) {
         // The one that is left is kept as it is.
         self.save();
+        self.leave_stage();
         self.use_slot(slot);
         (self.play, self.fresh, self.begun) = (Play::new(&home.house, &home.light), true, true);
         self.save();
@@ -308,9 +396,8 @@ impl Game {
 
     /// Stops playing and shows the menu.
     pub fn pause(&mut self) {
-        self.end_film();
         (self.paused, self.page, self.row, self.listening, self.drop, self.typing) = (true, Page::Main, 0, None, None, None);
-        (self.chooser, self.book, self.asks) = (None, None, None);
+        (self.bag, self.book, self.asks) = (None, None, None);
         self.save();
     }
 
@@ -337,6 +424,7 @@ impl Game {
     /// Into the house to practise in. Their own waits, saved.
     pub fn begin_lesson(&mut self) {
         self.save();
+        self.leave_stage();
         let (lesson, house) = Lesson::begin();
         self.close();
         self.away = Some(std::mem::replace(&mut self.play, house));
@@ -345,8 +433,8 @@ impl Game {
 
     /// Into somebody else's house. Their own waits, saved.
     pub fn visit(&mut self, seat: u8, world: World, home: &Home) -> Visiting {
-        self.end_film();
         self.save();
+        self.leave_stage();
         self.lesson = None;
         let (me, theirs) = Visiting::enter(seat, world, &home.house, &home.light);
         let own = std::mem::replace(&mut self.play, theirs);
@@ -358,18 +446,15 @@ impl Game {
 
     /// Whatever was open belongs to the house that is left.
     fn close(&mut self) {
-        (self.book, self.chooser, self.asks) = (None, None, None);
+        (self.book, self.bag, self.asks) = (None, None, None);
         self.cart.clear();
     }
 
-    /// And out of it again.
-    pub fn go_home(&mut self, page: Page) {
-        self.close();
-        self.lesson = None;
-        if let Some(own) = self.away.take() {
-            (self.play, self.fresh, self.paused) = (own, true, true);
-        }
-        (self.page, self.row, self.drop, self.typing, self.listening) = (page, 0, None, None, None);
+    /// And out of it again: to the main menu, at the page for playing together.
+    pub fn go_home(&mut self, home: &Home) {
+        let page = if self.leaving { Page::Main } else { Page::Coop };
+        self.show_title(home);
+        self.page = page;
     }
 
     pub fn keep_settings(&self) {
@@ -445,6 +530,13 @@ impl Game {
 
 fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Option<Res<Curtain>>) {
     let game = &mut *game;
+    if let Some(title) = &mut game.title
+        && curtain.as_ref().is_none_or(|c| c.open())
+    {
+        // (Not faster than they can be looked at, after a frame that took long.)
+        const LONGEST: f32 = 0.1;
+        title.advance(&mut game.play, time.delta_secs().min(LONGEST));
+    }
     if game.waits() || curtain.is_some_and(|c| !c.open()) {
         game.play.heard.clear();
         game.play.pours = default();
@@ -455,7 +547,7 @@ fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Optio
     let dt = time.delta_secs().min(LONGEST);
     if let Some(film) = &mut game.film {
         if !film.advance(&mut game.play, &home.house, &home.light, dt) {
-            game.end_film();
+            game.end_film(&home);
         }
         return;
     }
@@ -468,7 +560,7 @@ fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Optio
     if let Some(lesson) = &mut game.lesson
         && !lesson.watch(&mut game.play, wish.used, dt)
     {
-        game.go_home(Page::Main);
+        game.show_title(&home);
         game.said = "NOW YOU KNOW HOW. HAVE FUN!".into();
         return;
     }

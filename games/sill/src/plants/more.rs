@@ -147,7 +147,7 @@ impl Grower<'_> {
     }
 
     /// A stem that forks into others, for what grows as a bush. Gives where each ends.
-    fn bush(&mut self, long: f32, forks: usize, stout: f32, bark: Vec3) -> Vec<(Vec<Vec3>, f32)> {
+    pub(super) fn bush(&mut self, long: f32, forks: usize, stout: f32, bark: Vec3) -> Vec<(Vec<Vec3>, f32)> {
         let (w, seed) = (self.s.wilt, self.s.seed as f32);
         let long = long * self.tall();
         let trunk = curve(self.at(0.0, 0.005, 0.0), seed, 1.55 - w * 0.1, long * 0.45 * self.since(0.04, 0.5) + 0.002, 0.06, 8);

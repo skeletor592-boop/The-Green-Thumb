@@ -1,5 +1,5 @@
 //! Everything is drawn once behind the loading screen. A shader is made the first time something needs
-//! it, which stops the picture for a moment: better there than when a lamp or the ring first opens.
+//! it, which stops the picture for a moment: better there than when a lamp or a book first opens.
 
 use super::{Kit, mesh};
 use crate::shape::Shape;

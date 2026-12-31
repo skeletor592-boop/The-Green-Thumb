@@ -2,6 +2,7 @@
 
 use super::Says;
 use crate::{
+    bag::{self, Bag},
     cans::CanKind,
     foods::Food,
     soils::Earth,
@@ -10,7 +11,7 @@ use crate::{
     game::{Company, Game, NAME_OF_GAME},
     house::{Room, YARD},
     keys::Do,
-    menu::{Page, Why},
+    menu::{Page, Row, Why},
     plants::{PotKind, Species},
     play::{Tool, chevrons, bright, damp},
     shelves::ShelfKind,
@@ -40,9 +41,7 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::News => if p.news.0.starts_with('>') { String::new() } else { p.news.0.clone() },
         Says::Chevrons => if p.news.0.starts_with('>') { p.news.0.clone() } else { String::new() },
         // While something is chosen, only that is spoken of.
-        Says::Hint | Says::Likes if g.chooser.is_some() => String::new(),
-        Says::OfferName => g.chooser.map_or(String::new(), |c| c.says(p).0),
-        Says::OfferSays => g.chooser.map_or(String::new(), |c| c.says(p).1),
+        Says::Hint | Says::Likes if g.bag.is_some() => String::new(),
         Says::Hint => {
             let plant = pot.and_then(|x| x.plant.as_ref());
             let key = match plant {
@@ -95,13 +94,14 @@ pub fn say(says: Says, g: &Game) -> String {
         }
         Says::AsksTitle => g.asks.as_ref().map_or(String::new(), |a| a.title.clone()),
         Says::AsksText => g.asks.as_ref().map_or("", |a| a.text).into(),
-        Says::Answer(yes) => if yes { if g.paused { "REPLACE IT" } else { "REMOVE IT" } } else { "KEEP IT" }.into(),
-        Says::AsksHelp => if g.pad { format!("LEFT RIGHT CHOOSE   {} PRESS   {} KEEP IT", g.family.label(GamepadButton::South), g.family.label(GamepadButton::East)) } else { "LEFT RIGHT CHOOSE   ENTER PRESS   ESC KEEP IT".into() },
+        Says::Answer(which) => g.asks.as_ref().map_or("", |a| a.label(which)).into(),
+        Says::AsksHelp => if g.pad { format!("LEFT RIGHT CHOOSE   {} PRESS   {} CLOSE", g.family.label(GamepadButton::South), g.family.label(GamepadButton::East)) } else { "LEFT RIGHT CHOOSE   ENTER PRESS   ESC CLOSE".into() },
         Says::FilmTitle => if g.film.as_ref().is_some_and(|f| f.title()) { NAME_OF_GAME } else { "" }.into(),
         Says::LessonStep => g.lesson.as_ref().map_or(String::new(), |l| format!("TUTORIAL  {} OF {}", l.number().0, l.number().1)),
         Says::LessonTitle => g.lesson.as_ref().map_or("", |l| if l.praised() { "WELL DONE" } else { l.step().title() }).into(),
         Says::LessonSays => g.lesson.as_ref().filter(|l| !l.praised()).map_or(String::new(), |l| l.step().says(|what| g.prompt(what), g.pad)),
         Says::FilmSays => g.film.as_ref().map_or("", |f| f.says()).into(),
+        Says::MenuTitle if g.page == Page::Main && g.title.is_none() => if g.waits() { "PAUSED" } else { "MENU" }.into(),
         Says::MenuTitle => g.page.title().into(),
         Says::MenuRow(i) => g.rows().get(i).map_or(String::new(), |r| r.title(g)),
         Says::MenuValue(i) => g.rows().get(i).map_or(String::new(), |r| r.value(g)),
@@ -115,7 +115,7 @@ pub fn say(says: Says, g: &Game) -> String {
             (Some(what), _) => format!("PRESS THE NEW KEY OR BUTTON FOR {}, OR ESC TO LEAVE IT", what.title()),
             (None, Page::Controls | Page::Pad) => format!("PRESS A LABEL, THEN ITS NEW KEY OR BUTTON. ONE IN USE SWAPS PLACES.   {} OTHER PAGE", if g.pad { format!("{} {}", g.family.label(GamepadButton::LeftTrigger), g.family.label(GamepadButton::RightTrigger)) } else { "Q E".into() }),
             (None, Page::Main) => "UP DOWN TO CHOOSE, ENTER TO PRESS, OR USE THE MOUSE".into(),
-            (None, Page::Graphics) => "ENTER OR CLICK OPENS A LIST. ESC TO GO BACK".into(),
+            (None, Page::Graphics) => "ENTER OR CLICK OPENS A LIST. DRAG A SLIDER, OR LEFT RIGHT. ESC TO GO BACK".into(),
             (None, Page::Sound) => "DRAG A SLIDER, OR LEFT RIGHT. ESC TO GO BACK".into(),
             (None, Page::Names(_)) => "ENTER OR CLICK, THEN TYPE THE NAME. ESC TO GO BACK".into(),
             (None, Page::Coop | Page::Files(_)) => "ENTER OR CLICK TO CHOOSE. ESC TO GO BACK".into(),
@@ -127,8 +127,9 @@ pub fn say(says: Says, g: &Game) -> String {
             Page::Files(Why::Save) => "FROM THEN ON, THE GAME KEEPS SAVING BY ITSELF IN THE FILE YOU CHOOSE",
             Page::Files(Why::Load) => "WHICH GAME DO YOU WANT TO GO ON WITH? THE ONE YOU PLAY NOW IS SAVED FIRST",
             Page::Names(_) => "UP TO 16 LETTERS. LEAVE IT EMPTY FOR NO NAME",
+            Page::Graphics if g.rows().get(g.row) == Some(&Row::UiSize) => "HOW LARGE THE WRITING AND BOXES ARE WHILE YOU PLAY. FULL PAGES ONLY GET SMALLER",
             Page::Graphics => "LOWER RESOLUTION AND SHADOWS FIRST IF IT RUNS SLOWLY",
-            Page::Sound => "HOW LOUD EVERYTHING IS",
+            Page::Sound => "HOW LOUD EVERYTHING IS. MP3 FILES IN THE GAME'S MUSIC FOLDER PLAY INSTEAD OF ITS OWN",
             Page::Coop if g.coop.says.is_empty() && g.coop.state == Company::Alone => "ONE HOUSE FOR UP TO FOUR. GAMES ON YOUR NETWORK SHOW UP HERE BY THEMSELVES",
             Page::Coop => &g.coop.says,
             // (Above the pictures of the controls there is no room for one.)
@@ -136,6 +137,7 @@ pub fn say(says: Says, g: &Game) -> String {
         }.into(),
         Says::MenuNote if g.lesson.is_some() => "A HOUSE TO PRACTISE IN. YOUR OWN IS WAITING FOR YOU".into(),
         Says::MenuNote if g.begun || g.coop.together() => {
+            let p = if g.title.is_some() { g.own() } else { p };
             let n = p.pots.iter().filter(|x| x.plant.as_ref().is_some_and(|x| !x.dead)).count();
             let name = if p.name.is_empty() { String::new() } else { format!("{}.  ", p.name) };
             format!("{name}DAY {}.  PLANTS GROWING: {n}.  HARVESTS: {}.", p.time.floor(), p.harvests)
@@ -143,27 +145,45 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::MenuNote => "NEW HERE? THE TUTORIAL SHOWS YOU HOW EVERYTHING IS DONE.".into(),
         Says::Keys => {
             let mut all: Vec<(String, &str)> = Vec::new();
-            if g.chooser.is_some() {
-                let (take, back) = if g.pad { (g.family.label(GamepadButton::South), g.family.label(GamepadButton::East)) } else { ("CLICK", "RIGHT CLICK") };
-                all.extend([(if g.pad { "STICK" } else { "MOUSE" }.into(), "CHOOSE"), (take.into(), "TAKE"), (back.into(), "BACK")]);
-                if !g.pad {
-                    all.push(("LET GO".into(), "TAKE, IF HELD"));
-                }
-                all.push(if g.pad { (g.prompt(Do::Harvest), "PUT IN THIS BOX") } else { (format!("{} TO {}", g.prompt(Do::Box(0)), g.prompt(Do::Box(BOXES as u8 - 1))), "PUT IN A BOX") });
-            } else {
-                all.push((g.prompt(Do::Choose), "ALL THINGS"));
-                // What is carried is turned with what goes along the boxes at other times.
-                let along = if g.pad { format!("{} {}", g.prompt(Do::LastKind), g.prompt(Do::NextKind)) } else { "WHEEL".into() };
-                all.push((along, if p.carried.is_some() { "TURN THE POT" } else { "NEXT BOX" }));
-                let others = [(Do::Guide, "PLANT GUIDE"), (Do::Harvest, "HARVEST"), (Do::Remove, "REMOVE"), (Do::Undo, "UNDO"), (Do::Snap, if g.settings.snap { "SNAP IS ON" } else { "SNAP IS OFF" }), (Do::Lamp, "LAMP"), (Do::Faster, "TIME")];
-                all.extend(others.map(|(what, word)| (g.prompt(what), word)));
-                all.push((if g.pad { "START" } else { "ESC" }.into(), "MENU"));
-            }
+            all.push((g.prompt(Do::Choose), "BAG"));
+            // What is carried is turned with what goes along the boxes at other times.
+            let along = if g.pad { format!("{} {}", g.prompt(Do::LastKind), g.prompt(Do::NextKind)) } else { "WHEEL".into() };
+            all.push((along, if p.carried.is_some() { "TURN THE POT" } else { "NEXT BOX" }));
+            let others = [(Do::Guide, "PLANT GUIDE"), (Do::Harvest, "HARVEST"), (Do::Remove, "REMOVE"), (Do::Undo, "UNDO"), (Do::Snap, if g.settings.snap { "SNAP IS ON" } else { "SNAP IS OFF" }), (Do::Lamp, "LAMP"), (Do::Faster, "TIME")];
+            all.extend(others.map(|(what, word)| (g.prompt(what), word)));
+            all.push((if g.pad { "START" } else { "ESC" }.into(), "MENU"));
             // (All letters are equally wide: what they do stands in a column of its own.)
             let wide = all.iter().map(|x| x.0.chars().count()).max().unwrap_or(0);
             all.iter().map(|(key, does)| format!("{key:<wide$}  {does}")).collect::<Vec<_>>().join("\n")
         }
+        Says::BookLast => if g.pad { g.family.label(GamepadButton::LeftTrigger) } else { "Q" }.into(),
+        Says::BookNext => if g.pad { g.family.label(GamepadButton::RightTrigger) } else { "E" }.into(),
+        Says::BagTitle => "BAG".into(),
+        Says::BagMoney => format!("{}   ${}", say(Says::Clock, g), p.stock.money),
+        Says::BagTab(i) => bag::TABS[i].map_or("ALL", |t| t.name()).into(),
+        Says::BagMany(_) | Says::BagMore | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagHelp => g.bag.as_ref().map_or(String::new(), |b| of_bag(says, g, b)),
         _ => g.book.as_ref().map_or(String::new(), |b| of_book(says, g, b)),
+    }
+}
+
+/// What stands in the open bag.
+fn of_bag(says: Says, g: &Game, b: &Bag) -> String {
+    let p = &g.play;
+    let about = |i: usize| b.says(p)[i].clone();
+    match says {
+        Says::BagMany(i) => b.things(p).get(b.top * bag::ACROSS + i).copied().flatten().map_or(String::new(), |item| if p.stock.count(item) == 0 { "NONE".into() } else { super::bar::many(g, item) }),
+        Says::BagMore => {
+            let (many, first) = (b.things(p).len(), b.top * bag::ACROSS);
+            let seen = bag::ACROSS * bag::ROWS;
+            if many <= seen { String::new() } else { format!("{} TO {} OF {many}{}", first + 1, (first + seen).min(many), if g.pad { "" } else { "   WHEEL FOR MORE" }) }
+        }
+        Says::BagName => about(0),
+        Says::BagSort => about(1),
+        Says::BagLeft => about(2),
+        Says::BagAbout => about(3),
+        Says::BagHelp if g.pad => format!("{} TAKE\n{} PUT IN THE BOX BELOW\n{} PLANT GUIDE\n{} CLOSE", g.family.label(GamepadButton::South), g.prompt(Do::Harvest), g.prompt(Do::Guide), g.family.label(GamepadButton::East)).replace(&format!("{} PLANT GUIDE\n", g.family.label(GamepadButton::RightTrigger)), ""),
+        Says::BagHelp => format!("CLICK TAKE\n{} TO {} PUT IN A BOX BELOW\n{} PLANT GUIDE\nRIGHT CLICK CLOSE", g.prompt(Do::Box(0)), g.prompt(Do::Box(BOXES as u8 - 1)), g.prompt(Do::Guide)),
+        _ => String::new(),
     }
 }
 
@@ -174,10 +194,11 @@ fn of_book(says: Says, g: &Game, b: &Reading) -> String {
     let line = |i: usize| line_at(i).map(|l| b.says(l, p, cart)).unwrap_or_default();
     let label = |button: GamepadButton| g.family.label(button);
     match says {
-        Says::BookTitle => b.book.title().into(),
+        Says::BookTitle => match b.chapter() {
+            Some(c) => format!("{}: {}", b.book.title(), c.whole_name()),
+            None => b.book.title().into(),
+        },
         Says::BookMoney => format!("{}   ${}", say(Says::Clock, g), p.stock.money),
-        Says::BookLast => if g.pad { label(GamepadButton::LeftTrigger) } else { "Q" }.into(),
-        Says::BookNext => if g.pad { label(GamepadButton::RightTrigger) } else { "E" }.into(),
         Says::BookTab(i) => b.book.tabs().get(i).map_or(String::new(), |t| t.name(cart)),
         Says::BookLine(i) => line(i).0,
         Says::BookPrice(i) => line(i).1,

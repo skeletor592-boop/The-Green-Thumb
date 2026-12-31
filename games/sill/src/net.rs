@@ -139,7 +139,7 @@ fn frame(game: &mut Game, net: &mut Net, home: &Home, dt: f32) {
         }
         Some(Next::Leave(why)) => {
             *line = Line::Alone;
-            home_again(game, why);
+            home_again(game, home, why);
         }
     }
     search(game, net, dt);
@@ -150,11 +150,13 @@ enum Next {
     Leave(String),
 }
 
-fn home_again(game: &mut Game, why: String) {
+fn home_again(game: &mut Game, home: &Home, why: String) {
     let visited = game.coop.state == Company::Visiting;
     (game.coop.state, game.coop.code, game.coop.says) = (Company::Alone, None, why);
     if visited {
-        game.go_home(Page::Coop);
+        game.go_home(home);
+    } else if game.leaving {
+        game.show_title(home);
     } else {
         game.row = 0;
     }
@@ -204,7 +206,7 @@ fn asked(ask: Ask, game: &mut Game, net: &mut Net, home: &Home) {
             }
             // (Whoever was connected is told as the line is dropped.)
             *line = Line::Alone;
-            home_again(game, String::new());
+            home_again(game, home, String::new());
         }
         _ => {}
     }
@@ -393,7 +395,7 @@ mod tests {
         let home = home();
         let start = |name: &str| {
             let mut g = Game::open(home);
-            g.end_film();
+            g.leave_stage();
             (g.begun, g.shared.name) = (true, name.into());
             (g, Net::default())
         };
@@ -429,7 +431,7 @@ mod tests {
         a.coop.ask = Some(Ask::Part);
         play(&mut a, &mut an, &mut b, &mut bn, Wish::default(), 100);
         assert_eq!((a.coop.state, b.coop.state, a.play.others.len()), (Company::Alone, Company::Alone, 0));
-        assert!(b.paused && b.coop.says.contains("CLOSED") && b.play.pots.len() == 3);
+        assert!(b.paused && b.coop.says.contains("CLOSED") && b.own().pots.len() == 3);
     }
 
     #[test]

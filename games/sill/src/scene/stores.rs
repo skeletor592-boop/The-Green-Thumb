@@ -281,12 +281,16 @@ fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
     // (As high as the boards of `House::shelves` are.)
     let board = |rack: &(Vec3, Vec3), many: usize, i: usize| 0.108 + i as f32 * (rack.1.y - 0.11) / many as f32;
     let mut paint = Shape::default();
-    // Seeds: a tray for each kind, packets standing in it, on the two boards at eye level.
-    for (i, species) in Species::ALL.into_iter().enumerate() {
+    // Seeds: trays with packets standing in them, on the two boards at eye level. There are more kinds
+    // than trays, so they are for those there are any of.
+    const TRAYS: usize = 20;
+    let kept: Vec<Species> = Species::ALL.into_iter().filter(|x| s.count(Item::Seeds(*x)) > 0).take(TRAYS).collect();
+    for i in 0..TRAYS {
         let (col, row) = (i % 10, i / 10);
         let x = wide.0.x + 0.12 + col as f32 * 0.184;
         let y = board(wide, 4, 3 - row);
         paint.block(v(x - 0.055, y, wide.1.z - 0.2), v(x + 0.055, y + 0.05, wide.1.z - 0.02), hex(0x8f6a45), 0.002, false);
+        let Some(species) = kept.get(i).copied() else { continue };
         for n in 0..s.count(Item::Seeds(species)).min(PACKETS) {
             let z = wide.1.z - 0.05 - n as f32 * 0.03;
             paint.block(v(x - 0.042, y + 0.012, z - 0.003), v(x + 0.042, y + 0.15, z + 0.003), hex(0xf0e6d0), 0.001, false);

@@ -3,7 +3,7 @@
 
 mod people;
 mod ready;
-mod ring;
+mod things;
 mod seat;
 mod stores;
 
@@ -33,7 +33,7 @@ use bevy::{
     },
 };
 
-pub use ring::{SEEN_RIM, picture_of};
+pub use things::picture_of;
 use people::Folk;
 use std::f32::consts::{PI, TAU};
 
@@ -61,13 +61,6 @@ struct Kit {
     grow: Handle<StandardMaterial>,
     grow_off: Handle<StandardMaterial>,
     screen: Handle<StandardMaterial>,
-    /// The ring to choose from: its plates, the edges about them, and what is chosen.
-    plate: Handle<StandardMaterial>,
-    plate_lit: Handle<StandardMaterial>,
-    /// Under what there is nothing left of.
-    plate_out: Handle<StandardMaterial>,
-    edge: Handle<StandardMaterial>,
-    mark: Handle<StandardMaterial>,
     /// What things in a book are shown before.
     ground: Handle<StandardMaterial>,
 }
@@ -75,8 +68,8 @@ struct Kit {
 impl Kit {
     /// Every one of them. (Taken apart, so that a new one cannot be forgotten.)
     fn all(&self) -> impl Iterator<Item = &Handle<StandardMaterial>> {
-        let Self { looks, ghosts, bulb, sky, sun, drop, grow, grow_off, screen, plate, plate_lit, plate_out, edge, mark, ground } = self;
-        looks.values().chain(ghosts).chain([bulb, sky, sun, drop, grow, grow_off, screen, plate, plate_lit, plate_out, edge, mark, ground])
+        let Self { looks, ghosts, bulb, sky, sun, drop, grow, grow_off, screen, ground } = self;
+        looks.values().chain(ghosts).chain([bulb, sky, sun, drop, grow, grow_off, screen, ground])
     }
 }
 
@@ -148,7 +141,6 @@ fn dimmed(light: &Light, p: Vec3, n: Vec3) -> Vec3 {
 fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let looks: HashMap<Look, Handle<StandardMaterial>> = Look::ALL.into_iter().map(|l| (l, materials.add(grain::material(l, &mut images)))).collect();
     let ghost = |c: Color| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, ..default() };
-    let flat = |c: Color| StandardMaterial { fog_enabled: false, cull_mode: None, ..ghost(c) };
     let bright = |c: Vec3| StandardMaterial { base_color: Color::linear_rgb(c.x, c.y, c.z), unlit: true, cull_mode: None, fog_enabled: false, ..default() };
     let kit = Kit {
         ghosts: [materials.add(ghost(Color::srgba(0.95, 0.35, 0.25, 0.4))), materials.add(ghost(Color::srgba(0.65, 0.95, 0.5, 0.45)))],
@@ -158,11 +150,6 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         grow: materials.add(bright(Vec3::new(5.2, 3.4, 4.9))),
         grow_off: materials.add(StandardMaterial { base_color: Color::srgb(0.85, 0.83, 0.88), perceptual_roughness: 0.35, ..default() }),
         screen: materials.add(bright(Vec3::splat(1.5))),
-        plate: materials.add(flat(Color::srgba(0.045, 0.042, 0.035, 0.84))),
-        plate_lit: materials.add(flat(Color::srgba(0.23, 0.215, 0.17, 0.90))),
-        plate_out: materials.add(flat(Color::srgba(0.36, 0.075, 0.05, 0.90))),
-        edge: materials.add(flat(Color::srgba(0.90, 0.86, 0.76, 0.62))),
-        mark: materials.add(flat(Color::srgba(1.0, 0.95, 0.84, 1.0))),
         ground: materials.add(bright(Vec3::new(0.020, 0.019, 0.014))),
         drop: materials.add(StandardMaterial { base_color: Color::srgba(0.8, 0.9, 0.95, 0.7), perceptual_roughness: 0.05, alpha_mode: AlphaMode::Blend, ..default() }),
         looks,
@@ -232,7 +219,7 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         }
         shadowless(&mut commands, &mut meshes, &kit, root, pile);
     }
-    ring::make(&mut commands, &mut meshes, &kit, eye);
+    things::make(&mut commands, &mut meshes, &kit, eye);
     stores::build(&mut commands, &mut meshes, &kit, &home);
     commands.spawn((Stream, Mesh3d(meshes.add(mesh(running()))), MeshMaterial3d(kit.drop.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster));
     commands.spawn(oz_engine::small::words(20));
@@ -717,6 +704,27 @@ fn keep_smooth(game: Res<Game>, windows: Query<&Window, With<bevy::window::Prima
     share.set_if_neq(oz_engine::small::Share { chosen: game.share_of((window.physical_width(), window.physical_height())), auto: p.smooth });
 }
 
+/// How wide the eye sees. It narrows gently when a book is opened, and widens again after.
+fn widen(time: Res<Time>, mut game: ResMut<Game>, mut eyes: Query<&mut Projection, With<Eye>>) {
+    /// The part of the way that is left after a second.
+    const LEFT: f32 = 0.0002;
+    const NEAR: f32 = 0.05;
+    let wanted = game.view_wanted();
+    // (At once where the picture changes anyhow, and while the slider is moved.)
+    let off = if game.fresh || game.paused { 0.0 } else { (game.view - wanted) * LEFT.powf(time.delta_secs()) };
+    let view = if off.abs() < NEAR { wanted } else { wanted + off };
+    if game.view != view {
+        game.view = view;
+    }
+    for mut lens in &mut eyes {
+        if matches!(&*lens, Projection::Perspective(l) if l.fov != view.to_radians())
+            && let Projection::Perspective(lens) = &mut *lens
+        {
+            lens.fov = view.to_radians();
+        }
+    }
+}
+
 /// How much bright things shine beyond their edges.
 const GLOW: f32 = 0.12;
 
@@ -729,7 +737,7 @@ fn corners() -> ScreenSpaceAmbientOcclusion {
 fn picture(
     mut commands: Commands,
     game: Res<Game>,
-    mut eyes: Query<(Entity, &mut Projection, &mut Bloom), With<Eye>>,
+    mut eyes: Query<(Entity, &mut Bloom), With<Eye>>,
     mut maps: ResMut<DirectionalLightShadowMap>,
     mut last: Local<Option<crate::settings::Look>>,
 ) {
@@ -741,10 +749,7 @@ fn picture(
     if maps.size != now.shadows.size() {
         maps.size = now.shadows.size();
     }
-    for (e, mut lens, mut bloom) in &mut eyes {
-        if let Projection::Perspective(lens) = &mut *lens {
-            lens.fov = now.view.to_radians();
-        }
+    for (e, mut bloom) in &mut eyes {
         bloom.intensity = if now.glow { GLOW } else { 0.0 };
         let mut eye = commands.entity(e);
         if was.is_none_or(|w| w.corners != now.corners) {
@@ -763,7 +768,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(ClearColor(Color::BLACK))
         .add_systems(Startup, build)
-        .add_systems(Update, (picture, day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, people::people, pots, ghosts, stores::ghost, hand, ring::sway, ring::show, pour).chain().after(Rules))
+        .add_systems(Update, (picture, widen, day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, people::people, pots, ghosts, stores::ghost, hand, things::show, pour).chain().after(Rules))
         .add_systems(Update, ready::dismiss)
         .add_systems(Update, (keep_smooth, oz_engine::small::keep_pace.run_if(|game: Res<Game>| !game.paused)).chain());
 }

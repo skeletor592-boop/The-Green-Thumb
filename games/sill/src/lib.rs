@@ -7,17 +7,18 @@
 #![allow(deprecated)]
 
 mod asks;
+mod bag;
 mod bar;
 mod board;
 mod books;
 mod cans;
-mod chooser;
 mod coop;
 mod face;
 mod files;
 mod foods;
 mod film;
 mod folk;
+mod gallery;
 mod game;
 mod grain;
 mod hands;
@@ -37,6 +38,8 @@ mod shots;
 mod soils;
 mod stock;
 #[cfg(feature = "audio")]
+mod music;
+#[cfg(feature = "audio")]
 mod sound;
 #[cfg(test)]
 mod testing;
@@ -54,6 +57,6 @@ pub fn run() {
         .insert_resource(oz_shell::LoadsFirst(here))
         .add_plugins((oz_shell::frame::plugins(window, default()), oz_shell::ShellPlugin))
         .add_plugins((oz_engine::swift::SwiftPlugin, oz_engine::small::SmallPlugin, oz_engine::frugal::FrugalPlugin, oz_engine::turns::TurnsPlugin))
-        .add_plugins((game::plugin, scene::plugin, face::plugin, #[cfg(feature = "audio")] sound::plugin))
+        .add_plugins((game::plugin, scene::plugin, face::plugin, #[cfg(feature = "audio")] (sound::plugin, music::plugin)))
         .run();
 }

@@ -3,7 +3,8 @@
 
 use super::{CREAM, PLATE};
 use crate::{
-    bar::{BOXES, },
+    bag::Held,
+    bar::BOXES,
     game::Game,
     keys::Do,
     scene::picture_of,
@@ -53,7 +54,34 @@ enum Drawing {
 
 /// The pictures that were needed so far.
 #[derive(Resource, Default)]
-pub struct Pictures(Vec<(Item, Drawing)>);
+pub struct Pictures(Vec<(Held, Drawing)>);
+
+impl Pictures {
+    /// The picture of a thing, once it is drawn.
+    pub fn of(&mut self, what: Held) -> Option<Handle<Image>> {
+        let at = self.0.iter().position(|p| p.0 == what).unwrap_or_else(|| {
+            self.0.push((what, Drawing::Begun(AsyncComputeTaskPool::get().spawn(async move { draw(&picture_of(what)) }))));
+            self.0.len() - 1
+        });
+        if let Drawing::Done(handle) = &self.0[at].1 { Some(handle.clone()) } else { None }
+    }
+
+    /// Hands over what is drawn, and begins with the next one, so that the bag is full before it is
+    /// first opened. One after the other: there are many, and the game is to start quickly.
+    fn go_on(&mut self, images: &mut Assets<Image>) {
+        for (_, drawing) in &mut self.0 {
+            if let Drawing::Begun(task) = drawing && let Some(bytes) = check_ready(task) {
+                let size = Extent3d { width: SIDE as u32, height: SIDE as u32, depth_or_array_layers: 1 };
+                *drawing = Drawing::Done(images.add(Image::new(size, TextureDimension::D2, bytes, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD)));
+            }
+        }
+        if self.0.iter().all(|p| matches!(p.1, Drawing::Done(_)))
+            && let Some(next) = std::iter::once(None).chain(Item::all().map(Some)).find(|what| self.0.iter().all(|p| p.0 != *what))
+        {
+            self.of(next);
+        }
+    }
+}
 
 pub fn build(c: &mut ChildSpawnerCommands) {
     let row = Node { position_type: PositionType::Absolute, left: px(0.0), right: px(0.0), bottom: px(UNDER), justify_content: JustifyContent::Center, column_gap: px(GAP), ..default() };
@@ -71,7 +99,7 @@ pub fn build(c: &mut ChildSpawnerCommands) {
 }
 
 /// How much there is of what lies in a box, in a word.
-fn many(game: &Game, what: Item) -> String {
+pub fn many(game: &Game, what: Item) -> String {
     let p = &game.play;
     match what {
         Item::Can(k) if p.stock.count(what) > 0 => format!("{:.0}%", p.full(k) * 100.0),
@@ -91,21 +119,10 @@ pub fn show(
     for (cell, mut edge) in &mut cells {
         edge.set_if_neq(BorderColor::all(if cell.0 != bar.at { REST } else if bar.away { PUT_AWAY } else { CREAM }));
     }
-    for (_, drawing) in &mut pictures.0 {
-        if let Drawing::Begun(task) = drawing && let Some(bytes) = check_ready(task) {
-            let size = Extent3d { width: SIDE as u32, height: SIDE as u32, depth_or_array_layers: 1 };
-            *drawing = Drawing::Done(images.add(Image::new(size, TextureDimension::D2, bytes, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD)));
-        }
-    }
+    pictures.go_on(&mut images);
     for (cell, mut image, mut node) in &mut inside {
         let what = bar.boxes[cell.0];
-        let picture = what.and_then(|what| {
-            let at = pictures.0.iter().position(|p| p.0 == what).unwrap_or_else(|| {
-                pictures.0.push((what, Drawing::Begun(AsyncComputeTaskPool::get().spawn(async move { draw(&picture_of(what)) }))));
-                pictures.0.len() - 1
-            });
-            if let Drawing::Done(handle) = &pictures.0[at].1 { Some(handle.clone()) } else { None }
-        });
+        let picture = what.and_then(|what| pictures.of(Some(what)));
         let display = if picture.is_some() { Display::Flex } else { Display::None };
         if node.display != display {
             node.display = display;
@@ -200,7 +217,7 @@ mod tests {
 
     #[test]
     fn everything_has_a_picture_that_can_be_seen() {
-        for what in Item::all() {
+        for what in std::iter::once(None).chain(Item::all().map(Some)) {
             let picture = draw(&picture_of(what));
             assert_eq!(picture.len(), SIDE * SIDE * 4);
             let solid = picture.chunks_exact(4).filter(|p| p[3] > 100).count();

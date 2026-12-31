@@ -39,11 +39,6 @@ impl Family {
             Family::Lights => "GROW LIGHTS",
         }
     }
-
-    /// Its kinds, by their places among all.
-    pub fn kinds(self) -> impl Iterator<Item = usize> {
-        (0..ShelfKind::ALL.len()).filter(move |i| ShelfKind::ALL[*i].def().family == self)
-    }
 }
 
 /// What it is fixed to.

@@ -8,8 +8,11 @@ const SETTINGS: &str = "settings.txt";
 /// Which keys were the usual ones when a file was written.
 const CONTROLS: u32 = 2;
 
-/// Degrees of view, and steps of brightness, that can be picked.
-pub const VIEWS: [f32; 10] = [45.0, 50.0, 55.0, 60.0, 65.0, 70.0, 75.0, 80.0, 85.0, 90.0];
+/// Degrees of view, from the lower edge of the picture to the upper: the least and the most.
+pub const VIEW: [f32; 2] = [65.0, 110.0];
+/// How large everything on the screen can be, against what it is drawn for.
+pub const UI_SIZE: [f32; 2] = [0.7, 1.3];
+/// Steps of brightness that can be picked.
 pub const BRIGHTNESS: [f32; 7] = [1.5, 1.0, 0.5, 0.0, -0.5, -1.0, -1.5];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,8 +60,13 @@ pub struct Settings {
     pub picture: Look,
     /// The film plays whenever the game is started.
     pub intro: bool,
+    /// How large everything on the screen is.
+    pub ui_size: f32,
     pub effects: f32,
     pub nature: f32,
+    pub music: f32,
+    /// The piece that is always played; empty for all of them in turn.
+    pub song: String,
     pub look_speed: f32,
     /// Up on the stick or the mouse looks down.
     pub upside: bool,
@@ -69,8 +77,8 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let picture = Look { size: None, smooth: true, shadows: Shadows::Medium, corners: true, edges: true, glow: true, view: 60.0, brightness: 0.0 };
-        Self { slot: 1, picture, intro: true, effects: 1.0, nature: 1.0, look_speed: 1.0, upside: false, snap: false, binds: ActionMap::default() }
+        let picture = Look { size: None, smooth: true, shadows: Shadows::Medium, corners: true, edges: true, glow: true, view: VIEW[0], brightness: 0.0 };
+        Self { slot: 1, picture, ui_size: 1.0, intro: true, effects: 1.0, nature: 1.0, music: 0.6, song: String::new(), look_speed: 1.0, upside: false, snap: false, binds: ActionMap::default() }
     }
 }
 
@@ -94,12 +102,15 @@ impl Settings {
                 "corners" => p.corners = yes,
                 "edges" => p.edges = yes,
                 "glow" => p.glow = yes,
-                "view" => p.view = number(45.0, 90.0, p.view),
+                "view" => p.view = number(VIEW[0], VIEW[1], p.view).round(),
                 "brightness" => p.brightness = number(-1.5, 1.5, p.brightness),
+                "ui_size" => s.ui_size = number(UI_SIZE[0], UI_SIZE[1], s.ui_size),
                 "slot" => s.slot = value.parse().ok().filter(|n| (1..=MOST_SAVES).contains(n)).unwrap_or(s.slot),
                 "intro" => s.intro = yes,
                 "effects" => s.effects = number(0.0, 1.0, s.effects),
                 "nature" => s.nature = number(0.0, 1.0, s.nature),
+                "music" => s.music = number(0.0, 1.0, s.music),
+                "song" => s.song = files::tidy(value, 40),
                 "look_speed" => s.look_speed = number(0.3, 2.5, s.look_speed),
                 "upside" => s.upside = yes,
                 "snap" => s.snap = yes,
@@ -107,7 +118,7 @@ impl Settings {
                 _ => s.binds.load_line(key, value),
             }
         }
-        // Before the ring, choosing was on two keys. Whoever left it so gets the right button too.
+        // Before the bag and the ring, choosing was on two keys. Whoever left it so gets the right button too.
         let before = [KeyCode::KeyQ, KeyCode::Tab].map(|k| Some(Bind::Key(k)));
         if controls < CONTROLS && [0, 1].map(|slot| s.binds.key(Do::Choose, slot)) == before {
             for (slot, key) in Do::Choose.default_keys().into_iter().flatten().enumerate() {
@@ -120,8 +131,8 @@ impl Settings {
     fn text(&self) -> String {
         let p = &self.picture;
         format!(
-            "slot={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nlook_speed={}\nupside={}\nsnap={}\ncontrols={CONTROLS}\n{}",
-            self.slot, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners, p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.look_speed, self.upside, self.snap, self.binds.save_lines(),
+            "slot={}\nui_size={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nmusic={}\nsong={}\nlook_speed={}\nupside={}\nsnap={}\ncontrols={CONTROLS}\n{}",
+            self.slot, self.ui_size, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners, p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.music, self.song, self.look_speed, self.upside, self.snap, self.binds.save_lines(),
         )
     }
 
@@ -171,12 +182,17 @@ mod tests {
     fn settings_survive_their_file() {
         let mut s = Settings::default();
         s.picture = Look { size: Some((1920, 1080)), smooth: false, shadows: Shadows::High, corners: false, edges: false, glow: false, view: 75.0, brightness: -0.5 };
+        s.ui_size = 1.15;
+        (s.music, s.song) = (0.25, "FIRST LIGHT".into());
         (s.effects, s.nature, s.look_speed, s.upside, s.intro, s.snap) = (0.3, 0.0, 1.7, true, false, true);
         s.binds.set_key(Do::Harvest, 0, Bind::Key(KeyCode::Equal));
         let back = Settings::parse(&s.text());
+        assert_eq!((back.ui_size, back.music, back.song.as_str()), (1.15, 0.25, "FIRST LIGHT"));
+        // What an older version could be set to is brought into what there is now.
+        assert_eq!(["view=45", "view=200"].map(|t| Settings::parse(t).picture.view), VIEW);
         assert_eq!((back.picture, back.effects, back.nature, back.look_speed, back.upside), (s.picture, 0.3, 0.0, 1.7, true));
         assert!(back.binds == s.binds && !back.intro && back.snap);
-        // Keys from before the ring make room for it, unless they had been changed.
+        // Keys from before the right button make room for it, unless they had been changed.
         let choose = |text: &str| Settings::parse(text).binds.key(Do::Choose, 0);
         assert_eq!(choose("key.choose=Q TAB"), Some(Bind::Mouse(MouseButton::Right)));
         assert_eq!(choose("key.choose=G TAB"), Some(Bind::Key(KeyCode::KeyG)));

@@ -49,7 +49,7 @@ impl Step {
 
     /// What to do. `key` says what to press for something, on the device that is in use.
     pub fn says(self, key: impl Fn(Do) -> String, pad: bool) -> String {
-        let tool = |what: &str| format!("PRESS {} FOR THE RING AND CHOOSE {what}", key(Do::Choose));
+        let tool = |what: &str| format!("PRESS {} FOR YOUR BAG AND CHOOSE {what}", key(Do::Choose));
         let kinds = if pad { format!("{} AND {}", key(Do::LastKind), key(Do::NextKind)) } else { "THE MOUSE WHEEL".into() };
         let used = key(Do::Use);
         match self {

@@ -1,0 +1,249 @@
+//! The bag: everything there is to have in the hand, in rows of boxes, on a page for each sort of thing.
+//! This is what lies where and what is chosen; `face/bag.rs` draws it.
+
+use crate::{
+    books::{Goods, describe, in_hand},
+    play::{DRY, Pick, Play, SOIL_FOR_SEED, Tool},
+    stock::Item,
+};
+use oz_input::nav::UiNav;
+
+/// Boxes beside each other, and rows that are seen at once.
+pub const ACROSS: usize = 8;
+pub const ROWS: usize = 5;
+/// The pages. The first has all that there is any of; the others also show what has run out.
+pub const TABS: [Option<Goods>; 9] = [None, Some(Goods::Seeds), Some(Goods::Pots), Some(Goods::Soils), Some(Goods::Foods), Some(Goods::Cans), Some(Goods::Shelves), Some(Goods::Hooks), Some(Goods::Lights)];
+
+/// What a box holds. None is the bare hands.
+pub type Held = Option<Item>;
+
+/// What was pressed with the pointer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Press {
+    Tab(usize),
+    /// A box, counted from the first of the page.
+    Thing(usize),
+}
+
+/// What comes of a key.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Outcome {
+    Stays,
+    Closes,
+    Takes(Pick),
+}
+
+/// It is open, at a page and a box of it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Bag {
+    pub tab: usize,
+    pub at: usize,
+    /// The first row that is seen.
+    pub top: usize,
+}
+
+impl Bag {
+    /// Opens on what the pot that is looked at needs, or else on everything.
+    pub fn open(p: &Play) -> Self {
+        let needs = p.aimed().and_then(|pot| match &pot.plant {
+            Some(plant) if !plant.dead && pot.wet < DRY * 2.0 => Some(Goods::Cans),
+            None if pot.soil < SOIL_FOR_SEED => Some(Goods::Soils),
+            None => Some(Goods::Seeds),
+            _ => None,
+        });
+        // On what was in the hand last, of that sort.
+        let last = match needs {
+            Some(Goods::Cans) => p.meant(Pick { tool: Tool::Water, kind: None }),
+            Some(Goods::Soils) => p.meant(Pick { tool: Tool::Soil, kind: None }),
+            Some(_) => p.meant(Pick { tool: Tool::Seeds, kind: None }),
+            None => p.meant(Pick { tool: p.tool, kind: None }),
+        };
+        let mut bag = Self::default();
+        bag.go(TABS.iter().position(|t| *t == needs).unwrap_or(0));
+        bag.choose(bag.things(p).iter().position(|t| *t == last).unwrap_or(0));
+        bag
+    }
+
+    /// What lies on a page: first what there is, then what has run out.
+    pub fn things(&self, p: &Play) -> Vec<Held> {
+        let have = |i: &Item| p.stock.count(*i) > 0;
+        match TABS[self.tab] {
+            None => std::iter::once(None).chain(TABS.into_iter().flatten().flat_map(|g| sorted(g).into_iter().filter(have).map(Some))).collect(),
+            Some(goods) => {
+                let (there, gone): (Vec<Item>, Vec<Item>) = sorted(goods).into_iter().partition(have);
+                there.into_iter().chain(gone).map(Some).collect()
+            }
+        }
+    }
+
+    /// The chosen thing.
+    pub fn held(&self, p: &Play) -> Held {
+        let things = self.things(p);
+        things.get(self.at.min(things.len().saturating_sub(1))).copied().flatten()
+    }
+
+    /// Opens a page at its beginning.
+    pub fn go(&mut self, tab: usize) {
+        *self = Self { tab: tab % TABS.len(), ..Self::default() };
+    }
+
+    /// Chooses a box, and keeps it in sight.
+    pub fn choose(&mut self, at: usize) {
+        let row = at / ACROSS;
+        self.at = at;
+        self.top = self.top.clamp((row + 1).saturating_sub(ROWS), row);
+    }
+
+    /// Moves the page under the pointer, by rows.
+    pub fn scroll(&mut self, by: i32, p: &Play) {
+        let rows = self.things(p).len().div_ceil(ACROSS);
+        self.top = (self.top as i32 + by).clamp(0, rows.saturating_sub(ROWS) as i32) as usize;
+        let row = (self.at / ACROSS).clamp(self.top, self.top + ROWS - 1);
+        self.at = (row * ACROSS + self.at % ACROSS).min(self.things(p).len().saturating_sub(1));
+    }
+
+    pub fn pick(&self, p: &Play) -> Pick {
+        self.held(p).map_or(Pick { tool: Tool::Hands, kind: None }, in_hand)
+    }
+
+    /// One frame of keys or a controller.
+    pub fn turn(&mut self, nav: &UiNav, p: &Play) -> Outcome {
+        let many = self.things(p).len();
+        self.at = self.at.min(many.saturating_sub(1));
+        if nav.back || nav.alt {
+            return Outcome::Closes;
+        }
+        if nav.accept {
+            return Outcome::Takes(self.pick(p));
+        }
+        if nav.tab_next || nav.tab_prev {
+            self.go(self.tab + if nav.tab_next { 1 } else { TABS.len() - 1 });
+            return Outcome::Stays;
+        }
+        let at = self.at;
+        let to = if nav.right {
+            (at + 1) % many.max(1)
+        } else if nav.left {
+            (at + many.max(1) - 1) % many.max(1)
+        } else if nav.down && at / ACROSS < many.saturating_sub(1) / ACROSS {
+            // (Into the last row though it is shorter.)
+            (at + ACROSS).min(many - 1)
+        } else if nav.up && at >= ACROSS {
+            at - ACROSS
+        } else {
+            at
+        };
+        if to != at {
+            self.choose(to);
+        }
+        Outcome::Stays
+    }
+
+    /// Its name, what sort of thing it is, how much there is of it, and what it is good for.
+    pub fn says(&self, p: &Play) -> [String; 4] {
+        let Some(item) = self.held(p) else {
+            return ["HANDS".into(), "NOTHING IN THEM".into(), String::new(), "MOVE POTS AND SHELVES, HARVEST, AND OPEN THINGS.".into()];
+        };
+        let left = match item {
+            _ if p.stock.count(item) == 0 => "NONE LEFT: ORDER ON THE COMPUTER".into(),
+            Item::Can(k) => format!("{:.0}% FULL", p.full(k) * 100.0),
+            _ => format!("YOU HAVE {}", p.stock.amount(item)),
+        };
+        let (sort, about) = match item {
+            Item::Seeds(s) => (s.entry().chapter.whole_name().into(), format!("LIKES {}. GROWN IN ABOUT {} DAYS.", s.def().likes, s.def().days)),
+            other => describe(other),
+        };
+        [item.name(), sort, left, about]
+    }
+}
+
+/// All of a sort. Seeds lie by what kind of plant they are.
+fn sorted(goods: Goods) -> Vec<Item> {
+    let mut all: Vec<Item> = goods.all().collect();
+    if goods == Goods::Seeds {
+        all.sort_by_key(|i| if let Item::Seeds(s) = i { (s.entry().chapter as usize, s.def().name) } else { (0, "") });
+    }
+    all
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{plants::Species, stock::Stock, testing::{home, look_from}};
+    use glam::Vec3;
+
+    #[test]
+    fn everything_can_be_had_and_is_told_of() {
+        let mut p = Play::bare();
+        for full in [false, true] {
+            p.stock = if full { Stock::plenty() } else { Stock::EMPTY };
+            let mut had = Vec::new();
+            for tab in 1..TABS.len() {
+                let mut bag = Bag::default();
+                bag.go(tab);
+                for at in 0..bag.things(&p).len() {
+                    bag.choose(at);
+                    assert!((bag.top..bag.top + ROWS).contains(&(at / ACROSS)));
+                    let Outcome::Takes(pick) = bag.turn(&UiNav { accept: true, ..Default::default() }, &p) else { panic!("nothing was taken") };
+                    assert!(!had.contains(&pick), "{pick:?} twice");
+                    had.push(pick);
+                    let [name, _, left, about] = bag.says(&p);
+                    assert!(!name.is_empty() && !about.is_empty() && about.len() < 170, "{about}");
+                    // (The first can is always there.)
+                    let there = full || bag.held(&p) == Some(Item::Can(crate::cans::CanKind::ALL[0]));
+                    assert_eq!(left.starts_with("NONE"), !there, "{name}: {left}");
+                }
+            }
+            assert_eq!(had.len(), Item::all().count());
+            // The first page has the hands, and only what there is.
+            assert_eq!(Bag::default().things(&p).len(), if full { 1 + Item::all().count() } else { 2 });
+            assert_eq!(Bag::default().pick(&p).tool, Tool::Hands);
+        }
+    }
+
+    #[test]
+    fn keys_and_the_wheel_reach_every_box() {
+        let mut p = Play::bare();
+        p.stock = Stock::plenty();
+        let mut bag = Bag::default();
+        let many = bag.things(&p).len();
+        for _ in 0..many {
+            bag.turn(&UiNav { right: true, ..Default::default() }, &p);
+        }
+        assert_eq!(bag.at, 0, "once through all of them and round again");
+        for _ in 0..many {
+            bag.turn(&UiNav { down: true, ..Default::default() }, &p);
+        }
+        assert_eq!(bag.at / ACROSS, (many - 1) / ACROSS);
+        bag.scroll(-99, &p);
+        assert!(bag.top == 0 && bag.at / ACROSS < ROWS);
+        bag.scroll(99, &p);
+        assert!(bag.top + ROWS == many.div_ceil(ACROSS) && bag.at < many);
+        // Page by page, and back.
+        for _ in 0..TABS.len() {
+            bag.turn(&UiNav { tab_next: true, ..Default::default() }, &p);
+        }
+        assert_eq!(bag, Bag::default());
+        bag.turn(&UiNav { tab_prev: true, ..Default::default() }, &p);
+        assert_eq!(bag.tab, TABS.len() - 1);
+        assert_eq!(bag.turn(&UiNav { alt: true, ..Default::default() }, &p), Outcome::Closes);
+    }
+
+    #[test]
+    fn it_opens_on_what_the_pot_needs() {
+        let (house, light) = (&home().house, &home().light);
+        let mut p = Play::new(house, light);
+        look_from(&mut p, Vec3::new(9.0, 0.0, 1.9), Vec3::new(9.0, 0.92, 3.2));
+        p.step(&crate::play::Wish { pick: Some(Pick { tool: Tool::Hands, kind: None }), ..Default::default() }, house, light, 0.01);
+        let id = p.aimed().expect("the empty pot").id;
+        assert_eq!(TABS[Bag::open(&p).tab], Some(Goods::Soils));
+        p.pots.iter_mut().find(|x| x.id == id).expect("it").soil = 1.0;
+        let bag = Bag::open(&p);
+        assert_eq!((TABS[bag.tab], bag.held(&p)), (Some(Goods::Seeds), Some(Item::Seeds(Species::ALL[p.seed_kind]))));
+        // Nothing is looked at: all there is, at what is in the hand.
+        p.aim = None;
+        p.take(Pick { tool: Tool::Water, kind: Some(0) });
+        let bag = Bag::open(&p);
+        assert!(bag.tab == 0 && matches!(bag.held(&p), Some(Item::Can(_))));
+    }
+}

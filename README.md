@@ -3,7 +3,7 @@
 ![A potted plant](packaging/sill.png)
 
 A quiet house with good light, seen in first person. Set out pots, fill them with soil, sow one of
-twenty kinds of seed, water them and watch them grow. Sell what is grown on the computer, order
+fifty-one kinds of seed, water them and watch them grow. Sell what is grown on the computer, order
 seeds, shelves, hooks and grow lights, and open the parcels at the front door. Alone or with up to
 three friends.
 

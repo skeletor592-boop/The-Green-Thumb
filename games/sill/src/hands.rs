@@ -1,6 +1,6 @@
 //! Keyboard, mouse and controller, made into wishes. Everything can be done with either.
 
-use crate::{asks::Target, bar::BOXES, books::{Book, Reading}, chooser::Chooser, face::Pressed, game::{Click, Game, Home}, keys::Do, menu::Row, plants::Species, play::{Heard, Tool, Wish}, settings::sizes_for};
+use crate::{asks::Target, bar::BOXES, books::{Book, Reading}, bag::{Bag, Outcome, Press}, face::Pressed, game::{Click, Game, Home}, keys::Do, menu::Row, plants::Species, play::{Heard, Tool, Wish}, settings::sizes_for, stock::Item};
 use bevy::{
     input::{keyboard::{Key, KeyboardInput}, mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll}},
     prelude::*,
@@ -63,7 +63,6 @@ pub fn read(
     mut held: Local<bool>,
     mut let_go: Local<bool>,
     mut again: Local<Ways>,
-    mut ring_held: Local<Option<f32>>,
 ) {
     if let Some((pad, name)) = pads.iter().find(|(g, _)| pad_touched(g)) {
         (game.pad, game.family) = (true, Family::of(pad, name.map(|n| n.as_str())));
@@ -121,6 +120,47 @@ pub fn read(
         (game.wish, *let_go) = (Wish { remove: game.answer(&nav).is_some(), ..default() }, true);
         return;
     }
+    if let Some(mut bag) = game.bag.filter(|_| !game.paused) {
+        // And the bag.
+        let nav = steer(&keys, &mouse, &all, &mut again, time.delta_secs());
+        let was = bag;
+        let mut wish = Wish::default();
+        let mut outcome = bag.turn(&nav, &game.play);
+        if wheel != 0.0 {
+            bag.scroll(if wheel < 0.0 { 1 } else { -1 }, &game.play);
+        }
+        match game.pressed.take() {
+            Some(Press::Tab(i)) => bag.go(i),
+            Some(Press::Thing(i)) => {
+                bag.choose(i);
+                outcome = Outcome::Takes(bag.pick(&game.play));
+            }
+            None => {}
+        }
+        // The key that opened it closes it too, unless it is one that turns to another page.
+        if hit(Do::Choose) && !nav.tab_prev && !nav.tab_next {
+            outcome = Outcome::Closes;
+        }
+        // Straight into a box: the one whose key it is, or with a controller the one that was chosen. It
+        // stays open, for the next one.
+        if let Some(to) = w.to_box.or((game.pad && hit(Do::Harvest)).then_some(game.play.bar.at)) {
+            wish.keep = Some((to, bag.pick(&game.play)));
+        } else if let Outcome::Takes(pick) = outcome {
+            wish.pick = Some(pick);
+        }
+        if bag != was {
+            game.play.heard_from_afar.push(Heard::Choose);
+        }
+        game.bag = (outcome == Outcome::Stays).then_some(bag);
+        if guide && !nav.tab_next && !nav.tab_prev {
+            // What the encyclopedia knows of the seeds that are chosen.
+            game.bag = None;
+            game.book = Some(if let Some(Item::Seeds(s)) = bag.held(&game.play) { Reading::about(s) } else { Reading::open(Book::Guide) });
+        }
+        (game.wish, *let_go) = (wish, true);
+        return;
+    }
+    game.pressed = None;
     again.walked = true;
     if game.play.asleep() {
         // Nothing is opened in the dark.
@@ -131,7 +171,7 @@ pub fn read(
         // At the plant that is looked at, or whose seeds are in the hand.
         let p = &game.play;
         let about = p.aimed().and_then(|x| x.plant.as_ref()).map(|x| x.species).or((p.tool == Tool::Seeds).then(|| Species::ALL[p.seed_kind]));
-        (game.book, game.chooser) = (Some(about.map_or(Reading::open(Book::Guide), Reading::about)), None);
+        (game.book, game.bag) = (Some(about.map_or(Reading::open(Book::Guide), Reading::about)), None);
         (game.wish, *let_go) = (Wish::default(), true);
         return;
     }
@@ -150,59 +190,16 @@ pub fn read(
         }
     }
     w.snap = game.settings.snap;
-    let (toggled, sides) = (hit(Do::Choose), one(hit(Do::Right), hit(Do::Left)));
-    let back = mouse.just_pressed(MouseButton::Right) || hit(Do::Back) || pads.iter().any(|(g, _)| g.just_pressed(GamepadButton::East));
-    let stick = all.iter().flat_map(|g| [g.left_stick(), g.right_stick()]).find(|s| s.length() > DEAD);
-    let Some(mut c) = game.chooser else {
-        if toggled && !game.paused && game.film.is_none() {
-            if game.play.carried.is_some() {
-                game.play.tell("PUT THE POT DOWN FIRST");
-            } else {
-                game.chooser = Some(Chooser::open(&game.play));
-                *ring_held = Some(0.0);
-            }
-        }
-        game.wish = w;
-        return;
-    };
-    // While something is chosen, nobody walks or looks about.
-    /// How much of the way out the pointer goes for each point the mouse moves: slowly enough to stop
-    /// on a narrow tile.
-    const POINTER: f32 = 0.0045;
-    c.point(motion.delta * Vec2::new(1.0, -1.0) * POINTER);
-    if let Some(at) = stick {
-        c.stick(at);
-    }
-    let by = if sides != 0 { sides } else { w.kind_by };
-    if by != 0 {
-        c.step(by);
-    }
-    // Held, pulled to a thing and let go of, the button takes it in one go. Only pressed, the ring stays.
-    const HELD: f32 = 0.25;
-    let mut pulled = false;
-    if let Some(since) = &mut *ring_held {
-        *since += time.delta_secs();
-        if !down(Do::Choose) {
-            pulled = *since > HELD && !game.pad && c.is_on_a_thing();
-            *ring_held = None;
+    if hit(Do::Choose) && !game.paused && game.film.is_none() {
+        if game.play.carried.is_some() {
+            game.play.tell("PUT THE POT DOWN FIRST");
+        } else {
+            game.bag = Some(Bag::open(&game.play));
+            game.play.heard_from_afar.push(Heard::Choose);
+            w = Wish::default();
         }
     }
-    let mut stays = !toggled;
-    if back {
-        stays = c.back();
-    }
-    let mut wish = Wish::default();
-    // Straight into a box: the one whose key it is, or with a controller the one that was chosen.
-    if let Some(to) = w.to_box.or(hit(Do::Harvest).then_some(game.play.bar.at)) {
-        wish.keep = c.take(&game.play).map(|pick| (to, pick));
-        stays &= wish.keep.is_none();
-    } else if w.used || pulled || hit(Do::Forward) || pushed(GamepadButton::South) {
-        *let_go = true;
-        wish.pick = c.take(&game.play);
-        stays &= wish.pick.is_none();
-    }
-    game.chooser = stays.then_some(c);
-    game.wish = wish;
+    game.wish = w;
 }
 
 /// Waits for the new key or button of an action.
@@ -292,7 +289,7 @@ pub fn menu(
         // Anything at all ends the film, and does nothing else.
         let any = keys.get_just_pressed().next().is_some() || mouse.get_just_pressed().next().is_some() || pads.iter().any(|g| g.get_just_pressed().next().is_some());
         if any {
-            game.end_film();
+            game.end_film(&home);
         }
         game.wish = Wish::default();
         return;
@@ -300,7 +297,7 @@ pub fn menu(
     if !game.paused {
         again.walked = true;
         // One thing closes at a time.
-        if stop && game.asks.take().is_none() && game.chooser.take().is_none() && game.book.take().is_none() {
+        if stop && game.asks.take().is_none() && game.bag.take().is_none() && game.book.take().is_none() {
             game.pause();
         }
         return;
@@ -318,8 +315,11 @@ pub fn menu(
     let nav = steer(&keys, &mouse, &all, &mut again, time.delta_secs());
     let back = stop || nav.back || nav.alt;
     if game.asks.is_some() {
-        if let Some(Target::Save(slot, why)) = game.answer(&UiNav { back, ..nav }) {
-            game.take_file(slot, why, &home);
+        match game.answer(&UiNav { back, ..nav }) {
+            Some(Target::Save(slot, why)) => game.take_file(slot, why, &home),
+            Some(Target::Title) => game.go_to_title(&home),
+            Some(Target::Leave) if game.may_leave() => drop(leave.write(Leave::Home)),
+            _ => {}
         }
         return;
     }

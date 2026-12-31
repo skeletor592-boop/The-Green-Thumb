@@ -2,11 +2,11 @@
 //! somebody is. The menu is in `face/menu.rs`, and all the words in `face/texts.rs`.
 
 mod asks;
+mod bag;
 mod bar;
 mod board;
 mod books;
 mod fades;
-mod left;
 mod menu;
 mod texts;
 
@@ -36,8 +36,6 @@ const LEAF: Color = Color::srgb(0.66, 0.77, 0.42);
 const PLATE: Color = Color::srgba(0.09, 0.085, 0.06, 0.80);
 /// How dark the shadow under words is.
 const SHADOW: f32 = 0.75;
-/// As much of the hole of the ring as words may fill.
-const HOLE_WIDE: f32 = 132.0;
 const TROUGH: Color = Color::srgba(0.96, 0.93, 0.87, 0.18);
 
 /// Words that change.
@@ -57,8 +55,17 @@ enum Says {
     CardWater,
     CardLight,
     ToolName,
-    OfferName,
-    OfferSays,
+    /// The bag: its pages, how much there is in a box, and what is chosen.
+    BagTitle,
+    BagMoney,
+    BagTab(usize),
+    BagMany(usize),
+    BagMore,
+    BagName,
+    BagSort,
+    BagLeft,
+    BagAbout,
+    BagHelp,
     MenuTitle,
     MenuRow(usize),
     MenuValue(usize),
@@ -101,7 +108,7 @@ enum Says {
     AsksTitle,
     AsksText,
     AsksHelp,
-    Answer(bool),
+    Answer(asks::Which),
 }
 
 impl Says {
@@ -111,6 +118,7 @@ impl Says {
             Says::MenuTitle | Says::MenuRow(_) | Says::MenuValue(_) | Says::MenuArrow(_) | Says::MenuNote | Says::MenuHelp => !g.paused,
             Says::BoardName(_) | Says::BoardKey(_) => !(g.paused && g.page.pictured()),
             Says::Pick(_) => g.drop.is_none(),
+            Says::BagTab(_) | Says::BagMany(_) | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagMore | Says::BagHelp | Says::BagTitle | Says::BagMoney => g.bag.is_none(),
             Says::BookTab(_) | Says::BookLine(_) | Says::BookPrice(_) | Says::BookWant(_) | Says::BookName | Says::BookUnder | Says::BookText => g.book.is_none(),
             _ => false,
         }
@@ -142,11 +150,14 @@ enum Shows {
     Picks,
     Pick(usize),
     Lesson,
-    /// What is in the hand, and what is being chosen in its stead.
+    /// The clock and the keys, which the bag lies over.
+    Corner,
+    /// What is in the hand.
     Held,
     /// What can be done with what is looked at.
     Hint,
-    Offer,
+    Bag,
+    BagBox(usize),
     News,
     Card,
     Book,
@@ -157,6 +168,9 @@ enum Shows {
     BookSteps(usize),
     BookSort,
     Asks,
+    Answer(asks::Which),
+    /// Behind the rows of the main menu, whose pictures are to be seen beside it.
+    Title,
     /// Only for a pot with a plant in it.
     Bar(bool),
 }
@@ -180,11 +194,6 @@ fn words(c: &mut ChildSpawnerCommands, says: Says, size: f32, colour: Color) {
     c.spawn((says, Text::new(""), TextFont::from_font_size(size), TextColor(colour), TextLayout::justify(Justify::Left), shadow));
 }
 
-/// Writing that changes by itself, with the same shadow.
-fn words_node(size: f32, colour: Color) -> impl Bundle {
-    (Text::new(""), TextFont::from_font_size(size), TextColor(colour), TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.0, 0.0, 0.85) })
-}
-
 fn column(gap: f32) -> Node {
     Node { flex_direction: FlexDirection::Column, row_gap: px(gap), ..default() }
 }
@@ -200,7 +209,7 @@ fn build(mut commands: Commands) {
     commands.spawn((Night, GlobalZIndex(-1), whole.clone(), BackgroundColor(Color::NONE)));
     commands.spawn((Shows::Playing, whole.clone(), Visibility::Hidden)).with_children(|c| {
         c.spawn((Dot, Node { position_type: PositionType::Absolute, left: Val::Percent(50.0), top: Val::Percent(50.0), width: px(7.0), height: px(7.0), margin: UiRect { left: px(-3.5), top: px(-3.5), ..default() }, border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(CREAM)));
-        c.spawn((Node { position_type: PositionType::Absolute, left: px(12.0), top: px(10.0), padding: UiRect::axes(px(12.0), px(8.0)), border_radius: BorderRadius::all(px(10.0)), ..column(4.0) }, BackgroundColor(PLATE))).with_children(|c| {
+        c.spawn((Shows::Corner, Node { position_type: PositionType::Absolute, left: px(12.0), top: px(10.0), padding: UiRect::axes(px(12.0), px(8.0)), border_radius: BorderRadius::all(px(10.0)), ..column(4.0) }, BackgroundColor(PLATE))).with_children(|c| {
             words(c, Says::Clock, 26.0, CREAM);
             words(c, Says::Place, 16.0, CREAM);
             words(c, Says::Money, 18.0, LEAF);
@@ -231,20 +240,10 @@ fn build(mut commands: Commands) {
             c.spawn((Fades::Held, Node { padding: UiRect::axes(px(12.0), px(3.0)), border_radius: BorderRadius::all(px(7.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::ToolName, 17.0, CREAM));
         });
         bar::build(c);
-        c.spawn((Shows::Offer, across(bar::OVER))).with_children(|c| {
-            c.spawn((Node { padding: UiRect::axes(px(18.0), px(7.0)), border_radius: BorderRadius::all(px(10.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::OfferSays, 15.0, LEAF));
-        });
-        // In the hole of the ring.
-        let hole = Node { position_type: PositionType::Absolute, left: px(0.0), right: px(0.0), top: px(0.0), bottom: px(0.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() };
-        c.spawn((Shows::Offer, hole)).with_children(|c| {
-            c.spawn(Node { width: px(HOLE_WIDE), justify_content: JustifyContent::Center, ..default() }).with_children(|c| {
-                c.spawn((Says::OfferName, Text::new(""), TextFont::from_font_size(18.0), TextColor(CREAM), TextLayout::justify(Justify::Center)));
-            });
-        });
         // What the keys do, down the left side. (Smaller than writing is elsewhere, because the owner wants
         // it out of the way: it is there to be glanced at.)
         const KEYS: f32 = 11.0;
-        c.spawn((Node { position_type: PositionType::Absolute, left: px(12.0), top: px(120.0), padding: UiRect::axes(px(8.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::Keys, KEYS, CREAM));
+        c.spawn((Shows::Corner, Node { position_type: PositionType::Absolute, left: px(12.0), top: px(120.0), padding: UiRect::axes(px(8.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::Keys, KEYS, CREAM));
     });
     commands.spawn((Shows::Film, GlobalZIndex(3), whole.clone())).with_children(|c| {
         c.spawn((Shade, whole.clone(), BackgroundColor(Color::BLACK)));
@@ -259,7 +258,7 @@ fn build(mut commands: Commands) {
     });
     menu::build(&mut commands, whole);
     books::build(&mut commands);
-    left::build(&mut commands);
+    bag::build(&mut commands);
     asks::build(&mut commands);
     board::build(&mut commands);
 }
@@ -319,14 +318,15 @@ fn fill(game: Res<Game>, mut bars: Query<(&Fills, &mut Node, &mut BackgroundColo
 fn show(
     game: Res<Game>,
     mut all: Query<(&Shows, &mut Node, &mut Visibility)>,
-    mut menu: Query<(&MenuPlate, &mut BackgroundColor), (Without<Dot>, Without<books::Presses>)>,
-    mut dot: Query<&mut BackgroundColor, (With<Dot>, Without<MenuPlate>, Without<books::Presses>)>,
+    mut menu: Query<(&MenuPlate, &mut BackgroundColor), (Without<Dot>, Without<books::Presses>, Without<bag::Presses>)>,
+    mut dot: Query<&mut BackgroundColor, (With<Dot>, Without<MenuPlate>, Without<books::Presses>, Without<bag::Presses>)>,
 ) {
     let p = &game.play;
     let pot = p.aimed();
     let rows = game.rows();
     let picks = game.drop.and_then(|(row, _)| game.picks(row)).map_or(0, |p| p.0.len());
     let lines = game.book.as_ref().map_or(0, |b| b.lines(p, &game.cart).len().saturating_sub(b.top));
+    let boxes = game.bag.as_ref().map_or(0, |b| b.things(p).len().saturating_sub(b.top * crate::bag::ACROSS));
     let does = game.book.as_ref().is_some_and(|b| !b.card(p, &game.cart).does.is_empty());
     for (what, mut node, mut seen) in &mut all {
         let yes = match what {
@@ -342,9 +342,13 @@ fn show(
             Shows::Pick(i) => *i < picks,
             Shows::Lesson => game.lesson.is_some(),
             Shows::Asks => game.asks.is_some(),
+            Shows::Answer(which) => game.asks.as_ref().is_some_and(|a| a.buttons().contains(which)),
+            Shows::Title => game.title.is_some() && game.page == Page::Main,
             Shows::Held => game.hands_free(),
             Shows::Hint => game.hands_free() && !p.hint.is_empty(),
-            Shows::Offer => game.chooser.is_some(),
+            Shows::Corner => game.bag.is_none(),
+            Shows::Bag => game.bag.is_some() && !game.paused,
+            Shows::BagBox(i) => *i < boxes,
             Shows::News => p.news.1 > 0.0,
             Shows::Book => game.reads().is_some(),
             Shows::BookTab(i) => game.book.as_ref().is_some_and(|b| *i < b.book.tabs().len()),
@@ -366,7 +370,7 @@ fn show(
         colour.set_if_neq(BackgroundColor(if row.0 == game.row { CLAY } else { Color::NONE }));
     }
     for mut colour in &mut dot {
-        colour.set_if_neq(BackgroundColor(if game.chooser.is_some() { Color::NONE } else if pot.is_some() || p.thing.is_some() || p.aim_shelf.is_some() || p.ghost.is_some_and(|g| g.fits) || p.shelf_ghost.is_some_and(|g| g.fits) { LEAF } else { CREAM }));
+        colour.set_if_neq(BackgroundColor(if game.bag.is_some() { Color::NONE } else if pot.is_some() || p.thing.is_some() || p.aim_shelf.is_some() || p.ghost.is_some_and(|g| g.fits) || p.shelf_ghost.is_some_and(|g| g.fits) { LEAF } else { CREAM }));
     }
 }
 
@@ -378,10 +382,11 @@ fn shade(game: Res<Game>, mut all: Query<&mut BackgroundColor, With<Shade>>) {
     }
 }
 
-/// It goes dark for whoever goes to bed, and light again in the morning.
+/// It goes dark for whoever goes to bed, and light again in the morning; and between two pictures of
+/// the main menu.
 fn sleep(game: Res<Game>, mut all: Query<&mut BackgroundColor, With<Night>>) {
     for mut colour in &mut all {
-        colour.set_if_neq(BackgroundColor(Color::srgba(0.0, 0.0, 0.0, game.play.dark())));
+        colour.set_if_neq(BackgroundColor(Color::srgba(0.0, 0.0, 0.0, game.title.as_ref().map_or(game.play.dark(), |t| t.dark()))));
     }
 }
 
@@ -432,9 +437,10 @@ fn names(
     }
 }
 
-fn scale(windows: Query<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>) {
-    if let Ok(window) = windows.single() {
-        set_scale(&mut scale, fit(window, DRAWN_FOR));
+fn scale(game: Res<Game>, windows: Query<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>) {
+    // (Not while a slider is held: it would run away from the pointer.)
+    if !game.slid && let Ok(window) = windows.single() {
+        set_scale(&mut scale, fit(window, DRAWN_FOR) * game.ui_size());
     }
 }
 
@@ -442,6 +448,6 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Pressed>()
         .init_resource::<bar::Pictures>()
         .add_systems(Startup, build)
-        .add_systems(Update, (menu::point, books::point, asks::point).before(Rules))
-        .add_systems(Update, (scale, write, fill, show, menu::arrange, books::light, shade, sleep, names, bar::show, left::show, left::point, board::arrange, board::light, asks::light, fades::fade).after(Rules));
+        .add_systems(Update, (menu::point, books::point, bag::point, asks::point).before(Rules))
+        .add_systems(Update, (scale, write, fill, show, menu::arrange, menu::veil, books::light, shade, sleep, names, bar::show, bag::light, board::arrange, board::light, asks::light, fades::fade).after(Rules));
 }

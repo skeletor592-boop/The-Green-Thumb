@@ -7,7 +7,7 @@ use crate::{
     game::{Ask, Company, Game, Home, NAME_OF_GAME},
     hands::plain,
     keys::Do,
-    settings::{BRIGHTNESS, Shadows, VIEWS},
+    settings::{BRIGHTNESS, Shadows, UI_SIZE, VIEW},
 };
 use bevy::prelude::*;
 use oz_input::actions::{Action, ActionMap};
@@ -90,11 +90,15 @@ pub enum Row {
     Edges,
     Glow,
     View,
+    UiSize,
     Brightness,
     IntroFirst,
     Master,
     Effects,
     Nature,
+    Music,
+    /// Which piece is played.
+    Song,
     LookSpeed,
     Upside,
     Bind(Do),
@@ -133,7 +137,17 @@ impl Row {
 
     /// Whether it is a slider.
     pub fn slides(self) -> bool {
-        matches!(self, Row::Master | Row::Effects | Row::Nature)
+        self.span().is_some()
+    }
+
+    /// A slider's least and most, how fine it is, and how far a key moves it.
+    fn span(self) -> Option<[f32; 4]> {
+        match self {
+            Row::Master | Row::Effects | Row::Nature | Row::Music => Some([0.0, 1.0, 0.01, 0.05]),
+            Row::View => Some([VIEW[0], VIEW[1], 1.0, 5.0]),
+            Row::UiSize => Some([UI_SIZE[0], UI_SIZE[1], 0.05, 0.05]),
+            _ => None,
+        }
     }
 
     /// Whether it is typed in.
@@ -183,11 +197,14 @@ impl Row {
             Row::Edges => "SMOOTH EDGES".into(),
             Row::Glow => "GLOW".into(),
             Row::View => "FIELD OF VIEW".into(),
+            Row::UiSize => "UI SIZE".into(),
             Row::Brightness => "BRIGHTNESS".into(),
             Row::IntroFirst => "INTRO AT START".into(),
             Row::Master => "MASTER VOLUME".into(),
             Row::Effects => "TOOLS AND STEPS".into(),
             Row::Nature => "BIRDS AND AIR".into(),
+            Row::Music => "BACKGROUND MUSIC".into(),
+            Row::Song => "WHAT IS PLAYED".into(),
             Row::LookSpeed => "LOOK SPEED".into(),
             Row::Upside => "INVERT LOOK".into(),
             Row::Bind(what) => what.title().into(),
@@ -227,7 +244,9 @@ impl Row {
                 Some((day, plants)) => format!("DAY {day}, {plants} PLANT{}", if plants == 1 { "" } else { "S" }),
                 None => "CANNOT BE READ".into(),
             }),
-            Row::Master | Row::Effects | Row::Nature => format!("{:.0}%", g.slider(self) * 100.0),
+            Row::Master | Row::Effects | Row::Nature | Row::Music => format!("{:.0}%", g.slider(self) * 100.0),
+            Row::View => format!("{:.0}", g.settings.picture.view),
+            Row::UiSize => format!("{:.0}%", g.settings.ui_size * 100.0),
             Row::LookSpeed => format!("< {:.1} >", g.settings.look_speed),
             Row::Upside => if g.settings.upside { "< ON >" } else { "< OFF >" }.into(),
             Row::Bind(what) if g.listening == Some(what) => "PRESS A KEY".into(),
@@ -322,6 +341,7 @@ impl Game {
                 self.save();
                 match files::load(slot, home) {
                     Some(play) => {
+                        self.leave_stage();
                         (self.play, self.fresh, self.begun, self.paused, self.page, self.row) = (play, true, true, false, Page::Main, 0);
                         self.use_slot(slot);
                     }
@@ -334,21 +354,32 @@ impl Game {
     pub fn rows(&self) -> Vec<Row> {
         match self.page {
             Page::Main => {
-                // Neither a new house nor the film while others are here.
+                if self.title.is_some() {
+                    return [
+                        (self.begun, Row::Continue),
+                        (true, Row::New),
+                        (!self.saves.is_empty(), Row::Open(Page::Files(Why::Load))),
+                        (true, Row::Lesson),
+                        (true, Row::Open(Page::Coop)),
+                        (true, Row::Open(Page::Graphics)),
+                        (true, Row::Open(Page::Sound)),
+                        (true, Row::Open(Page::Controls)),
+                        (true, Row::Intro),
+                        (true, Row::Exit),
+                    ].into_iter().filter(|r| r.0).map(|r| r.1).collect();
+                }
+                // In the middle of a game: what belongs to it. The rest is in the main menu.
                 let (alone, learning) = (!self.coop.together() && self.lesson.is_none(), self.lesson.is_some());
                 [
                     (self.can_play(), Row::Continue),
                     (self.begun && !self.is_out(), Row::Open(Page::Files(Why::Save))),
-                    (alone, Row::New),
                     (alone && !self.saves.is_empty(), Row::Open(Page::Files(Why::Load))),
                     (learning, Row::SkipStep),
-                    (learning, Row::EndLesson),
-                    (alone, Row::Lesson),
                     (!learning, Row::Open(Page::Coop)),
                     (true, Row::Open(Page::Graphics)),
                     (true, Row::Open(Page::Sound)),
                     (true, Row::Open(Page::Controls)),
-                    (alone, Row::Intro),
+                    (learning, Row::EndLesson),
                     (true, Row::Exit),
                 ].into_iter().filter(|r| r.0).map(|r| r.1).collect()
             }
@@ -364,8 +395,8 @@ impl Game {
                 Company::Visiting => vec![Row::Continue, Row::Part, Row::Back],
                 _ => vec![Row::Continue, Row::Code, Row::Part, Row::Back],
             },
-            Page::Graphics => vec![Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::View, Row::Brightness, Row::IntroFirst, Row::Back],
-            Page::Sound => vec![Row::Master, Row::Effects, Row::Nature, Row::Back],
+            Page::Graphics => vec![Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::Brightness, Row::View, Row::UiSize, Row::IntroFirst, Row::Back],
+            Page::Sound => vec![Row::Master, Row::Music, Row::Effects, Row::Nature, Row::Song, Row::Back],
             Page::Controls => Do::ALL.iter().map(|d| Row::Bind(*d)).chain([Row::Always(Fixed::Look), Row::Always(Fixed::Menu), Row::LookSpeed, Row::Upside, Row::Defaults, Row::Open(Page::Pad), Row::Back]).collect(),
             Page::Pad => {
                 // (Walking is always the stick. Boxes have no button, unless somebody gave them one.)
@@ -383,7 +414,8 @@ impl Game {
     pub fn back(&mut self) {
         self.said.clear();
         if self.page == Page::Main {
-            self.paused = !self.can_play();
+            // (Before the main menu there is nothing to go back to.)
+            self.paused = self.title.is_some() || !self.can_play();
             return;
         }
         let from = match self.page {
@@ -431,15 +463,15 @@ impl Game {
             self.drop = (open != Some(row)).then_some((row, now));
             return false;
         }
-        if row.slides() {
-            const STEP: f32 = 0.05;
+        if let Some([least, most, _, step]) = row.span() {
             if by != 0 {
-                self.slide(row, self.slider(row) + STEP * by as f32);
+                self.slide(row, self.slider(row) + step / (most - least) * by as f32);
             }
             return false;
         }
         match row {
             Row::Continue => {
+                self.leave_stage();
                 self.said.clear();
                 self.paused = false;
             }
@@ -461,12 +493,11 @@ impl Game {
                     self.paused = false;
                 }
             }
-            Row::EndLesson => self.go_home(Page::Main),
+            Row::EndLesson => self.show_title(home),
             Row::Intro => self.show_film(home),
-            Row::Exit => {
-                self.save();
-                return true;
-            }
+            // In the middle of a game, one may only want to go to the main menu.
+            Row::Exit if self.title.is_none() => self.ask_to_leave(),
+            Row::Exit => return self.may_leave(),
             Row::Back => self.back(),
             Row::Bind(what) => self.listening = Some(what),
             Row::LookSpeed => self.settings.look_speed = turn(self.settings.look_speed, by, 0.1, 0.3, 2.5),
@@ -474,6 +505,7 @@ impl Game {
             Row::Defaults => (self.settings.binds, self.settings.look_speed, self.settings.upside) = (ActionMap::default(), 1.0, false),
             Row::HostOnline | Row::HostLocal => {
                 // Friends come to the house there is, or to a new one.
+                self.leave_stage();
                 if !self.begun {
                     self.begin(self.free_slot().unwrap_or(1), home);
                 }
@@ -520,9 +552,13 @@ impl Game {
             Row::Corners => on(p.corners),
             Row::Edges => on(p.edges),
             Row::Glow => on(p.glow),
-            Row::View => steps(&VIEWS, p.view, &|x| format!("{x:.0} DEGREES")),
             Row::Brightness => steps(&BRIGHTNESS, p.brightness, &|x| if x == 0.0 { "NORMAL".into() } else { format!("{x:+.1}") }),
             Row::IntroFirst => on(self.settings.intro),
+            Row::Song => {
+                let all: Vec<String> = ["ALL IN TURN".into()].into_iter().chain(self.songs.iter().take(MOST_PICKS - 1).cloned()).collect();
+                let now = all.iter().skip(1).position(|s| *s == self.settings.song).map_or(0, |i| i + 1);
+                (all, now)
+            }
             _ => return None,
         })
     }
@@ -542,9 +578,9 @@ impl Game {
             Row::Corners => p.corners = on,
             Row::Edges => p.edges = on,
             Row::Glow => p.glow = on,
-            Row::View => p.view = VIEWS.get(i).copied().unwrap_or(p.view),
             Row::Brightness => p.brightness = BRIGHTNESS.get(i).copied().unwrap_or(p.brightness),
             Row::IntroFirst => self.settings.intro = on,
+            Row::Song => self.settings.song = if on { String::new() } else { self.songs.get(i - 1).cloned().unwrap_or_default() },
             _ => {}
         }
         self.keep_settings();
@@ -559,21 +595,31 @@ impl Game {
 
     /// How far along a slider is, 0 to 1.
     pub fn slider(&self, row: Row) -> f32 {
-        match row {
+        let Some([least, most, ..]) = row.span() else { return 0.0 };
+        let now = match row {
             Row::Master => self.shared.volume,
             Row::Effects => self.settings.effects,
             Row::Nature => self.settings.nature,
-            _ => 0.0,
-        }
+            Row::Music => self.settings.music,
+            Row::View => self.settings.picture.view,
+            Row::UiSize => self.settings.ui_size,
+            _ => least,
+        };
+        ((now - least) / (most - least)).clamp(0.0, 1.0)
     }
 
     pub fn slide(&mut self, row: Row, to: f32) {
-        // Whole percents.
-        let to = (to * 100.0).round().clamp(0.0, 100.0) / 100.0;
+        let Some([least, most, fine, _]) = row.span() else { return };
+        // (Counted in whole steps, so that they come out round.)
+        let steps = (1.0 / fine).round().max(1.0);
+        let to = if fine < 1.0 { ((least + to * (most - least)) * steps).round() / steps } else { (least + to * (most - least)).round() }.clamp(least, most);
         let now = match row {
             Row::Master => &mut self.shared.volume,
             Row::Effects => &mut self.settings.effects,
             Row::Nature => &mut self.settings.nature,
+            Row::Music => &mut self.settings.music,
+            Row::View => &mut self.settings.picture.view,
+            Row::UiSize => &mut self.settings.ui_size,
             _ => return,
         };
         if *now != to {
@@ -592,7 +638,7 @@ impl Game {
                 let (Some(slot), Page::Files(why), name) = (self.free_slot(), self.page, files::tidy(&self.text, files::MOST_LETTERS)) else { return };
                 if why == Why::Save {
                     // (The file it was in until now keeps its own name.)
-                    self.play.name = name;
+                    self.own_mut().name = name;
                     self.take_file(slot, why, home);
                 } else {
                     self.take_file(slot, why, home);

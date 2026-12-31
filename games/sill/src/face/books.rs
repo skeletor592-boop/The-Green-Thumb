@@ -2,7 +2,7 @@
 //! does in them. What stands in them is in `crate::books`.
 //!
 //! The page is several plates with a window between them, where the thing itself turns
-//! (`scene/ring.rs` draws it there).
+//! (`scene/things.rs` draws it there).
 
 use super::{CLAY, CREAM, LEAF, QUIET, Says, Shows, TROUGH, column, words};
 use crate::{books::{By, SHOWN}, game::{Click, Game}};
