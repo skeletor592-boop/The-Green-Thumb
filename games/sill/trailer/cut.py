@@ -51,7 +51,7 @@ def frame(job):
     path, number, font = job
     picture = Image.open(path).convert('RGB')
     if picture.size != SIZE:
-        picture = picture.resize(SIZE, Image.LANCZOS).filter(ImageFilter.UnsharpMask(2, 60, 2))
+        picture = picture.resize(SIZE, Image.LANCZOS).filter(ImageFilter.UnsharpMask(2, 40, 2))
     (w, h), beat = picture.size, number / BEAT
     # A little more colour than a room has by itself.
     picture = ImageEnhance.Color(picture).enhance(1.08)
@@ -99,8 +99,9 @@ def main(folder, music, font, out):
         sys.exit(f'{len(missing)} pictures are missing: {missing[:5]}')
     w, h = SIZE
     film = ['ffmpeg', '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{w}x{h}', '-r', str(RATE), '-i', '-', '-i', music,
-            '-af', 'loudnorm=I=-14:TP=-1.2:LRA=9', '-ar', '48000', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '224k', '-movflags', '+faststart', '-shortest', out]
-    with subprocess.Popen(film, stdin=subprocess.PIPE) as p, Pool(3) as pool:
+            '-af', 'loudnorm=I=-14:TP=-1.2:LRA=9', '-ar', '48000', '-c:v', 'libx264', '-preset', 'medium', '-crf', '23', '-maxrate', '10M', '-bufsize', '20M', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '224k', '-movflags', '+faststart', '-shortest', out]
+    # (The helpers first: started later, they would hold ffmpeg's input open, and it would never end.)
+    with Pool(4) as pool, subprocess.Popen(film, stdin=subprocess.PIPE) as p:
         for picture in pool.imap(frame, jobs, 4):
             p.stdin.write(picture)
         p.stdin.close()

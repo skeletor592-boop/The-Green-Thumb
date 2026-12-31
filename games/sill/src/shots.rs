@@ -152,7 +152,7 @@ const SCENES: &[Scene] = &[
     ("sell", |g| { grown_house(g); reads(g, Book::Computer, 0, 1) }, false),
     ("shop", |g| { g.cart = vec![(Item::Seeds(Species::ALL[2]), 3)]; reads(g, Book::Computer, 1, 2) }, false),
     ("shop_lights", |g| reads(g, Book::Computer, 9, 1), false),
-    ("cart", |g| { g.cart = vec![(Item::Seeds(Species::Tomato), 3), (Item::Soil(Earth::Potting), 1)]; reads(g, Book::Computer, 10, 0) }, false),
+    ("cart", |g| { g.cart = vec![(Item::Seeds(Species::Tomato), 3), (Item::Soil(Earth::Potting), 1)]; reads(g, Book::Computer, 11, 0) }, false),
     ("shop_search", |g| { reads(g, Book::Computer, 2, 0); looks_for(g, "TREE", true) }, false),
     ("shop_nothing", |g| { reads(g, Book::Computer, 2, 0); g.pad = true; looks_for(g, "XYZ", true) }, false),
     ("guide_search", |g| { reads(g, Book::Guide, 5, 0); looks_for(g, "MI", false) }, false),
