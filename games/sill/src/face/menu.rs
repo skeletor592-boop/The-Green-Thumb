@@ -51,7 +51,7 @@ pub struct Knob(usize);
 /// The page over the house: a title, a note, the rows, and what the keys do.
 pub fn build(commands: &mut Commands, whole: Node) {
     let page = Node { padding: UiRect::axes(px(64.0), px(30.0)), row_gap: px(6.0), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::FlexStart, ..whole };
-    commands.spawn((Shows::Menu, GlobalZIndex(2), page, BackgroundColor(Color::srgba(0.05, 0.047, 0.03, 0.68)))).with_children(|c| {
+    commands.spawn((Shows::Menu, GlobalZIndex(2), page, BackgroundColor(Color::srgba(0.05, 0.047, 0.03, 0.80)))).with_children(|c| {
         words(c, Says::MenuTitle, 48.0, CREAM);
         words(c, Says::MenuNote, 16.0, QUIET);
         // Rows go down, and on in another column.

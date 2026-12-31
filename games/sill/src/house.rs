@@ -256,8 +256,8 @@ impl House {
         h.bathroom();
         h.sunroom();
         h.lamps();
-        h.roof();
         h.outside();
+        h.roof();
         h
     }
 
@@ -665,12 +665,12 @@ impl House {
         for (w, n, e, s) in [(7.1, 9.27, w, 9.9), (e, 9.27, 11.93, 9.9), (w, 9.27, e, n), (w, s, e, 9.9)] {
             self.put(v(w, 0.86, n), v(e, 0.9, s), WORKTOP, Look::Stone, Is::Solid);
         }
-        // A deep basin of steel, and a tap that stays under the window sill.
+        // A deep basin, and a tap that stays under the window sill.
         const SHEET: f32 = 0.006;
         const RIM: f32 = 0.905;
-        self.put(v(w, SINK_FLOOR, n), v(e, SINK_FLOOR + SHEET, s), STEEL, Look::Metal, Is::Slight);
+        self.put(v(w, SINK_FLOOR, n), v(e, SINK_FLOOR + SHEET, s), WHITE, Look::Glaze, Is::Slight);
         for (lo, hi) in [(v(w, SINK_FLOOR, n), v(w + SHEET, RIM, s)), (v(e - SHEET, SINK_FLOOR, n), v(e, RIM, s)), (v(w, SINK_FLOOR, n), v(e, RIM, n + SHEET)), (v(w, SINK_FLOOR, s - SHEET), v(e, RIM, s))] {
-            self.put(lo, hi, STEEL, Look::Metal, Is::Air);
+            self.put(lo, hi, WHITE, Look::Glaze, Is::Air);
         }
         let middle = v((w + e) * 0.5, 0.0, (n + s) * 0.5);
         self.of(Look::Metal).lathe(middle + Vec3::Y * (SINK_FLOOR + SHEET), &[(0.0, 0.003), (0.026, 0.003), (0.03, 0.0)], hex(BLACK), 24);
@@ -979,6 +979,28 @@ mod tests {
         assert_eq!(Room::at(v(10.0, 1.0, 2.0)), Some(Room::Sunroom));
         assert_eq!(Room::at(v(3.0, 1.0, 12.0)), Some(Room::Deck));
         assert_eq!(Room::at(v(30.0, 1.0, 12.0)), None);
+    }
+
+    #[test]
+    fn there_is_a_roof_over_every_room_but_glass_over_the_sunroom() {
+        let h = House::new();
+        // Seen straight from above: how high the topmost tile over a place is.
+        let tiles = &h.garden[&Look::Tiles];
+        let over = |x: f32, z: f32| tiles.idx.chunks(3).filter_map(|t| {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| Vec3::from_array(tiles.pos[i as usize]));
+            let side = |p: Vec3, q: Vec3| (q.x - p.x) * (z - p.z) - (q.z - p.z) * (x - p.x);
+            let (u, v, w) = (side(b, c), side(c, a), side(a, b));
+            let all = u + v + w;
+            (all.abs() > 1e-6 && u / all >= 0.0 && v / all >= 0.0 && w / all >= 0.0).then(|| (a.y * u + b.y * v + c.y * w) / all)
+        }).fold(f32::MIN, f32::max);
+        for r in [Room::Living, Room::Kitchen, Room::Bedroom, Room::Bathroom] {
+            let [w, n, e, s] = r.bounds();
+            for (i, j) in [(0.1, 0.1), (0.9, 0.1), (0.5, 0.5), (0.1, 0.9), (0.9, 0.9)] {
+                let high = over(w + (e - w) * i, n + (s - n) * j);
+                assert!(high > HIGH + 0.2 && high < 5.0, "{r:?} {i} {j}: {high}");
+            }
+        }
+        assert_eq!(over(10.5, 2.0), f32::MIN);
     }
 
     #[test]

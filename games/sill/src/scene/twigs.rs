@@ -7,7 +7,7 @@ use crate::{
     game::Game,
     plants::{self, Pile, PotKind, Species, State},
     play::Tool,
-    shape::{Look, Shape, hex, smooth},
+    shape::{Look, Shape, curve, hex, smooth},
 };
 use bevy::{light::NotShadowCaster, prelude::*};
 
@@ -17,8 +17,8 @@ const NEAR: f32 = 0.45;
 const AWAY: f32 = -0.55;
 const FOOT: Vec3 = Vec3::new(0.0, -0.135, AWAY);
 const LONG: f32 = 0.185;
-/// How large a thing is, across its longest side, and how much larger once it is chosen.
-const THING: f32 = 0.066;
+/// How large a thing is, and how much larger once it is chosen.
+const THING: f32 = 0.068;
 const CHOSEN: f32 = 1.55;
 /// Radians a second.
 const TURNS: f32 = 1.3;
@@ -50,7 +50,10 @@ fn end(at: usize, many: usize) -> Vec3 {
 fn sized(mut pile: Pile) -> Pile {
     let all = || pile.values().flat_map(|s| &s.pos).map(|p| Vec3::from_array(*p));
     let (lo, hi) = all().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)));
-    let (middle, by) = ((lo + hi) * 0.5, THING / (hi - lo).max_element().max(1e-3));
+    // Not by the longest side alone: something long and thin would be too small to know again.
+    let mut sides = (hi - lo).to_array();
+    sides.sort_by(f32::total_cmp);
+    let (middle, by) = ((lo + hi) * 0.5, THING / ((sides[1] + sides[2]) * 0.5).max(1e-3));
     for shape in pile.values_mut() {
         for p in &mut shape.pos {
             *p = ((Vec3::from_array(*p) - middle) * by).to_array();
@@ -95,7 +98,7 @@ pub fn grow(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, eye: 
         let to = end(at, many) - FOOT;
         let mut stem = Shape::default();
         let green = hex(0x5f8a3e);
-        stem.tube(&[Vec3::ZERO, Vec3::new(to.x * 0.12, to.y * 0.45, 0.0), Vec3::new(to.x * 0.5, to.y * 0.8, 0.0), to * 0.86], 8, None, |t| 0.0042 - 0.0024 * t, |_| green);
+        stem.tube(&curve(&[Vec3::ZERO, Vec3::new(to.x * 0.16, to.y * 0.5, 0.0), Vec3::new(to.x * 0.55, to.y * 0.86, 0.0), to * 0.94], 6), 8, None, |t| 0.0042 - 0.0024 * t, |_| green);
         let mut parts = vec![(false, Pile::from([(Look::Stem, stem)]))];
         parts.push((true, sized(pile)));
         for (thing, pile) in parts {

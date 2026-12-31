@@ -50,7 +50,7 @@ const SCENES: [Scene; 17] = [
     ("filling", |g| { has(g, Tool::Water, 0.0); look_from(&mut g.play, v(9.1, 0.0, 8.8), v(9.36, 0.8, 9.58)) }, true),
     ("basin", |g| { has(g, Tool::Water, 0.0); look_from(&mut g.play, v(6.8, 0.0, 2.2), v(7.62, 0.95, 1.85)) }, true),
     ("roof_deck", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(3.0, 0.0, 13.0), v(6.6, 2.9, 9.0)) }, false),
-    ("roof_south", |g| from_outside(g, v(20.0, 6.5, 21.0), v(6.5, 2.0, 6.0)), false),
+    ("roof_south", |g| from_outside(g, v(7.5, 7.5, 21.0), v(6.5, 2.4, 6.0)), false),
     ("roof_north", |g| from_outside(g, v(19.0, 9.0, -9.0), v(6.5, 2.0, 5.0)), false),
     ("skylight", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(10.5, 0.0, 1.0), v(10.5, 3.2, 3.4)) }, false),
     ("choose", |g| choose(g, None, 1), false),

@@ -100,7 +100,9 @@ struct Dot;
 struct Shade;
 
 fn words(c: &mut ChildSpawnerCommands, says: Says, size: f32, colour: Color) {
-    c.spawn((says, Text::new(""), TextFont::from_font_size(size), TextColor(colour), TextLayout::justify(Justify::Left)));
+    // A shadow under it, to be read over a bright window as well.
+    let shadow = TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.0, 0.0, 0.75) };
+    c.spawn((says, Text::new(""), TextFont::from_font_size(size), TextColor(colour), TextLayout::justify(Justify::Left), shadow));
 }
 
 fn column(gap: f32) -> Node {
@@ -144,7 +146,7 @@ fn build(mut commands: Commands) {
                 words(c, Says::OfferSays, 15.0, LEAF);
             });
         });
-        c.spawn(across(16.0)).with_children(|c| words(c, Says::Keys, 13.0, QUIET));
+        c.spawn(across(16.0)).with_children(|c| words(c, Says::Keys, 13.0, CREAM));
     });
     commands.spawn((Shows::Film, GlobalZIndex(3), whole.clone())).with_children(|c| {
         c.spawn((Shade, whole.clone(), BackgroundColor(Color::BLACK)));

@@ -70,6 +70,21 @@ impl Stand {
     }
 }
 
+/// A smooth way through some points, with so many steps from each to the next.
+pub fn curve(points: &[Vec3], steps: usize) -> Vec<Vec3> {
+    let at = |i: isize| points[i.clamp(0, points.len() as isize - 1) as usize];
+    let mut out = Vec::new();
+    for i in 0..points.len() as isize - 1 {
+        let [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+        for k in 0..steps {
+            let t = k as f32 / steps as f32;
+            out.push((b * 2.0 + (c - a) * t + (a * 2.0 - b * 5.0 + c * 4.0 - d) * (t * t) + (b * 3.0 - a - c * 3.0 + d) * (t * t * t)) * 0.5);
+        }
+    }
+    out.extend(points.last());
+    out
+}
+
 /// A mesh being made.
 #[derive(Clone)]
 pub struct Shape {

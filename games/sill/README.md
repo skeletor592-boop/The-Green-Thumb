@@ -11,8 +11,9 @@ cargo run --release -p sill
 |---|---|---|
 | Walk, look | W A S D, mouse | sticks |
 | Use the tool | click (hold for soil and water) or E | RT |
-| Tool | 1 to 5, or Q and R | LB, RB |
-| Kind of pot or seed | wheel, or [ and ] | D-pad left, right |
+| Choose pots, soil, seeds, the can or hands | Q or Tab: they branch out; mouse or wheel, click | LB: they branch out; stick, RT |
+| Another kind of pot or seed at once | wheel, or [ and ] | D-pad left, right |
+| Straight to a tool | 1 to 5 | |
 | Harvest, remove, undo | H, X, Z | X, Y, B |
 | Lamp of this room | F | D-pad up |
 | Faster time | T | D-pad down |
@@ -59,6 +60,7 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | `play.rs` | walking, pots, soil, seeds, water, and how plants fare; `play/guests.rs`: what others do in the house; `play/keep.rs`: the house as text |
 | `plants.rs`, `house.rs`, `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes), where, in what light, and how all of it is shaped |
 | `coop.rs` | several people in one house; `coop/wire.rs`: what they say to one another, as bytes |
+| `chooser.rs` | the one button that everything branches out from (`scene/twigs.rs` draws it) |
 | `lesson.rs`, `film.rs` | the tutorial and the intro |
 | **The game around them** | |
 | `game.rs` | whose house is played in, and going from one to another |
@@ -68,6 +70,9 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | `scene.rs`, `grain.rs`, `folk.rs` | the picture, textures, and other people (`scene/people.rs` moves them) |
 | `face.rs` | everything written; `face/menu.rs`: how the menu looks; `face/texts.rs`: the words |
 | `sound.rs` | everything heard, from the recordings in `sounds/` (all CC0, see `sounds/SOURCES.md`) |
+
+`SILL_SHOTS=folder` takes pictures of the scenes in `shots.rs` and closes the game; pushed to a branch that
+begins with `look`, GitHub does it and prints them into the log.
 
 Doorways stay clear: `house.rs` has tests that nothing stands in one and that every room can be walked to.
 

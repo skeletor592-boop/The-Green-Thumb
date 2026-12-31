@@ -11,7 +11,7 @@ use crate::{
     light::{Light, Sky},
     plants::{self, Pile, PotKind, Species, State},
     play::{Pot, Pours, Tool, seen},
-    shape::{Cut, Dice, Look, Shape, Stand, hex, mix, smooth},
+    shape::{Cut, Dice, Look, Shape, Stand, curve, hex, mix, smooth},
 };
 use bevy::{
     anti_alias::fxaa::Fxaa,
@@ -227,9 +227,9 @@ fn tools() -> Vec<(InHand, Pile)> {
     let (green, brass, steel) = (hex(0x5e7f78), hex(0xb08a4e), hex(0xb9bec0));
     let mut can = Shape::default();
     can.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.07, 0.0), (0.076, 0.006), (0.076, 0.13), (0.07, 0.142), (0.045, 0.15), (0.045, 0.156), (0.041, 0.156), (0.041, 0.147), (0.068, 0.138), (0.072, 0.128), (0.072, 0.008), (0.0, 0.006)], green, 40);
-    can.tube(&[v(0.0, 0.03, -0.07), v(0.0, 0.075, -0.14), v(0.0, 0.15, -0.215)], 14, None, |t| 0.014 - 0.006 * t, |_| green);
-    can.tube(&[v(0.0, 0.135, 0.066), v(0.0, 0.17, 0.1), v(0.0, 0.15, 0.14), v(0.0, 0.09, 0.145), v(0.0, 0.03, 0.075)], 10, None, |_| 0.007, |_| brass);
-    can.tube(&[v(0.0, 0.15, -0.035), v(0.0, 0.2, -0.02), v(0.0, 0.2, 0.03), v(0.0, 0.15, 0.045)], 10, None, |_| 0.006, |_| brass);
+    can.tube(&curve(&[v(0.0, 0.03, -0.07), v(0.0, 0.075, -0.14), v(0.0, 0.15, -0.215)], 6), 14, None, |t| 0.014 - 0.006 * t, |_| green);
+    can.tube(&curve(&[v(0.0, 0.135, 0.066), v(0.0, 0.17, 0.1), v(0.0, 0.15, 0.14), v(0.0, 0.09, 0.145), v(0.0, 0.03, 0.075)], 6), 10, None, |_| 0.007, |_| brass);
+    can.tube(&curve(&[v(0.0, 0.15, -0.035), v(0.0, 0.2, -0.02), v(0.0, 0.2, 0.03), v(0.0, 0.15, 0.045)], 6), 10, None, |_| 0.006, |_| brass);
     can.stand = Stand::along(v(0.0, 0.152, -0.218), v(0.0, 0.7, -0.7));
     can.lathe(Vec3::ZERO, &[(0.006, -0.02), (0.024, 0.004), (0.024, 0.01), (0.0, 0.013)], brass, 24);
     out.push((InHand(Tool::Water, 0), Pile::from([(Look::Metal, can)])));
