@@ -1,7 +1,7 @@
 //! Playing by the rules, without a picture.
 
 use super::*;
-use crate::testing::{home, look_at};
+use crate::{ails::{Ail, Free}, testing::{home, look_at}};
 
 fn world() -> (&'static House, &'static Light) {
     (&home().house, &home().light)
@@ -431,6 +431,89 @@ fn a_pot_takes_one_package_at_a_time_and_is_kept_with_it() {
     p.pots[0].plant = None;
     go(&mut p, HOLD, 1);
     assert_eq!((p.pots[0].fed, p.stock.count(Item::Food(Food::Bloom))), (None, 1));
+}
+
+/// The same person and pot, but the tomatoes have something, and a remedy is in the hand.
+fn healer(ail: Ail, cure: Cure) -> Play {
+    let mut p = feeder(Food::Plain);
+    p.pots[0].plant.as_mut().expect("it").sick = Some(Sick { ail, much: 0.7 });
+    Cure::ALL.into_iter().for_each(|c| p.stock.cures[c as usize] = 2);
+    p.take(Pick { tool: Tool::Care, kind: Some(cure as usize) });
+    p
+}
+
+fn sick(p: &Play) -> Option<Sick> {
+    p.pots[0].plant.as_ref().expect("it").sick
+}
+
+#[test]
+fn what_is_sick_dies_of_it_and_every_remedy_heals_what_it_is_for() {
+    let days = |p: &mut Play, n: u32, wet: f32| for _ in 0..24 * n {
+        p.pots[0].wet = wet;
+        p.grow(1.0 / 24.0);
+    };
+    for ail in Ail::ALL {
+        for cure in Cure::ALL {
+            let mut p = healer(ail, cure);
+            go(&mut p, HOLD, 1);
+            assert_eq!(p.stock.count(Item::Cure(cure)), if cure.helps(ail) { 1 } else { 2 }, "{ail:?}, {cure:?}: {}", p.hint);
+            days(&mut p, 1, 0.8);
+            assert_eq!(sick(&p).is_none(), cure.helps(ail), "{ail:?}, {cure:?}");
+        }
+        // Left alone, it is dead before long, but not over night.
+        let mut p = healer(ail, Cure::Soap);
+        days(&mut p, 1, 0.8);
+        assert!(!p.pots[0].plant.as_ref().expect("it").dead, "{ail:?}");
+        days(&mut p, 9, 0.8);
+        assert!(p.pots[0].plant.as_ref().expect("it").dead, "{ail:?}");
+    }
+}
+
+#[test]
+fn there_is_a_way_for_nothing_against_all_of_them() {
+    for ail in Ail::ALL {
+        let mut p = healer(ail, Cure::Soap);
+        match ail.def().free {
+            Free::Washing => (0..3).for_each(|_| { p.pots[0].wet = 0.3; p.pots[0].pour(0.7) }),
+            Free::Picking => (0..2).for_each(|_| go(&mut p, Wish { harvest: true, ..Default::default() }, 1)),
+            Free::Drying(to) => for _ in 0..30 { p.pots[0].wet = to - 0.05; p.grow(1.0 / 24.0) },
+        }
+        assert!(sick(&p).is_none() && !p.pots[0].plant.as_ref().expect("it").dead, "{ail:?}");
+    }
+}
+
+#[test]
+fn bugs_come_go_to_the_neighbours_and_are_kept() {
+    let (h, l) = world();
+    let mut p = feeder(Food::Plain);
+    let mut other = p.fresh(PotKind::White, Vec3::new(9.3, 0.86, 3.2));
+    (other.soil, other.wet, other.plant) = (1.0, 0.8, Some(Plant::new(Species::Basil, 0.5, 77)));
+    p.stand(other, h, l);
+    let live = |p: &mut Play, days: u32| for _ in 0..24 * days {
+        p.time += 1.0 / 24.0;
+        p.pots.iter_mut().for_each(|x| x.wet = 0.6);
+        // (What is sick is kept alive, to see what comes of it.)
+        p.pots.iter_mut().filter_map(|x| x.plant.as_mut()).for_each(|x| x.health = 1.0);
+        p.grow(1.0 / 24.0);
+    };
+    // Not in the first days.
+    p.time = 1.0;
+    live(&mut p, 1);
+    assert!(p.pots.iter().all(|x| x.plant.as_ref().expect("it").sick.is_none()));
+    p.pots[0].plant.as_mut().expect("it").sick = Some(Sick { ail: Ail::Aphids, much: 1.0 });
+    p.time = 5.0;
+    live(&mut p, 25);
+    assert!(p.pots[1].plant.as_ref().expect("it").sick.is_some());
+    // Ladybugs fly to both.
+    let id = p.pots[0].id;
+    p.pots[1].plant.as_mut().expect("it").sick = Some(Sick::new(Ail::Aphids));
+    p.treat(id, Cure::Ladybugs);
+    let again = Play::load(&p.save(), h, l).expect("it can be read");
+    for (a, b) in p.pots.iter().zip(&again.pots) {
+        let (a, b) = (a.plant.as_ref().expect("it"), b.plant.as_ref().expect("it"));
+        assert_eq!((a.sick, a.guard), (b.sick, b.guard));
+        assert_eq!(b.guard.map(|g| g.cure), Some(Cure::Ladybugs));
+    }
 }
 
 #[test]

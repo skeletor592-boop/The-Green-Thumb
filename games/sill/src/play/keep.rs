@@ -1,7 +1,7 @@
 //! The house as text, for a save file, and back again.
 
 use super::{BRIMFUL, MARGIN, MOST_POTS, Play, Plant, Pot};
-use crate::{bar::Bar, cans::CanKind, foods::{Fed, Food}, house::{FENCE, House, Room}, light::Light, plants::{PotKind, Species}, shelves::{Shelf, ShelfKind}, soils::{Earth, Mix}, stock::{self, Item, List, MOST_KEPT, MOST_PARCELS, Parcel, Stock}};
+use crate::{ails::{Ail, Cure, Guard, Sick}, bar::Bar, cans::CanKind, foods::{Fed, Food}, house::{FENCE, House, Room}, light::Light, plants::{PotKind, Species}, shelves::{Shelf, ShelfKind}, soils::{Earth, Mix}, stock::{self, Item, List, MOST_KEPT, MOST_PARCELS, Parcel, Stock}};
 use glam::Vec3;
 
 impl Play {
@@ -36,6 +36,12 @@ impl Play {
             }
             if let Some(fed) = p.fed {
                 out += &format!("fed={},{}\n", fed.food.def().id, fed.left);
+            }
+            if let Some(sick) = p.plant.as_ref().and_then(|x| x.sick) {
+                out += &format!("sick={},{}\n", sick.ail.def().id, sick.much);
+            }
+            if let Some(guard) = p.plant.as_ref().and_then(|x| x.guard) {
+                out += &format!("guard={},{}\n", guard.cure.def().id, guard.left);
             }
             if p.turn != 0.0 {
                 out += &format!("turned={}\n", p.turn);
@@ -108,6 +114,16 @@ impl Play {
                     if let (Some(pot), Some((id, left))) = (p.pots.last_mut(), value.split_once(',')) {
                         let food = Food::ALL.into_iter().find(|f| f.def().id == id);
                         pot.fed = food.zip(number(left)).and_then(|(food, left)| Fed { food, left }.sane());
+                    }
+                }
+                ("sick", _) => {
+                    if let (Some(x), Some((id, much))) = (p.pots.last_mut().and_then(|p| p.plant.as_mut()), value.split_once(',')) {
+                        x.sick = Ail::ALL.into_iter().find(|a| a.def().id == id).zip(number(much)).and_then(|(ail, much)| Sick { ail, much }.sane());
+                    }
+                }
+                ("guard", _) => {
+                    if let (Some(x), Some((id, left))) = (p.pots.last_mut().and_then(|p| p.plant.as_mut()), value.split_once(',')) {
+                        x.guard = Cure::ALL.into_iter().find(|c| c.def().id == id).zip(number(left)).and_then(|(cure, left)| Guard { cure, left }.sane());
                     }
                 }
                 ("cans", full) => {
@@ -189,7 +205,7 @@ impl Play {
                 let mut parts = value.split(',');
                 let due = parts.next().and_then(|s| s.parse::<f32>().ok()).filter(|x| x.is_finite()).unwrap_or(0.0);
                 let rest: Vec<&str> = parts.collect();
-                let holds: List = rest.chunks_exact(2).filter_map(|c| Some((of(c[0])?, c[1].parse().ok()?))).collect();
+                let holds: List = rest.as_chunks::<2>().0.iter().filter_map(|c| Some((of(c[0])?, c[1].parse().ok()?))).collect();
                 if !holds.is_empty() {
                     self.next_id += 1;
                     self.parcels.push(Parcel { id: self.next_id, due, slot: None, open: None, holds });

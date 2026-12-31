@@ -114,7 +114,7 @@ impl Play {
         let p = pot.plant.as_ref().filter(|p| !p.dead && p.age >= 1.0)?;
         // One that has suffered fetches less.
         const LEAST: f32 = 0.5;
-        Some(((p.species.def().sells as f32 * (LEAST + (1.0 - LEAST) * p.health)).round() as u32).max(1))
+        Some(((p.species.def().sells as f32 * (LEAST + (1.0 - LEAST) * p.health * p.sick.map_or(1.0, |s| 1.0 - s.much * 0.5))).round() as u32).max(1))
     }
 
     /// Sells the plant out of a pot. The pot stays, with its soil.

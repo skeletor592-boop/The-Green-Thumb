@@ -305,7 +305,7 @@ fn fill(game: Res<Game>, mut bars: Query<(&Fills, &mut Node, &mut BackgroundColo
             Fills::Growth => (plant.map_or(0.0, |p| p.age), true),
             Fills::Water => (pot.wet / BRIMFUL, pot.wet >= crate::play::DRY && pot.wet <= crate::play::SWAMP),
             Fills::Light => { let l = game.play.light_on(pot); (l, plant.is_none_or(|p| l >= p.species.def().light.0 * 0.8)) }
-            Fills::Health => (plant.map_or(0.0, |p| p.health), plant.is_none_or(|p| p.health > 0.6)),
+            Fills::Health => (plant.map_or(0.0, |p| p.health), plant.is_none_or(|p| p.health > 0.6 && p.sick.is_none())),
         };
         let wide = Val::Percent((share.clamp(0.0, 1.0) * 100.0).round());
         if node.width != wide {

@@ -80,6 +80,25 @@ Bought in the shop, one package for one pot, and only one at a time in a pot. Ea
 (`foods.rs`): plant food and slow pellets make a plant grow faster, bloom booster doubles what is picked,
 seaweed tonic makes a sick plant well, and worm castings also keep the soil damp.
 
+## Bugs and diseases
+
+From the third day on, something can come to a plant (`ails.rs`). The game says so, it can be seen on the plant, and
+whoever looks at it reads what helps. A plant that is left alone with it grows slowly, sells for less and dies after some days.
+
+| | Comes | Remedies | For free |
+|---|---|---|---|
+| Aphids | at any time | insect soap, ladybugs | water washes some off |
+| Spider mites | to dry plants | insect soap, neem oil, ladybugs | water washes some off |
+| Mealybugs | mostly to succulents | insect soap, neem oil, ladybugs | pick off sick leaves with the harvest key |
+| Fungus gnats | to soil that is always wet | sticky traps | let the soil dry |
+| Powdery mildew | where it is too dark | neem oil, copper spray | pick off sick leaves |
+| Leaf spot | to very wet plants | copper spray | pick off sick leaves |
+| Root rot | where water stands in the pot | root rescue | let the soil dry; perlite keeps it away |
+
+All but root rot spread to plants near by, so a sick one is best carried away. A remedy also keeps its kind away for some days,
+and can be given before anything comes. The shop sells them under **REMEDIES**, and the last page of the encyclopedia
+tells about each.
+
 ## Money, parcels and the storage room
 
 * The **computer** is in the office. **SELL** lists the harvest and every plant that is fully grown; the
@@ -123,6 +142,7 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | `play.rs` | walking, pots, soil, seeds, water, and how plants fare; `play/guests.rs`: what others do in the house; `play/keep.rs`: the house as text; `play/shelving.rs`, `play/trade.rs`: putting up shelves, and selling, ordering and parcels |
 | `shelves.rs`, `soils.rs`, `cans.rs`, `stock.rs` | the kinds of shelves, hooks and lights, of soil and of cans; what is owned, what it costs, and parcels |
 | `foods.rs` | the kinds of fertilizer: what each does and for how long |
+| `ails.rs` | bugs and diseases, when they come, how they look, and the remedies |
 | `books.rs`, `plants/guide.rs` | what the computer, the storage list and the encyclopedia show |
 | `plants.rs`, `house.rs` (`house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes; `plants/more.rs` and `plants/wild.rs` draw the later kinds), where, in what light, and how all of it is shaped |
 | `coop.rs` | several people in one house; `coop/wire.rs`: what they say to one another, as bytes |

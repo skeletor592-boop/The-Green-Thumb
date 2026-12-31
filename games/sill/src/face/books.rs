@@ -10,7 +10,7 @@ use bevy::{prelude::*, ui::FocusPolicy};
 use oz_shell::fit::DRAWN_FOR;
 
 /// Tabs there may be.
-pub const MOST_TABS: usize = 10;
+pub const MOST_TABS: usize = 11;
 /// Where the page is, in pixels of a window of the size it is drawn for.
 const LEFT: f32 = 140.0;
 const TOP: f32 = 40.0;
@@ -68,7 +68,7 @@ pub fn build(commands: &mut Commands) {
             c.spawn(Node { column_gap: px(6.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
                 words(c, Says::BookLast, 14.0, QUIET);
                 for i in 0..MOST_TABS {
-                    let tab = Node { padding: UiRect::axes(px(10.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() };
+                    let tab = Node { padding: UiRect::axes(px(7.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() };
                     c.spawn((Shows::BookTab(i), Presses(Click::Tab(i)), Interaction::None, FocusPolicy::Block, tab, BackgroundColor(Color::NONE))).with_children(|c| words(c, Says::BookTab(i), 15.0, CREAM));
                 }
                 words(c, Says::BookNext, 14.0, QUIET);
@@ -98,7 +98,7 @@ pub fn build(commands: &mut Commands) {
                         });
                     });
                 }
-                c.spawn(Node { padding: UiRect::axes(px(10.0), px(5.0)), ..default() }).with_children(|c| words(c, Says::BookMore, 13.0, QUIET));
+                c.spawn(Node { padding: UiRect::axes(px(7.0), px(5.0)), ..default() }).with_children(|c| words(c, Says::BookMore, 13.0, QUIET));
             });
         });
         let under = BODY + WINDOW + GAP;

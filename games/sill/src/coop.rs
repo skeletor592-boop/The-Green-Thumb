@@ -2,7 +2,7 @@
 //! work at once, say what they did, and are told how the house is after it. Nothing here knows how
 //! that travels; `net.rs` does.
 
-use crate::{foods::Food, soils::Earth};
+use crate::{ails::Cure, foods::Food, soils::Earth};
 use crate::{
     house::{House, Room},
     light::Light,
@@ -38,6 +38,10 @@ pub enum Act {
     Sow { id: u32, species: Species, seed: u32 },
     /// Fertilizer.
     Feed { id: u32, food: Food },
+    /// A remedy.
+    Treat { id: u32, cure: Cure },
+    /// The sick leaves picked off.
+    Prune { id: u32 },
     Lift { id: u32 },
     Down { id: u32, at: Vec3, turn: f32 },
     Harvest { id: u32 },
@@ -59,7 +63,7 @@ pub enum Act {
 impl Act {
     fn pot(&self) -> Option<u32> {
         match self {
-            Act::Put { id, .. } | Act::Soil { id, .. } | Act::Water { id, .. } | Act::Sow { id, .. } | Act::Feed { id, .. } | Act::Lift { id } | Act::Down { id, .. } | Act::Harvest { id } | Act::Remove { id } | Act::Sell { id } | Act::RestorePlant(id, _) => Some(*id),
+            Act::Put { id, .. } | Act::Soil { id, .. } | Act::Water { id, .. } | Act::Sow { id, .. } | Act::Feed { id, .. } | Act::Treat { id, .. } | Act::Prune { id } | Act::Lift { id } | Act::Down { id, .. } | Act::Harvest { id } | Act::Remove { id } | Act::Sell { id } | Act::RestorePlant(id, _) => Some(*id),
             Act::RestorePot(pot) => Some(pot.id),
             _ => None,
         }
@@ -67,7 +71,7 @@ impl Act {
 
     /// Whether it takes something out of the storage room or puts something in.
     fn trades(&self) -> bool {
-        !matches!(self, Act::Water { .. } | Act::Lift { .. } | Act::Down { .. } | Act::Lamp(..) | Act::RestorePlant(..))
+        !matches!(self, Act::Water { .. } | Act::Prune { .. } | Act::Lift { .. } | Act::Down { .. } | Act::Lamp(..) | Act::RestorePlant(..))
     }
 }
 

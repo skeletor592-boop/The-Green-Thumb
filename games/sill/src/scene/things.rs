@@ -6,7 +6,7 @@ use crate::{
     bag::Held,
     face::PICTURE,
     game::Game,
-    plants::{self, Pile, PotKind, Species, State},
+    plants::{self, Pile, PotKind, Species},
     shape::{Look, Shape},
     soils::Mix,
     stock::Item,
@@ -64,9 +64,7 @@ fn pot(kind: PotKind) -> Pile {
 /// A plant as it will be one day.
 fn grown(species: Species) -> Pile {
     let kind = PotKind::Terracotta;
-    let high = kind.soil_height(1.0);
-    let ground = |_: Vec3| -1.0;
-    let mut pile = plants::plant(&State { species, age: 1.0, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: high, rim: kind.def().height, wide: kind.inside(high), toward: Vec3::Z, ground: &ground });
+    let mut pile = plants::sample(species);
     let mut add = |look: Look, shape: Shape| pile.entry(look).or_default().join(shape);
     add(Look::Soil, plants::soil(kind, 1.0, 0.8, Mix::default(), 5));
     for (look, shape) in plants::pot(kind) {
@@ -88,6 +86,7 @@ fn thing(item: Item) -> Sized {
         Item::Soil(e) => Sized::new(upright(super::stores::bag(e)), None),
         Item::Can(k) => Sized::new(k.pile(), None),
         Item::Food(f) => Sized::new(f.pile(), None),
+        Item::Cure(c) => Sized::new(c.pile(), None),
         Item::Shelf(k) => Sized::new(paler(k.pile(0)), k.shine(0)),
     }
 }

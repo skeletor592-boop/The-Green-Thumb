@@ -45,6 +45,7 @@ struct Clips {
     bell: Takes,
     open: Takes,
     till: Takes,
+    spray: Takes,
     sit: Takes,
     grass: Takes,
     tune: Handle<AudioSource>,
@@ -219,6 +220,23 @@ fn rustle(seed: u32) -> Vec<f32> {
     faded(out)
 }
 
+/// Two short puffs out of a spray bottle.
+fn puffs(seed: u32) -> Vec<f32> {
+    let mut out = blank(0.5);
+    let mut dice = Dice::new(seed);
+    let (mut low, mut high) = (0.0_f32, 0.0_f32);
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let noise = dice.roll() * 2.0 - 1.0;
+        // Between a hiss and a breath.
+        low += (noise - low) * 0.5;
+        high += (low - high) * 0.12;
+        let puff = |at: f32| if t < at { 0.0 } else { ((t - at) / 0.012).min(1.0) * (-(t - at) * 26.0).exp() };
+        *x = (low - high) * 0.5 * (puff(0.01) + 0.8 * puff(0.21));
+    }
+    faded(out)
+}
+
 /// The office chair takes somebody's weight: a soft cushion, and its spring.
 fn creak(seed: u32) -> Vec<f32> {
     let mut out = blank(0.6);
@@ -275,6 +293,7 @@ fn make(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
         bell: Takes { all: vec![sources.add(wav(&bell(), 1))], last: 0 },
         open: Takes { all: vec![sources.add(wav(&tear(5), 1)), sources.add(wav(&tear(6), 1))], last: 0 },
         grass: Takes { all: (0..5).map(|i| sources.add(wav(&rustle(20 + i), 1))).collect(), last: 0 },
+        spray: Takes { all: vec![sources.add(wav(&puffs(31), 1)), sources.add(wav(&puffs(32), 1))], last: 0 },
         sit: Takes { all: vec![sources.add(wav(&creak(3), 1)), sources.add(wav(&creak(8), 1))], last: 0 },
         till: Takes { all: vec![sources.add(wav(&till(), 1))], last: 0 },
     };
@@ -334,6 +353,7 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, game: 
             Heard::Lift => (&mut clips.lift, 0.35),
             Heard::Choose => (&mut clips.choose, 0.16),
             Heard::Sow => (&mut clips.sow, 0.35),
+            Heard::Spray => (&mut clips.spray, 0.4),
             Heard::Harvest => (&mut clips.harvest, 0.45),
             Heard::Lamp => (&mut clips.lamp, 0.40),
             Heard::Refuse => (&mut clips.refuse, 0.30),

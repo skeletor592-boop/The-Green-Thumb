@@ -134,11 +134,11 @@ impl Grower<'_> {
                 let yaw = b as f32 * TAU / 7.0 + tier as f32 * 0.7 + seed;
                 let line = curve(along(&trunk, 0.14 + k * 0.84), yaw, 0.3 + k * 0.7 - w * 0.5, reach, -0.25 + w * 0.6, 5);
                 self.stem(&line, 5, |t| 0.0026 * (1.05 - t) * grown, hex(0x6b4c36));
-                for j in 0..11 {
-                    let t = 0.12 + j as f32 * 0.085;
+                for j in 0..10 {
+                    let t = 0.12 + j as f32 * 0.094;
                     for side in [-1.0, 0.0, 1.0] {
                         let long = 0.03 * grown.sqrt() * (0.85 + self.dice.roll() * 0.3);
-                        self.leaf(along(&line, t), yaw + side * 0.95, 0.75 - side.abs() * 0.35, long, 0.0012 * thin, cuts::of(cuts::LANCE, 0.1, 0.0, 1), hex(0x2f6040), hex(0x5a8c50));
+                        self.leaf(along(&line, t), yaw + side * 0.95, 0.75 - side.abs() * 0.35, long, 0.0021 * thin, cuts::of(cuts::LANCE, 0.1, 0.0, 2), hex(0x2f6040), hex(0x5a8c50));
                     }
                 }
             }
@@ -252,8 +252,11 @@ impl Grower<'_> {
             let long = 0.02 * (0.45 + 0.55 * size);
             // Clipped to a ball: what is new is paler.
             let green = hex(0x2f6a2c).lerp(hex(0x7aa844), smooth((deep - 0.88) * 8.0));
-            let turn = yaw + self.dice.roll() - 0.5;
-            self.leaf(middle + out * r * deep, turn, y * 1.1 + 0.25 - w * 0.4, long, long * 0.33 * thin, cuts::of(cuts::OVAL, 0.2, 0.25, 3), green * 0.8, green);
+            // Two of three lie along the ball: one that only points at the eye is not seen.
+            let aside = [0.0, 1.35, -1.35][i % 3];
+            let turn = yaw + aside + self.dice.roll() - 0.5;
+            let up = if aside == 0.0 { y * 1.1 + 0.25 } else { self.dice.roll() * 1.8 - 0.7 };
+            self.leaf(middle + out * r * deep, turn, up - w * 0.4, long, long * 0.42 * thin, cuts::of(cuts::OVAL, 0.2, 0.25, 3), green * 0.8, green);
         }
     }
 
@@ -553,7 +556,7 @@ impl Grower<'_> {
                 let long = 0.022 * open * (PI * ((t - 0.64) / 0.36 * 0.86 + 0.1)).sin();
                 let shade = self.dice.roll();
                 let c = self.flower(hex(0xb8788a).lerp(hex(0xe6c8c4), shade));
-                self.petals.leaf(along(&line, t), j as f32 * GOLDEN, 0.55, long, 0.0008, cuts::of(cuts::LANCE, 0.3, 0.0, 1), |_, _| c);
+                self.petals.leaf(along(&line, t), j as f32 * GOLDEN, 0.55, long, 0.0011, cuts::of(cuts::LANCE, 0.3, 0.0, 2), |_, _| c);
             }
         }
     }

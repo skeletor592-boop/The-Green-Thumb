@@ -12,7 +12,7 @@ use oz_input::nav::UiNav;
 pub const ACROSS: usize = 8;
 pub const ROWS: usize = 5;
 /// The pages. The first has all that there is any of; the others also show what has run out.
-pub const TABS: [Option<Goods>; 9] = [None, Some(Goods::Seeds), Some(Goods::Pots), Some(Goods::Soils), Some(Goods::Foods), Some(Goods::Cans), Some(Goods::Shelves), Some(Goods::Hooks), Some(Goods::Lights)];
+pub const TABS: [Option<Goods>; 10] = [None, Some(Goods::Seeds), Some(Goods::Pots), Some(Goods::Soils), Some(Goods::Foods), Some(Goods::Cures), Some(Goods::Cans), Some(Goods::Shelves), Some(Goods::Hooks), Some(Goods::Lights)];
 
 /// What a box holds. None is the bare hands.
 pub type Held = Option<Item>;

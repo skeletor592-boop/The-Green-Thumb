@@ -159,7 +159,7 @@ fn draw(shapes: &[Shape]) -> Vec<u8> {
     let by = WIDE as f32 * FILLS / size;
     let mut dots = vec![(f32::MIN, Vec3::ZERO); WIDE * WIDE];
     for (shape, at) in shapes.iter().zip(&placed) {
-        for t in shape.idx.chunks_exact(3) {
+        for t in shape.idx.as_chunks::<3>().0 {
             let corner = |k: usize| {
                 let i = t[k] as usize;
                 let p = (at[i] - middle) * by;
@@ -220,9 +220,9 @@ mod tests {
         for what in std::iter::once(None).chain(Item::all().map(Some)) {
             let picture = draw(&picture_of(what));
             assert_eq!(picture.len(), SIDE * SIDE * 4);
-            let solid = picture.chunks_exact(4).filter(|p| p[3] > 100).count();
+            let solid = picture.as_chunks::<4>().0.iter().filter(|p| p[3] > 100).count();
             assert!(solid > SIDE * SIDE / 36, "{what:?} covers {solid}");
-            let light = picture.chunks_exact(4).filter(|p| p[3] > 100).map(|p| p[0].max(p[1]).max(p[2]) as usize).sum::<usize>() / solid;
+            let light = picture.as_chunks::<4>().0.iter().filter(|p| p[3] > 100).map(|p| p[0].max(p[1]).max(p[2]) as usize).sum::<usize>() / solid;
             assert!(light > 45, "{what:?} is too dark: {light}");
         }
     }

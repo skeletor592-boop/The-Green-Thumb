@@ -15,6 +15,7 @@ mod cans;
 mod coop;
 mod face;
 mod files;
+mod ails;
 mod foods;
 mod film;
 mod folk;

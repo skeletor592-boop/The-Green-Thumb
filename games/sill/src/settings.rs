@@ -180,8 +180,7 @@ mod tests {
 
     #[test]
     fn settings_survive_their_file() {
-        let mut s = Settings::default();
-        s.picture = Look { size: Some((1920, 1080)), smooth: false, shadows: Shadows::High, corners: false, edges: false, glow: false, view: 75.0, brightness: -0.5 };
+        let mut s = Settings { picture: Look { size: Some((1920, 1080)), smooth: false, shadows: Shadows::High, corners: false, edges: false, glow: false, view: 75.0, brightness: -0.5 }, ..Settings::default() };
         s.ui_size = 1.15;
         (s.music, s.song) = (0.25, "FIRST LIGHT".into());
         (s.effects, s.nature, s.look_speed, s.upside, s.intro, s.snap) = (0.3, 0.0, 1.7, true, false, true);

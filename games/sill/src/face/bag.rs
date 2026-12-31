@@ -162,7 +162,7 @@ mod tests {
     #[test]
     fn it_leaves_the_ten_boxes_in_sight() {
         const TEN: f32 = 56.0;
-        assert!(TOP + HEAD + PLATE_GAP + LIST.y <= DRAWN_FOR.y - UNDER - TEN);
-        assert!(WIDE <= DRAWN_FOR.x - 40.0);
+        const { assert!(TOP + HEAD + PLATE_GAP + LIST.y <= DRAWN_FOR.y - UNDER - TEN) };
+        const { assert!(WIDE <= DRAWN_FOR.x - 40.0) };
     }
 }

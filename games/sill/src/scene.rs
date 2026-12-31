@@ -9,6 +9,7 @@ mod stores;
 
 use crate::{
     cans::CanKind,
+    ails::{self, Ail, Cure},
     foods::Food,
     soils::Earth,
     game::{Game, Home, Rules},
@@ -111,7 +112,7 @@ struct Drawn {
     turning: f32,
     /// Soil, water and mixture it was drawn with, in steps.
     was_soil: (i32, i32, i32),
-    was_plant: Option<(Species, f32, f32, bool)>,
+    was_plant: Option<Looks>,
     /// Where it stood: its light, and what hangs from it, depend on that.
     at: Vec3,
 }
@@ -285,6 +286,7 @@ fn tools() -> Vec<(InHand, Pile)> {
     let steel = hex(0xb9bec0);
     out.extend(CanKind::ALL.into_iter().enumerate().map(|(i, k)| (InHand(Tool::Water, i), k.pile())));
     out.extend(Food::ALL.into_iter().enumerate().map(|(i, f)| (InHand(Tool::Food, i), f.pile())));
+    out.extend(Cure::ALL.into_iter().enumerate().map(|(i, c)| (InHand(Tool::Care, i), c.pile())));
 
     let (mut handle, mut blade) = (Shape::default(), Shape::default());
     handle.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.012, 0.004), (0.015, 0.03), (0.011, 0.06), (0.014, 0.1), (0.01, 0.115), (0.0, 0.118)], hex(0x9c6b3e), 20);
@@ -396,11 +398,14 @@ fn dress(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, light: &
     part
 }
 
+/// Which plant it is, how old, how far it hangs, whether it is dead, and what is seen of what it has.
+type Looks = (Species, f32, f32, bool, (Option<(Ail, u8)>, Option<Cure>));
+
 /// Whether a plant has changed enough to be drawn again.
-fn moved_on(was: &Option<(Species, f32, f32, bool)>, now: &Option<(Species, f32, f32, bool)>) -> bool {
+fn moved_on(was: &Option<Looks>, now: &Option<Looks>) -> bool {
     match (was, now) {
         (None, None) => false,
-        (Some(a), Some(b)) => a.0 != b.0 || a.3 != b.3 || (a.1 - b.1).abs() > 0.0035 + b.1 * 0.004 || (a.2 - b.2).abs() > 0.035 || (b.1 >= 1.0) != (a.1 >= 1.0),
+        (Some(a), Some(b)) => a.0 != b.0 || a.3 != b.3 || a.4 != b.4 || (a.1 - b.1).abs() > 0.0035 + b.1 * 0.004 || (a.2 - b.2).abs() > 0.035 || (b.1 >= 1.0) != (a.1 >= 1.0),
         _ => true,
     }
 }
@@ -476,7 +481,7 @@ fn pots(
                 d.soil = Some(dress(&mut commands, &mut meshes, &kit, light, d.at, d.turn, d.root, pile));
             }
         }
-        let now = pot.plant.as_ref().map(|x| (x.species, x.age, pot.wilt(), x.dead));
+        let now = pot.plant.as_ref().map(|x| (x.species, x.age, pot.wilt(), x.dead, ails::step(x.sick, x.guard)));
         if !moved_on(&d.was_plant, &now) || (left == 0 && d.was_plant.is_some() && now.is_some()) {
             continue;
         }
@@ -489,9 +494,35 @@ fn pots(
             let high = pot.kind.soil_height(pot.soil);
             let about = Quat::from_rotation_y(d.turn);
             let ground = |q: Vec3| crate::house::cast(&home.house.solids, d.at + about * q + Vec3::Y * 0.02, Vec3::NEG_Y, 3.0).map_or(-3.0, |h| h.at.y - d.at.y);
-            let pile = plants::plant(&State { species: x.species, age: x.age, seed: x.seed, wilt: pot.wilt(), leggy: x.leggy, dead: x.dead, soil: high, rim: pot.kind.def().height, wide: pot.kind.inside(high), toward: about.inverse() * pot.toward, ground: &ground });
+            let mut pile = plants::plant(&State { species: x.species, age: x.age, seed: x.seed, wilt: pot.wilt(), leggy: x.leggy, dead: x.dead, soil: high, rim: pot.kind.def().height, wide: pot.kind.inside(high), toward: about.inverse() * pot.toward, ground: &ground });
+            ails::mark(&mut pile, x.sick, x.guard, x.seed, high, pot.kind.inside(high));
+            let swarm = x.sick.filter(|s| s.ail == Ail::Gnats).map_or(0, |s| (ails::GNATS as f32 * s.much).ceil() as usize);
             d.plant = Some(dress(&mut commands, &mut meshes, &kit, light, d.at, d.turn, d.root, pile));
+            if let (Some(under), 1..) = (d.plant, swarm) {
+                let body = meshes.add(mesh(ails::gnat()));
+                for i in 0..swarm {
+                    commands.spawn((Gnat { i, high, wide: pot.kind.inside(high) }, Mesh3d(body.clone()), MeshMaterial3d(kit.looks[&Look::Fruit].clone()), Transform::default(), ChildOf(under), NotShadowCaster));
+                }
+            }
         }
+    }
+}
+
+/// One of the gnats over a pot: which, and how high and wide the soil is.
+#[derive(Component)]
+struct Gnat {
+    i: usize,
+    high: f32,
+    wide: f32,
+}
+
+fn gnats(time: Res<Time>, game: Res<Game>, mut all: Query<(&Gnat, &mut Transform)>, mut t: Local<f32>) {
+    // (They hang still in the air while the time of the house does.)
+    if !game.waits() {
+        *t += time.delta_secs();
+    }
+    for (g, mut at) in &mut all {
+        at.translation = Vec3::Y * g.high + ails::flies(g.i, *t, g.wide);
     }
 }
 
@@ -545,7 +576,7 @@ fn grip(tool: Tool, k: f32, shake: f32) -> Transform {
     match tool {
         Tool::Water => Transform::from_xyz(mix(0.25, 0.17, k), mix(-0.3, -0.2, k), mix(-0.52, -0.5, k)).with_rotation(Quat::from_rotation_y(mix(0.35, 0.2, k)) * Quat::from_rotation_x(-0.72 * k)),
         Tool::Soil => Transform::from_xyz(0.2, -0.29, -0.46).with_rotation(Quat::from_rotation_y(-0.25) * Quat::from_rotation_x(-0.95 - k * 0.35 + shake)),
-        Tool::Food => Transform::from_xyz(0.27, -0.33, -0.58).with_rotation(Quat::from_rotation_y(-0.28)),
+        Tool::Food | Tool::Care => Transform::from_xyz(0.27, -0.33, -0.58).with_rotation(Quat::from_rotation_y(-0.28)),
         _ => Transform::from_xyz(0.2, -0.17, -0.42).with_rotation(Quat::from_rotation_y(-0.28) * Quat::from_rotation_x(-0.22)),
     }
 }
@@ -596,7 +627,7 @@ fn hand(
         }
         *at = grip(tool.0, reach.tipped, shake);
         // What is done in a moment is done with the hand.
-        if tool.0 == Tool::Food {
+        if matches!(tool.0, Tool::Food | Tool::Care) {
             at.rotation *= Quat::from_rotation_x(SHAKES_OUT * Deed::reach(p.since_deed));
         }
         at.translation += Vec3::new(-0.05, 0.02, -0.09) * Deed::reach(p.since_deed);
@@ -769,6 +800,6 @@ pub fn plugin(app: &mut App) {
         .insert_resource(ClearColor(Color::BLACK))
         .add_systems(Startup, build)
         .add_systems(Update, (picture, widen, day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, people::people, pots, ghosts, stores::ghost, hand, things::show, pour).chain().after(Rules))
-        .add_systems(Update, ready::dismiss)
+        .add_systems(Update, (ready::dismiss, gnats))
         .add_systems(Update, (keep_smooth, oz_engine::small::keep_pace.run_if(|game: Res<Game>| !game.paused)).chain());
 }

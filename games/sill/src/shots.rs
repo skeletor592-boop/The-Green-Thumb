@@ -8,6 +8,7 @@ use crate::{
     files::Save,
     soils::Earth,
     books::{Book, By, Reading},
+    ails::{Ail, Cure, Guard, Sick},
     foods::{Fed, Food},
     bag::Bag,
     coop::Person,
@@ -70,10 +71,11 @@ const SCENES: &[Scene] = &[
     ("title4", |g| g.saves = some_saves(), false),
     ("title5", |g| g.saves = some_saves(), false),
     ("leave", |g| { g.saves = some_saves(); g.pause(); g.row = 7; g.ask_to_leave() }, false),
-    ("new_trees", |g| lined_up(g, 20), false),
-    ("new_herbs", |g| lined_up(g, 28), false),
-    ("new_grasses", |g| lined_up(g, 36), false),
-    ("new_bulbs", |g| lined_up(g, 44), false),
+    ("two_kinds", |g| lined_up(g, &[Species::Pine, Species::Boxwood, Species::Echeveria, Species::Cactus]), false),
+    ("new_trees", |g| lined_up(g, &Species::ALL[20..]), false),
+    ("new_herbs", |g| lined_up(g, &Species::ALL[28..]), false),
+    ("new_grasses", |g| lined_up(g, &Species::ALL[36..]), false),
+    ("new_bulbs", |g| lined_up(g, &Species::ALL[44..]), false),
     ("graphics", |g| (g.paused, g.page, g.drop) = (true, Page::Graphics, Some((Row::Resolution, 0))), false),
     ("sound", |g| (g.paused, g.page) = (true, Page::Sound), false),
     ("controls", |g| (g.paused, g.page, g.row) = (true, Page::Controls, 7), false),
@@ -106,11 +108,17 @@ const SCENES: &[Scene] = &[
     ("bag_soil", |g| opens_bag(g, 3, 2), false),
     ("sell", |g| { grown_house(g); reads(g, Book::Computer, 0, 1) }, false),
     ("shop", |g| { g.cart = vec![(Item::Seeds(Species::ALL[2]), 3)]; reads(g, Book::Computer, 1, 2) }, false),
-    ("shop_lights", |g| reads(g, Book::Computer, 8, 1), false),
-    ("cart", |g| { g.cart = vec![(Item::Seeds(Species::Tomato), 3), (Item::Soil(Earth::Potting), 1)]; reads(g, Book::Computer, 9, 0) }, false),
+    ("shop_lights", |g| reads(g, Book::Computer, 9, 1), false),
+    ("cart", |g| { g.cart = vec![(Item::Seeds(Species::Tomato), 3), (Item::Soil(Earth::Potting), 1)]; reads(g, Book::Computer, 10, 0) }, false),
     ("shop_food", |g| { reads(g, Book::Computer, 4, 1); g.click = Some(Click::Sort(Some(By::Price))) }, false),
     ("shop_have", |g| { reads(g, Book::Computer, 1, 0); g.click = Some(Click::Sort(Some(By::Have))) }, false),
     ("feeding", |g| { grown_house(g); look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2)); g.play.pots[2].fed = Some(Fed::new(Food::Bloom)); g.play.take(Pick { tool: Tool::Food, kind: Some(1) }) }, false),
+    ("ails_bugs", |g| sick_plants(g, &[Ail::Aphids, Ail::Mites, Ail::Mealybugs, Ail::Gnats]), false),
+    ("ails_ills", |g| sick_plants(g, &[Ail::Mildew, Ail::LeafSpot, Ail::RootRot]), false),
+    ("ails_near", |g| { sick_plants(g, &[Ail::LeafSpot, Ail::Aphids]); from_outside(g, v(2.1, 0.9, 12.75), v(2.15, 0.3, 11.9)) }, false),
+    ("treating", |g| { grown_house(g); look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2)); g.play.stock.add(Item::Cure(Cure::Copper), 2); g.play.pots[2].plant.as_mut().expect("it").sick = Some(Sick { ail: Ail::LeafSpot, much: 0.8 }); g.play.take(Pick { tool: Tool::Care, kind: Some(3) }) }, false),
+    ("guide_ails", |g| { let mut r = Reading::open(Book::Guide); r.go(Book::Guide.tabs().len() - 1); r.choose(1); g.book = Some(r) }, false),
+    ("shop_cures", |g| reads(g, Book::Computer, 5, 2), false),
     ("they_feed", |g| together(g, Tool::Food, Pours::Nothing, false), false),
     ("bed", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(3.9, 0.0, 3.2), v(2.4, 0.5, 1.6)) }, false),
     ("asleep", |g| { has(g, Tool::Hands, 0.0); g.play.go_to_bed() }, false),
@@ -151,6 +159,17 @@ fn reads(g: &mut Game, book: Book, tab: usize, row: usize) {
 }
 
 /// Plants enough to sell.
+/// Grown plants side by side on the deck, each with something else, and two of them with a remedy.
+fn sick_plants(g: &mut Game, ails: &[Ail]) {
+    lined_up(g, &[Species::Basil, Species::Tomato, Species::Aloe, Species::Pothos, Species::Basil, Species::Lettuce]);
+    let from = g.play.pots.len() - 6;
+    for (i, pot) in g.play.pots[from..].iter_mut().enumerate() {
+        let Some(p) = &mut pot.plant else { continue };
+        p.sick = ails.get(i).map(|a| Sick { ail: *a, much: 0.9 });
+        p.guard = match i { 4 => Some(Guard::new(Cure::Ladybugs)), 5 => Some(Guard::new(Cure::Traps)), _ => None };
+    }
+}
+
 fn grown_house(g: &mut Game) {
     for (pot, s) in g.play.pots.iter_mut().zip([Species::Tomato, Species::Lavender, Species::Basil]) {
         (pot.soil, pot.plant) = (1.0, Some(Plant::new(s, 1.0, 3)));
@@ -205,9 +224,9 @@ fn together(g: &mut Game, tool: Tool, pours: Pours, typing: bool) {
     g.play.others = vec![Person { seat: 1, name: "ROBIN".into(), body, holds: None }];
 }
 
-/// Eight kinds beside each other on the deck, grown up.
-fn lined_up(g: &mut Game, from: usize) {
-    for (i, species) in Species::ALL.into_iter().skip(from).take(8).enumerate() {
+/// Up to eight kinds beside each other on the deck, grown up.
+fn lined_up(g: &mut Game, kinds: &[Species]) {
+    for (i, species) in kinds.iter().copied().take(8).enumerate() {
         let trails = species.trails();
         let mut pot = g.play.fresh(if trails { PotKind::White } else { PotKind::Terracotta }, v(1.9 + (i % 4) as f32 * 0.6, if trails { 0.6 } else { 0.0 }, 11.9 - (i / 4) as f32 * 0.8));
         (pot.soil, pot.wet, pot.light, pot.plant) = (1.0, 0.7, 1.0, Some(Plant::new(species, 1.0, 3)));

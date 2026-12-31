@@ -4,6 +4,7 @@
 
 use crate::{
     cans::CanKind,
+    ails::{Ail, Cure},
     foods::Food,
     soils::Earth,
     coop::Act,
@@ -31,6 +32,8 @@ pub enum Tab {
     Harvest,
     Parcels,
     Plants(Chapter),
+    /// Bugs and diseases.
+    Ails,
 }
 
 /// Things of a sort.
@@ -40,6 +43,8 @@ pub enum Goods {
     Pots,
     Soils,
     Foods,
+    /// Remedies against bugs and diseases.
+    Cures,
     Cans,
     Shelves,
     Hooks,
@@ -53,6 +58,7 @@ impl Goods {
             Goods::Pots => "POTS",
             Goods::Soils => "SOIL",
             Goods::Foods => "FERTILIZER",
+            Goods::Cures => "REMEDIES",
             Goods::Cans => "CANS",
             Goods::Shelves => "SHELVES",
             Goods::Hooks => "HOOKS",
@@ -66,6 +72,7 @@ impl Goods {
             Item::Pot(_) => Goods::Pots,
             Item::Soil(_) => Goods::Soils,
             Item::Food(_) => Goods::Foods,
+            Item::Cure(_) => Goods::Cures,
             Item::Can(_) => Goods::Cans,
             Item::Shelf(k) => match k.def().family {
                 Family::Shelves => Goods::Shelves,
@@ -162,13 +169,13 @@ impl Book {
     pub fn tabs(self) -> &'static [Tab] {
         match self {
             Book::Computer => &[
-                Tab::Sell, Tab::Shop(Goods::Seeds), Tab::Shop(Goods::Pots), Tab::Shop(Goods::Soils), Tab::Shop(Goods::Foods), Tab::Shop(Goods::Cans), Tab::Shop(Goods::Shelves), Tab::Shop(Goods::Hooks), Tab::Shop(Goods::Lights), Tab::Cart,
+                Tab::Sell, Tab::Shop(Goods::Seeds), Tab::Shop(Goods::Pots), Tab::Shop(Goods::Soils), Tab::Shop(Goods::Foods), Tab::Shop(Goods::Cures), Tab::Shop(Goods::Cans), Tab::Shop(Goods::Shelves), Tab::Shop(Goods::Hooks), Tab::Shop(Goods::Lights), Tab::Cart,
             ],
             Book::Storage => &[
-                Tab::Have(Goods::Seeds), Tab::Have(Goods::Pots), Tab::Have(Goods::Soils), Tab::Have(Goods::Foods), Tab::Have(Goods::Cans), Tab::Have(Goods::Shelves), Tab::Have(Goods::Hooks), Tab::Have(Goods::Lights), Tab::Harvest, Tab::Parcels,
+                Tab::Have(Goods::Seeds), Tab::Have(Goods::Pots), Tab::Have(Goods::Soils), Tab::Have(Goods::Foods), Tab::Have(Goods::Cures), Tab::Have(Goods::Cans), Tab::Have(Goods::Shelves), Tab::Have(Goods::Hooks), Tab::Have(Goods::Lights), Tab::Harvest, Tab::Parcels,
             ],
             Book::Guide => &[
-                Tab::Plants(Chapter::Trees), Tab::Plants(Chapter::Shrubs), Tab::Plants(Chapter::Herbs), Tab::Plants(Chapter::Climbers), Tab::Plants(Chapter::Grasses), Tab::Plants(Chapter::Succulents), Tab::Plants(Chapter::Bulbs), Tab::Plants(Chapter::Vegetables), Tab::Plants(Chapter::Flowers), Tab::Plants(Chapter::Ferns),
+                Tab::Plants(Chapter::Trees), Tab::Plants(Chapter::Shrubs), Tab::Plants(Chapter::Herbs), Tab::Plants(Chapter::Climbers), Tab::Plants(Chapter::Grasses), Tab::Plants(Chapter::Succulents), Tab::Plants(Chapter::Bulbs), Tab::Plants(Chapter::Vegetables), Tab::Plants(Chapter::Flowers), Tab::Plants(Chapter::Ferns), Tab::Ails,
             ],
         }
     }
@@ -193,6 +200,7 @@ impl Tab {
             Tab::Harvest => "HARVEST".into(),
             Tab::Parcels => "ON THE WAY".into(),
             Tab::Plants(chapter) => chapter.name().into(),
+            Tab::Ails => "AILMENTS".into(),
         }
     }
 }
@@ -208,6 +216,7 @@ pub enum Line {
     Order,
     Parcel(u32),
     Species(Species),
+    Ail(Ail),
     /// There is nothing here, and what to do about it.
     Empty(&'static str),
 }
@@ -304,6 +313,7 @@ impl Reading {
             Tab::Harvest => or(Species::ALL.into_iter().zip(p.stock.goods).filter(|x| x.1 > 0).map(|x| Line::Harvest(x.0)).collect(), "NOTHING PICKED YET"),
             Tab::Parcels => or(p.parcels.iter().filter(|x| x.open.is_none()).map(|x| Line::Parcel(x.id)).collect(), "NO PARCELS ON THE WAY"),
             Tab::Plants(chapter) => chapter.plants().into_iter().map(Line::Species).collect(),
+            Tab::Ails => Ail::ALL.into_iter().map(Line::Ail).collect(),
         }
     }
 
@@ -338,6 +348,7 @@ impl Reading {
                 (format!("PARCEL, {many} THING{}", if many == 1 { "" } else { "S" }), if x.slot.is_some() { "AT THE DOOR".into() } else { due(x.due - p.time) })
             }),
             Line::Species(s) => (s.def().name.into(), String::new()),
+            Line::Ail(a) => (a.def().name.into(), if a.def().bug { "BUG" } else { "DISEASE" }.into()),
             Line::Empty(why) => (why.into(), String::new()),
         }
     }
@@ -392,6 +403,11 @@ impl Reading {
                 let light = if d.light.1 < 0.95 { format!("{} AND UP, NOT FULL SUN", bright(d.light.0)) } else { format!("{} AND UP", bright(d.light.0)) };
                 card(d.name, format!("{}.  FROM {}", e.latin, e.home), format!("{}\n\nLIGHT: {light}\nWATER: {water}\nGROWN IN: ABOUT {} DAYS\nHARVEST: {harvest}\nSEEDS ${}, GROWN PLANT ${}\n\n{}", e.about, d.days, d.seed_price, d.sells, e.tip), "")
             }
+            Line::Ail(a) => {
+                let d = a.def();
+                let cures: Vec<&str> = a.cures().map(|c| c.def().name).collect();
+                card(d.name, if d.bug { "A BUG" } else { "A DISEASE" }.into(), format!("{}\n\nWHY: {}\n\nREMEDIES: {}\n\nFOR FREE: {}\n\n{}", d.looks, d.from, cures.join(", "), a.for_free(), if d.spreads > 0.0 { "KEEP IT AWAY FROM OTHER PLANTS: IT SPREADS." } else { "IT DOES NOT SPREAD." }), "")
+            }
             Line::Empty(why) => {
                 let what = match self.now() {
                     Tab::Sell => "PLANTS CAN BE SOLD ONCE THEY ARE FULLY GROWN, AND SO CAN WHATEVER IS HARVESTED.",
@@ -409,6 +425,7 @@ impl Reading {
         match self.chosen(p, cart) {
             Line::Item(item) => Some(item),
             Line::Harvest(s) | Line::Species(s) => Some(Item::Seeds(s)),
+            Line::Ail(a) => a.cures().next().map(Item::Cure),
             Line::Plant(id) => p.pot(id)?.plant.as_ref().map(|x| Item::Seeds(x.species)),
             _ => None,
         }
@@ -535,6 +552,7 @@ pub fn in_hand(item: Item) -> Pick {
         Item::Pot(k) => Pick { tool: Tool::Pots, kind: PotKind::ALL.iter().position(|x| *x == k) },
         Item::Soil(e) => Pick { tool: Tool::Soil, kind: Earth::ALL.iter().position(|x| *x == e) },
         Item::Can(k) => Pick { tool: Tool::Water, kind: CanKind::ALL.iter().position(|x| *x == k) },
+        Item::Cure(c) => Pick { tool: Tool::Care, kind: Cure::ALL.iter().position(|x| *x == c) },
         Item::Food(f) => Pick { tool: Tool::Food, kind: Food::ALL.iter().position(|x| *x == f) },
         Item::Shelf(k) => Pick { tool: Tool::Shelves, kind: ShelfKind::ALL.iter().position(|x| *x == k) },
     }
@@ -555,6 +573,7 @@ pub fn describe(item: Item) -> (String, String) {
         Item::Pot(k) => (format!("{:.0} LITRES", k.litres()), format!("HOLDS {:.0} LITRES OF SOIL. {}", k.litres(), if k.hangs() { "HANGS FROM A HOOK." } else if k.def().radius > 0.12 { "LARGE POTS STAY DAMP FOR LONGER." } else { "FITS ON ANY SHELF." })),
         Item::Soil(e) => (format!("{:.0} LITRES IN A BAG", crate::stock::BAG), format!("{} A BAG FILLS {:.0} TERRACOTTA POTS.", e.def().more, crate::stock::BAG / PotKind::Terracotta.litres())),
         Item::Can(k) => (format!("HOLDS {:.1} TIMES THE FIRST ONE", k.def().holds), format!("{}. ONE IS ENOUGH FOR EVERYBODY IN THE HOUSE.", k.def().about)),
+        Item::Cure(c) => (format!("KEEPS THEM AWAY FOR {:.0} DAYS", c.def().days), format!("{} KEEPS THEM AWAY FOR {:.0} DAYS. ONE PACKAGE IS FOR ONE POT.", c.def().more, c.def().days)),
         Item::Food(f) => (format!("WORKS FOR {:.0} DAYS", f.def().days), format!("{} WORKS FOR {:.0} DAYS. ONE PACKAGE FEEDS ONE POT.", f.def().more, f.def().days)),
         Item::Shelf(k) => {
             let d = k.def();

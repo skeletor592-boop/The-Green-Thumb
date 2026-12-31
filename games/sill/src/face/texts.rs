@@ -4,10 +4,11 @@ use super::Says;
 use crate::{
     bag::{self, Bag},
     cans::CanKind,
+    ails::Cure,
     foods::Food,
     soils::Earth,
     bar::BOXES,
-    books::{Reading, SHOWN},
+    books::{Reading, SHOWN, Tab},
     game::{Company, Game, NAME_OF_GAME},
     house::{Room, YARD},
     keys::Do,
@@ -46,11 +47,16 @@ pub fn say(says: Says, g: &Game) -> String {
             let plant = pot.and_then(|x| x.plant.as_ref());
             let key = match plant {
                 Some(x) if x.dead => Do::Remove,
-                Some(x) if x.age >= 1.0 && x.species.def().harvest.is_some() => Do::Harvest,
+                Some(x) if x.age >= 1.0 && x.species.def().harvest.is_some() && !(p.tool == Tool::Care && pot.is_some_and(|pot| pot.takes_cure(Cure::ALL[p.cure_kind]).is_ok())) => Do::Harvest,
                 _ if pot.is_some() || p.thing.is_some() || p.aim_shelf.is_some() && p.tool == Tool::Hands || p.ghost.is_some_and(|x| x.fits) || p.shelf_ghost.is_some_and(|x| x.fits) => Do::Use,
                 _ => return p.hint.clone(),
             };
             format!("[{}]  {}", g.prompt(key), p.hint)
+        }
+        // What helps against what the plant has comes first.
+        Says::Likes if p.carried.is_none() && let Some(sick) = pot.and_then(|x| x.plant.as_ref()).filter(|x| !x.dead).and_then(|x| x.sick) => {
+            let picking = if sick.can_pick() { format!(". OR PICK OFF SICK LEAVES: {}", g.prompt(Do::Harvest)) } else { String::new() };
+            format!("{}: {}{picking}", sick.ail.def().name, sick.ail.def().fix)
         }
         Says::Likes if p.tool == Tool::Seeds && p.carried.is_none() => {
             let s = Species::ALL[p.seed_kind].def();
@@ -59,11 +65,12 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::Likes if p.tool == Tool::Shelves && p.carried.is_none() => ShelfKind::ALL[p.shelf_kind].def().about.into(),
         Says::Likes if p.tool == Tool::Soil && p.carried.is_none() => Earth::ALL[p.soil_kind].def().about.into(),
         Says::Likes if p.tool == Tool::Food && p.carried.is_none() => Food::ALL[p.food_kind].def().about.into(),
+        Says::Likes if p.tool == Tool::Care && p.carried.is_none() => Cure::ALL[p.cure_kind].def().about.into(),
         Says::Likes => String::new(),
         Says::CardName => pot.map_or(String::new(), |x| x.plant.as_ref().map_or(x.kind.def().name, |p| p.species.def().name).into()),
         Says::CardStage => pot.map_or(String::new(), |x| match &x.plant {
             Some(p) if p.dead => "WITHERED".into(),
-            Some(p) => format!("{}, {}{}", p.species.stage(p.age), x.mood(), if x.fed.is_some() { ", FED" } else { "" }),
+            Some(p) => format!("{}, {}{}", p.species.stage(p.age), x.mood(), match (x.fed.is_some(), p.guard.is_some()) { (true, true) => ", FED, TREATED", (true, _) => ", FED", (_, true) => ", TREATED", _ => "" }),
             None if x.soil > 0.0 => format!("{} {:.0}%, {}", x.mix.name(), x.soil * 100.0, x.mood()),
             None => x.mood().into(),
         }),
@@ -86,6 +93,7 @@ pub fn say(says: Says, g: &Game) -> String {
                 Tool::Pots => left(PotKind::ALL[p.pot_kind].def().name.into(), Item::Pot(PotKind::ALL[p.pot_kind])),
                 Tool::Seeds => left(format!("{} SEEDS", Species::ALL[p.seed_kind].def().name), Item::Seeds(Species::ALL[p.seed_kind])),
                 Tool::Food => left(Food::ALL[p.food_kind].def().name.into(), Item::Food(Food::ALL[p.food_kind])),
+                Tool::Care => left(Cure::ALL[p.cure_kind].def().name.into(), Item::Cure(Cure::ALL[p.cure_kind])),
                 Tool::Shelves => left(ShelfKind::ALL[p.shelf_kind].def().name.into(), Item::Shelf(ShelfKind::ALL[p.shelf_kind])),
                 Tool::Soil => format!("{}, {}", Earth::ALL[p.soil_kind].def().name, p.stock.amount(Item::Soil(Earth::ALL[p.soil_kind]))),
                 Tool::Water => format!("{} {:.0}%", CanKind::ALL[p.can_kind].def().name, p.can * 100.0),
@@ -196,6 +204,7 @@ fn of_book(says: Says, g: &Game, b: &Reading) -> String {
     match says {
         Says::BookTitle => match b.chapter() {
             Some(c) => format!("{}: {}", b.book.title(), c.whole_name()),
+            None if b.now() == Tab::Ails => format!("{}: BUGS & DISEASES", b.book.title()),
             None => b.book.title().into(),
         },
         Says::BookMoney => format!("{}   ${}", say(Says::Clock, g), p.stock.money),

@@ -23,6 +23,7 @@ impl Play {
             Tool::Soil => self.soil_kind,
             Tool::Seeds => self.seed_kind,
             Tool::Food => self.food_kind,
+            Tool::Care => self.cure_kind,
             _ => 0,
         }
     }
@@ -66,7 +67,7 @@ impl Play {
             }
             Act::Water { id, by } => {
                 if let Some(p) = self.pots.iter_mut().find(|p| p.id == id) {
-                    p.wet = (p.wet + part(by)).min(BRIMFUL);
+                    p.pour(part(by));
                 }
             }
             Act::Sow { id, species, seed } => {
@@ -81,6 +82,16 @@ impl Play {
             Act::Feed { id, food } => {
                 if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.takes_food().is_ok()) && self.stock.take(Item::Food(food)) {
                     p.fed = Some(Fed::new(food));
+                }
+            }
+            Act::Treat { id, cure } => {
+                if self.pots.iter().any(|p| p.id == id && p.takes_cure(cure).is_ok()) && self.stock.take(Item::Cure(cure)) {
+                    self.treat(id, cure);
+                }
+            }
+            Act::Prune { id } => {
+                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id).and_then(|p| p.plant.as_mut()) {
+                    p.prune();
                 }
             }
             Act::Lift { id } => {

@@ -139,7 +139,7 @@ impl Figure {
         let (grasp, lean) = match tool {
             Tool::Water => (Vec3::new(0.0, 0.2, 0.005), -0.72 * self.tipped),
             Tool::Soil => (Vec3::new(0.0, 0.06, 0.0), -0.95 - 0.35 * self.tipped + shake * self.tipped),
-            Tool::Food => (Vec3::new(0.0, 0.09, 0.0), 0.0),
+            Tool::Food | Tool::Care => (Vec3::new(0.0, 0.09, 0.0), 0.0),
             _ => (Vec3::new(0.0, -0.05, 0.0), -0.3),
         };
         let turn = Quat::from_rotation_x(lean - arm);
@@ -233,7 +233,7 @@ pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Re
     for (TheirTool(seat, tool, kind), mut at, mut shown) in &mut all.p1() {
         let (Some(f), Some(o)) = (folk.0.get_mut(seat), others.iter().find(|o| o.seat == *seat)) else { continue };
         let b = &o.body;
-        let yes = b.tool == *tool && o.holds.is_none() && !b.typing && (!matches!(tool, Tool::Seeds | Tool::Water | Tool::Soil | Tool::Food) || *kind == b.kind as usize);
+        let yes = b.tool == *tool && o.holds.is_none() && !b.typing && (!matches!(tool, Tool::Seeds | Tool::Water | Tool::Soil | Tool::Food | Tool::Care) || *kind == b.kind as usize);
         shown.set_if_neq(super::visible(yes));
         if !yes {
             continue;
@@ -241,7 +241,7 @@ pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Re
         let arm = posed(Piece::ArmRight, f, b, false, t);
         let own = Transform::from_translation(f.feet).with_rotation(Quat::from_rotation_y(f.yaw)) * arm;
         *at = f.held(*tool, f.arms(b, false, t)[1], shake);
-        if *tool == Tool::Food {
+        if matches!(tool, Tool::Food | Tool::Care) {
             at.rotation *= Quat::from_rotation_x(super::SHAKES_OUT * f.reach(b));
         }
         if let (Tool::Water, Some(tap)) = (tool, f.tap) {

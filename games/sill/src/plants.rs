@@ -893,6 +893,14 @@ impl Green {
     }
 }
 
+/// One that is grown and well, in the usual pot, as pictures show it.
+pub fn sample(species: Species) -> Pile {
+    let kind = PotKind::Terracotta;
+    let high = kind.soil_height(1.0);
+    let ground = |_: Vec3| -1.0;
+    plant(&State { species, age: 1.0, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: high, rim: kind.def().height, wide: kind.inside(high), toward: Vec3::Z, ground: &ground })
+}
+
 /// The plant about the foot of its pot.
 pub fn plant(s: &State) -> Pile {
     let mut g = Grower { s, leaves: Shape::default(), stems: Shape::default(), petals: Shape::default(), fruit: Shape::default(), dice: Dice::new(s.seed.wrapping_mul(7919).wrapping_add(13)) };

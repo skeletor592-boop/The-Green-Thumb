@@ -1,7 +1,7 @@
 //! Several people in one house at once, with every word on its way for a while.
 
 use super::*;
-use crate::{foods::Food, game::Home, play::{Pick, Tool, Wish}, shape::Dice, stock::Item, testing::{home, look_from}};
+use crate::{ails::{Ail, Cure, Sick}, foods::Food, game::Home, play::{Pick, Tool, Wish}, shape::Dice, stock::Item, testing::{home, look_from}};
 use std::collections::VecDeque;
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -54,12 +54,12 @@ impl Table {
         for ((me, play), w) in self.guests.iter_mut().zip(wishes) {
             play.step(w, self.house, self.light, FRAME);
             me.did(play);
-            if self.now % 4 == 0 {
+            if self.now.is_multiple_of(4) {
                 self.up.push_back((self.now + AWAY, me.seat, Says::Body(play.body()).write()));
                 self.up.extend(me.say().map(|s| (self.now + AWAY, me.seat, s.write())));
             }
         }
-        if self.now % 6 == 0 {
+        if self.now.is_multiple_of(6) {
             for (me, _) in &self.guests {
                 self.down.push_back((self.now + AWAY, me.seat, Hears::World(self.hosting.world(me.seat, "host", &self.host)).write()));
             }
@@ -135,6 +135,21 @@ fn a_guest_grows_a_plant_in_the_hosts_house() {
     let fed = |p: &Play| p.pots.last().and_then(|p| p.fed).map(|f| f.food);
     assert_eq!((fed(&t.host), fed(&t.guests[1].1)), (Some(Food::Plain), Some(Food::Plain)));
     assert_eq!(t.host.stock.count(Item::Food(Food::Plain)), had - 1);
+    // So does a remedy, and everybody sees what the plant has and that it was treated.
+    let what = |p: &Play| p.pots.last().and_then(|p| p.plant.as_ref()).map(|p| (p.sick.map(|s| s.ail), p.guard.map(|g| g.cure)));
+    t.host.pots.last_mut().and_then(|p| p.plant.as_mut()).expect("it").sick = Some(Sick::new(Ail::Mealybugs));
+    t.wait(40);
+    assert_eq!(what(&t.guests[1].1), Some((Some(Ail::Mealybugs), None)));
+    t.does(0, Wish { harvest: true, ..Default::default() }, 1);
+    t.wait(30);
+    assert_eq!([what(&t.host), what(&t.guests[1].1)], [Some((None, None)); 2], "the sick leaves were picked off");
+    t.host.pots.last_mut().and_then(|p| p.plant.as_mut()).expect("it").sick = Some(Sick::new(Ail::Mealybugs));
+    t.wait(40);
+    t.does(0, with(Tool::Care), 1);
+    t.does(0, hold(), 1);
+    t.wait(30);
+    assert_eq!([what(&t.host), what(&t.guests[1].1)], [Some((Some(Ail::Mealybugs), Some(Cure::Soap))); 2]);
+    assert_eq!(t.host.stock.count(Item::Cure(Cure::Soap)), 0);
     // The other guest sees it, and who did it.
     assert!(t.guests[1].1.pots.iter().any(|p| p.id == pot.id && p.plant.is_some()));
     assert_eq!(t.guests[1].1.others.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["HOST", "GUEST 0"]);

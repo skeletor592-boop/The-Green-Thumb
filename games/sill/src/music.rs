@@ -343,6 +343,16 @@ mod tests {
         }
     }
 
+    /// Writes the pieces as files, to be listened to: `SILL_MUSIC=folder cargo test -p sill --lib written -- --ignored`.
+    #[test]
+    #[ignore]
+    fn written() {
+        let dir = std::path::PathBuf::from(std::env::var_os("SILL_MUSIC").expect("SILL_MUSIC: a folder"));
+        for piece in &PIECES {
+            fs::write(dir.join(format!("{}.wav", piece.name)), &wav(&compose(piece), 2).bytes).expect("written");
+        }
+    }
+
     #[test]
     fn they_take_turns_and_the_players_own_come_first() {
         let game = [("A", false), ("B", false)];

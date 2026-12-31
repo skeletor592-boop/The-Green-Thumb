@@ -3,6 +3,7 @@
 
 use crate::{
     cans::CanKind,
+    ails::Cure,
     foods::Food,
     plants::{PotKind, Species},
     play::{Heard, Pick, Play, Tool},
@@ -92,6 +93,7 @@ impl Play {
             Tool::Pots => Item::Pot(PotKind::ALL[kind(self.pot_kind, PotKind::ALL.len())]),
             Tool::Seeds => Item::Seeds(Species::ALL[kind(self.seed_kind, Species::ALL.len())]),
             Tool::Food => Item::Food(Food::ALL[kind(self.food_kind, Food::ALL.len())]),
+            Tool::Care => Item::Cure(Cure::ALL[kind(self.cure_kind, Cure::ALL.len())]),
             Tool::Shelves => Item::Shelf(ShelfKind::ALL[kind(self.shelf_kind, ShelfKind::ALL.len())]),
         })
     }
@@ -122,6 +124,10 @@ impl Play {
             Some(Item::Food(f)) => {
                 self.food_kind = at(&Food::ALL, f);
                 Tool::Food
+            }
+            Some(Item::Cure(c)) => {
+                self.cure_kind = at(&Cure::ALL, c);
+                Tool::Care
             }
             Some(Item::Shelf(k)) => {
                 self.shelf_kind = at(&ShelfKind::ALL, k);
