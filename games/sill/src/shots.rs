@@ -3,14 +3,16 @@
 //! and written there as a `.ppm`, and the game closes. (`SILL_SHOTS_ONLY=roof,sink` takes only these.)
 
 use crate::{
+    cans::CanKind,
+    soils::Earth,
     books::{Book, Reading},
     chooser::{Chooser, Group},
     coop::Person,
     game::{Game, Home},
-    house::Room,
+    house::{LOW, Room},
     menu::{Page, Row},
     plants::{PotKind, Species},
-    play::{Body, Plant, Play, Pours, Tool, Wish},
+    play::{Body, Pick, Plant, Play, Pot, Pours, Tool, Wish, chevrons},
     shelves::{Shelf, ShelfKind},
     stock::{Item, Parcel, Stock},
 };
@@ -51,11 +53,16 @@ fn from_outside(g: &mut Game, eye: Vec3, at: Vec3) {
     g.play.tool = Tool::Hands;
 }
 
-const SCENES: [Scene; 43] = [
+const SCENES: [Scene; 54] = [
     ("menu", |g| g.paused = true, false),
     ("graphics", |g| (g.paused, g.page, g.drop) = (true, Page::Graphics, Some((Row::Resolution, 0))), false),
     ("sound", |g| (g.paused, g.page) = (true, Page::Sound), false),
-    ("controls", |g| (g.paused, g.page) = (true, Page::Controls), false),
+    ("controls", |g| (g.paused, g.page, g.row) = (true, Page::Controls, 7), false),
+    ("controls_pad", |g| (g.paused, g.page, g.row) = (true, Page::Pad, 3), false),
+    ("ring_soil", |g| { g.play.pots[0].soil = 0.0; choose(g, Group::Soil, Some(2)) }, false),
+    ("ring_cans", |g| choose(g, Group::Water, Some(0)), false),
+    ("shop_soil", |g| { g.cart = vec![(Item::Soil(Earth::Compost), 2), (Item::Can(CanKind::Copper), 1)]; reads(g, Book::Computer, 3, 6) }, false),
+    ("shop_pots", |g| reads(g, Book::Computer, 2, 11), false),
     ("start", |_| {}, false),
     ("can", |g| { has(g, Tool::Water, 0.6); look_from(&mut g.play, v(6.0, 0.0, 6.0), v(6.0, 0.2, 7.6)) }, false),
     ("sink", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(9.0, 0.0, 8.75), v(9.4, 0.88, 9.65)) }, false),
@@ -73,7 +80,7 @@ const SCENES: [Scene; 43] = [
     ("sell", |g| { grown_house(g); reads(g, Book::Computer, 0, 1) }, false),
     ("shop", |g| { g.cart = vec![(Item::Seeds(Species::ALL[2]), 3)]; reads(g, Book::Computer, 1, 2) }, false),
     ("shop_lights", |g| reads(g, Book::Computer, 3, 12), false),
-    ("cart", |g| { g.cart = vec![(Item::Seeds(Species::Tomato), 3), (Item::Soil, 1)]; reads(g, Book::Computer, 4, 0) }, false),
+    ("cart", |g| { g.cart = vec![(Item::Seeds(Species::Tomato), 3), (Item::Soil(Earth::Potting), 1)]; reads(g, Book::Computer, 5, 0) }, false),
     ("stored", |g| reads(g, Book::Storage, 0, 1), false),
     ("guide", |g| reads(g, Book::Guide, 0, 1), false),
     ("guide_leaves", |g| reads(g, Book::Guide, 2, 2), false),
@@ -90,6 +97,12 @@ const SCENES: [Scene; 43] = [
     ("yard_back", |g| from_outside(g, v(1.0, 3.6, 21.5), v(8.0, 0.4, 12.0)), false),
     ("yard_deck", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(4.0, 0.0, 12.5), v(5.0, 0.8, 19.0)) }, false),
     ("yard_above", |g| from_outside(g, v(9.0, 34.0, 26.0), v(9.0, 0.0, 6.0)), false),
+    ("yard_walk", |g| { sown(g); look_from(&mut g.play, v(6.5, LOW, 16.2), v(4.0, -0.4, 14.3)) }, false),
+    ("yard_sow", |g| { sown(g); g.play.take(Pick { tool: Tool::Seeds, kind: Some(2) }); look_from(&mut g.play, v(2.0, LOW, 15.7), v(1.5, -0.13, 14.4)) }, false),
+    ("yard_house", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(12.0, LOW, 22.0), v(7.0, 1.4, 10.0)) }, false),
+    ("yard_gate", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(14.4, LOW, -3.5), v(14.2, 1.2, 4.0)) }, false),
+    ("yard_tap", |g| { g.play.take(Pick { tool: Tool::Water, kind: None }); g.play.can = 0.2; look_from(&mut g.play, v(6.3, LOW, 14.9), v(5.5, 0.35, 13.85)) }, true),
+    ("faster", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(9.4, 0.0, 1.7), v(9.4, 1.0, 3.2)); g.play.speed = 2; g.play.tell(chevrons(2)) }, false),
     ("yard_night", |g| { g.play.time = 2.90; g.play.lamps = Room::ALL.to_vec(); from_outside(g, v(19.5, 2.6, -8.5), v(12.5, 0.6, 2.0)) }, false),
     ("they_water", |g| together(g, Tool::Water, Pours::Water, false), false),
     ("they_fill", |g| together(g, Tool::Water, Pours::Tap, false), false),
@@ -116,7 +129,7 @@ fn grown_house(g: &mut Game) {
 fn parcels(g: &mut Game, open: Option<f32>) {
     has(g, Tool::Hands, 0.0);
     for i in 0..3 {
-        g.play.parcels.push(Parcel { id: 900 + i, due: 0.0, slot: Some(i as u8), open: open.filter(|_| i == 1), holds: vec![(Item::Soil, 1)] });
+        g.play.parcels.push(Parcel { id: 900 + i, due: 0.0, slot: Some(i as u8), open: open.filter(|_| i == 1), holds: vec![(Item::Soil(Earth::Potting), 1)] });
     }
     g.play.rebuild();
 }
@@ -164,6 +177,16 @@ fn choose(g: &mut Game, group: Group, inside: Option<usize>) {
     let mut c = Chooser::open(&g.play);
     (c.group, c.inside) = (group, inside);
     g.chooser = Some(c);
+}
+
+/// A bed before the deck with things growing in it.
+fn sown(g: &mut Game) {
+    for i in 0..9 {
+        let species = [Species::Lettuce, Species::Tomato, Species::Lavender, Species::Sunflower, Species::Carrot, Species::Daisy][i % 6];
+        let mut pot = Pot { soil: 1.0, wet: 0.7, light: 1.0, ..g.play.fresh(PotKind::Ground, v(2.3 + i as f32 * 0.4, LOW + 0.03, 14.2 + (i % 2) as f32 * 0.25)) };
+        pot.plant = Some(Plant::new(species, 0.45 + (i % 4) as f32 * 0.18, i as u32 * 7 + 3));
+        g.play.pots.push(pot);
+    }
 }
 
 #[derive(Default)]

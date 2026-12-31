@@ -1,6 +1,6 @@
 //! Keyboard, mouse and controller, made into wishes. Everything can be done with either.
 
-use crate::{books::{Book, Reading}, chooser::Chooser, face::Pressed, game::{Game, Home}, keys::Do, menu::Row, plants::Species, play::{Heard, Pick, Tool, Wish}, settings::sizes_for};
+use crate::{bar::BOXES, books::{Book, Reading}, chooser::Chooser, face::Pressed, game::{Game, Home}, keys::Do, menu::Row, plants::Species, play::{Heard, Tool, Wish}, settings::sizes_for};
 use bevy::{
     input::{keyboard::{Key, KeyboardInput}, mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll}},
     prelude::*,
@@ -15,9 +15,6 @@ const MOUSE: f32 = 0.0021;
 /// Radians a second at a stick's full push.
 const STICK: Vec2 = Vec2::new(2.9, 2.0);
 const DEAD: f32 = 0.14;
-
-/// What picks a tool at once, in the order of the tools.
-pub const TOOLS: [Do; 6] = [Do::Pots, Do::Soil, Do::Seeds, Do::Water, Do::Hands, Do::Shelves];
 
 fn round(v: Vec2) -> Vec2 {
     let l = v.length();
@@ -63,7 +60,7 @@ pub fn read(
     (w.hurry, w.crouch, w.using) = (down(Do::Hurry), down(Do::Crouch), down(Do::Use));
     w.used = w.using && !*held;
     *held = w.using;
-    w.pick = TOOLS.iter().position(|t| hit(*t)).map(|i| Pick { tool: Tool::ALL[i], kind: None });
+    w.to_box = (0..BOXES).find(|i| hit(Do::Box(*i as u8)));
     let wheel = scroll.delta.y;
     w.kind_by = one(wheel < 0.0 || hit(Do::NextKind), wheel > 0.0 || hit(Do::LastKind));
     (w.harvest, w.remove, w.undo) = (hit(Do::Harvest), hit(Do::Remove), hit(Do::Undo));
@@ -149,7 +146,11 @@ pub fn read(
         stays = c.back();
     }
     let mut wish = Wish::default();
-    if w.used || hit(Do::Forward) || pushed(GamepadButton::South) {
+    // Straight into a box: the one whose key it is, or with a controller the one that was chosen.
+    if let Some(to) = w.to_box.or(hit(Do::Harvest).then_some(game.play.bar.at)) {
+        wish.keep = c.take(&game.play).map(|pick| (to, pick));
+        stays &= wish.keep.is_none();
+    } else if w.used || hit(Do::Forward) || pushed(GamepadButton::South) {
         *let_go = true;
         wish.pick = c.take(&game.play);
         stays &= wish.pick.is_none();
@@ -305,6 +306,8 @@ pub fn menu(
         game.back();
     } else if let Some(row) = chosen.filter(|_| hit(&[KeyCode::Enter, KeyCode::Space]) || pad(GamepadButton::South)) {
         leaves = game.press(row, 0, &home);
+    } else if game.page.pictured() && (hit(&[KeyCode::KeyQ, KeyCode::KeyE]) || pad(GamepadButton::LeftTrigger) || pad(GamepadButton::RightTrigger)) {
+        game.turn_page(&home);
     } else if down != up {
         game.choose(down - up, 0);
     } else if more != less {

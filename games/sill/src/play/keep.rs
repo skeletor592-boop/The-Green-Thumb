@@ -1,7 +1,7 @@
 //! The house as text, for a save file, and back again.
 
-use super::{BRIMFUL, FAR_CORNER, MARGIN, MOST_POTS, Play, Plant, Pot};
-use crate::{house::{House, Room}, light::Light, plants::{PotKind, Species}, shelves::{Shelf, ShelfKind}, stock::{Item, List, MOST_KEPT, MOST_PARCELS, Parcel, Stock}};
+use super::{BRIMFUL, MARGIN, MOST_POTS, Play, Plant, Pot};
+use crate::{bar::Bar, cans::CanKind, house::{FENCE, House, Room}, light::Light, plants::{PotKind, Species}, shelves::{Shelf, ShelfKind}, soils::{Earth, Mix}, stock::{self, Item, List, MOST_KEPT, MOST_PARCELS, Parcel, Stock}};
 use glam::Vec3;
 
 impl Play {
@@ -11,6 +11,8 @@ impl Play {
         for r in &self.lamps {
             out += &format!("lamp={}\n", Room::ALL.iter().position(|x| x == r).unwrap_or(0));
         }
+        out += &format!("bar={}\n", self.bar.text());
+        out += &format!("cans={}\n", CanKind::ALL.map(|k| self.full(k).to_string()).join(","));
         out += &self.keep_stock();
         // (Before the pots, which may stand on them.)
         for s in &self.shelves {
@@ -20,12 +22,15 @@ impl Play {
         let carried = self.carried.as_ref().map(|c| Pot { at: c.from, ..c.pot.clone() });
         let lifted: Vec<Pot> = self.lifted.iter().map(|(_, pot, from)| Pot { at: *from, ..pot.clone() }).collect();
         for p in self.pots.iter().chain(&carried).chain(&lifted) {
-            let kind = PotKind::ALL.iter().position(|k| *k == p.kind).unwrap_or(0);
+            let kind = p.kind.number();
             out += &format!("pot={kind},{},{},{},{},{}", p.at.x, p.at.y, p.at.z, p.soil, p.wet);
             if let Some(x) = &p.plant {
                 out += &format!(",{},{},{},{},{},{}", x.species.def().id, x.age, x.health, x.leggy, x.seed, x.dead as u8);
             }
             out.push('\n');
+            if p.mix != Mix::default() {
+                out += &format!("mix={},{}\n", p.mix.earth.def().id, p.mix.perlite);
+            }
             if p.turn != 0.0 {
                 out += &format!("turned={}\n", p.turn);
             }
@@ -51,17 +56,27 @@ impl Play {
         }
         let number = |s: &str| s.parse::<f32>().ok().filter(|x| x.is_finite());
         for (key, value) in lines {
+            if key == "bar" {
+                p.bar = Bar::parse(value).unwrap_or(p.bar);
+                p.hold();
+                continue;
+            }
             let parts: Vec<&str> = value.split(',').collect();
             let all: Vec<f32> = parts.iter().map_while(|s| number(s)).collect();
             match (key, all.as_slice()) {
                 ("time", [t]) => p.time = t.max(1.0),
+                // (Of houses from before there were several.)
                 ("can", [c]) => p.can = c.clamp(0.0, 1.0),
                 ("harvests", [n]) => p.harvests = *n as u32,
-                ("at", [x, z, yaw, pitch]) => (p.feet, p.yaw, p.pitch) = (Vec3::new(x.clamp(MARGIN, FAR_CORNER.x), 0.0, z.clamp(MARGIN, FAR_CORNER.y)), *yaw, pitch.clamp(-1.5, 1.5)),
+                ("at", [x, z, yaw, pitch]) => {
+                    let [w, north, e, south] = FENCE;
+                    let at = Vec3::new(x.clamp(w + MARGIN, e - MARGIN), 0.0, z.clamp(north + MARGIN, south - MARGIN));
+                    (p.feet, p.yaw, p.pitch) = (at.with_y(house.ground(at)), *yaw, pitch.clamp(-1.5, 1.5));
+                }
                 ("lamp", [n]) => p.lamps.extend(Room::ALL.get(*n as usize).filter(|r| r.lamp().is_some())),
                 ("pot", [kind, x, y, z, soil, wet]) if p.pots.len() < MOST_POTS => {
-                    let Some(kind) = PotKind::ALL.get(*kind as usize) else { continue };
-                    let mut pot = p.fresh(*kind, Vec3::new(*x, *y, *z));
+                    let Some(kind) = PotKind::numbered(*kind as u8) else { continue };
+                    let mut pot = p.fresh(kind, Vec3::new(*x, *y, *z));
                     (pot.soil, pot.wet) = (soil.clamp(0.0, 1.0), wet.clamp(0.0, BRIMFUL));
                     if let [_, _, _, _, _, _, id, age, health, leggy, seed, dead] = parts.as_slice() {
                         let whole = |s: &str| number(s).map(|x| x.clamp(0.0, 1.0));
@@ -76,7 +91,18 @@ impl Play {
                     pot.at = p.home_for(pot.kind, pot.at, house);
                     p.stand(pot, house, light);
                 }
-                // (Of the pot before it.)
+                // (Of the pot before it, as is the next.)
+                ("mix", _) => {
+                    if let (Some(pot), Some((id, perlite))) = (p.pots.last_mut(), value.split_once(',')) {
+                        pot.mix = Mix { earth: Earth::ALL.into_iter().find(|e| e.def().id == id).unwrap_or_default(), perlite: number(perlite).unwrap_or(0.0) }.sane();
+                    }
+                }
+                ("cans", full) => {
+                    for (to, x) in p.cans.iter_mut().zip(full) {
+                        *to = x.clamp(0.0, 1.0);
+                    }
+                    p.can = p.cans[p.can_kind];
+                }
                 ("turned", [turn]) => {
                     if let Some(pot) = p.pots.last_mut() {
                         pot.turn = turn.rem_euclid(std::f32::consts::TAU);
@@ -102,9 +128,12 @@ impl Play {
 
     fn keep_stock(&self) -> String {
         let s = &self.stock;
-        let mut out = format!("money={}\nsoil={}\n", s.money, s.soil);
-        for item in Item::all().filter(|i| *i != Item::Soil && s.count(*i) > 0) {
-            out += &format!("has={},{}\n", word(item), s.count(item));
+        let mut out = format!("money={}\nsoil={}\n", s.money, s.litres(Earth::Potting));
+        for e in Earth::ALL.into_iter().filter(|e| *e != Earth::Potting && s.litres(*e) > 0.0) {
+            out += &format!("litres={},{}\n", e.def().id, s.litres(e));
+        }
+        for item in Item::all().filter(|i| !matches!(i, Item::Soil(_)) && s.count(*i) > 0) {
+            out += &format!("has={},{}\n", stock::word(item), s.count(item));
         }
         for (species, n) in Species::ALL.iter().zip(&s.goods).filter(|x| *x.1 > 0) {
             out += &format!("goods={},{n}\n", species.def().id);
@@ -113,7 +142,7 @@ impl Play {
         for p in self.parcels.iter().filter(|p| p.open.is_none()) {
             out += &format!("parcel={}", p.due);
             for (item, n) in &p.holds {
-                out += &format!(",{},{n}", word(*item));
+                out += &format!(",{},{n}", stock::word(*item));
             }
             out.push('\n');
         }
@@ -121,11 +150,18 @@ impl Play {
     }
 
     fn recall_stock(&mut self, key: &str, value: &str) {
-        let of = |text: &str| Item::all().find(|i| word(*i) == text);
+        let of = stock::called;
         let pair = value.split_once(',').and_then(|(what, n)| Some((what, n.parse::<u16>().ok()?.min(MOST_KEPT))));
         match (key, pair) {
             ("money", _) => self.stock.money = value.parse().unwrap_or(0),
-            ("soil", _) => self.stock.soil = value.parse().unwrap_or(0.0),
+            ("soil", _) => *self.stock.litres_of(Earth::Potting) = value.parse().unwrap_or(0.0),
+            ("litres", _) => {
+                if let Some((id, n)) = value.split_once(',') && let Some(e) = Earth::ALL.into_iter().find(|e| e.def().id == id) {
+                    *self.stock.litres_of(e) = n.parse().unwrap_or(0.0);
+                }
+            }
+            // (That one is always there already.)
+            ("has", Some((what, _))) if of(what) == Some(Item::Can(CanKind::Classic)) => {}
             ("has", Some((what, n))) => {
                 if let Some(item) = of(what) {
                     self.stock.add(item, n);
@@ -149,15 +185,5 @@ impl Play {
             _ => {}
         }
         self.stock = self.stock.clone().sane();
-    }
-}
-
-/// What a thing is called in a save. Never change one.
-fn word(item: Item) -> String {
-    match item {
-        Item::Seeds(s) => format!("seed-{}", s.def().id),
-        Item::Pot(k) => format!("pot-{}", PotKind::ALL.iter().position(|x| *x == k).unwrap_or(0)),
-        Item::Soil => "soil".into(),
-        Item::Shelf(k) => format!("shelf-{}", k.def().id),
     }
 }

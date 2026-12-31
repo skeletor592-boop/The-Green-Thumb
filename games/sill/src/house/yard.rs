@@ -1,14 +1,8 @@
-//! The yard, laid out as a gardener would: lawn mown in stripes, beds with edges of stone and with low
-//! things before tall ones, clipped hedges and balls of box, trees in rings of mulch, a round terrace
-//! in the south and a path to the gate in the north. Nobody walks there; it is seen from the windows,
-//! the deck and the porch.
+//! The yard, laid out as a gardener would: lawn mown in stripes, beds with edges of stone, clipped
+//! hedges, trees in rings of mulch, a round terrace in the south and a path to the gate in the north.
+//! The beds are left empty: what grows in them is for the player to sow.
 
 use super::*;
-
-/// How far below the floor the ground is.
-const LOW: f32 = -0.16;
-/// West, north, east, south: where the fence runs.
-const FENCE: [f32; 4] = [-9.0, -10.0, 27.0, 26.0];
 
 const MULCH: u32 = 0x4a3427;
 const EDGING: u32 = 0x9d978c;
@@ -18,50 +12,41 @@ fn oval(t: f32) -> f32 {
     (PI * t.powf(0.8)).sin().max(0.0)
 }
 
-fn blade(t: f32) -> f32 {
-    (1.0 - t).sqrt() * (0.6 + t * 0.4)
-}
-
 fn leafy(droop: f32, pieces: usize) -> Cut {
     Cut { droop, fold: 0.2, pieces, ..Cut::new(oval) }
 }
 
-/// What is planted.
-#[derive(Clone, Copy)]
-enum Bush {
-    /// Clipped to a ball.
-    Box,
-    Lavender,
-    Hydrangea,
-    /// Large leaves close to the ground, for shade.
-    Hosta,
-    /// Tall blades that bend over.
-    Grass,
-    Tulips,
-    /// Small and white, to fill the front.
-    Alyssum,
-}
-
-struct Yard {
-    pile: Pile,
+/// The yard as it is drawn, and as it is walked and planted.
+pub(super) struct Yard {
+    pub pile: Pile,
     dice: Dice,
-    lights: Vec<Vec3>,
+    /// Where the lights along its paths stand.
+    pub lights: Vec<Vec3>,
+    pub strips: Vec<Strip>,
+    /// What is in the way.
+    pub solids: Vec<(Vec3, Vec3)>,
 }
 
-/// The whole of it, and where the lights along its paths stand.
-pub(super) fn lay_out() -> (Pile, Vec<Vec3>) {
-    let mut y = Yard { pile: Pile::new(), dice: Dice::new(44), lights: Vec::new() };
+/// How high mulch and paving lie on the ground.
+const MULCHED: f32 = LOW + 0.03;
+const PAVED: f32 = LOW + 0.045;
+const TREES: [(f32, f32, f32, u32); 5] = [(-4.8, 18.2, 6.0, 3), (18.4, 18.2, 6.2, 9), (-5.0, 3.6, 5.6, 15), (4.0, -6.2, 6.0, 21), (23.6, 2.6, 5.6, 12)];
+
+/// The whole of it.
+pub(super) fn lay_out() -> Yard {
+    let mut y = Yard { pile: Pile::new(), dice: Dice::new(44), lights: Vec::new(), strips: Vec::new(), solids: Vec::new() };
     y.ground();
     y.fence();
     y.terrace();
     y.front();
     y.beds();
     // Two and two, so that each view has its frame.
-    for (x, z, tall, seed) in [(-4.8, 18.2, 6.0, 3), (18.4, 18.2, 6.2, 9), (-5.0, 3.6, 5.6, 15), (4.0, -6.2, 6.0, 21), (23.6, 2.6, 5.6, 12)] {
+    for (x, z, tall, seed) in TREES {
         y.ring(Vec2::new(x, z), 0.85);
         tree(&mut y.pile, v(x, LOW, z), tall, seed);
+        y.solids.push((v(x - 0.17, LOW, z - 0.17), v(x + 0.17, tall, z + 0.17)));
     }
-    (y.pile, y.lights)
+    y
 }
 
 impl Yard {
@@ -94,6 +79,8 @@ impl Yard {
         // The lawn, in the stripes a mower leaves.
         const STRIPE: f32 = 0.72;
         let [w, n, e, s] = FENCE;
+        self.solids.push((v(w, LOW - 1.0, n), v(e, LOW, s)));
+        let g = self.pile.entry(Look::Grass).or_default();
         let many = ((e - w) / STRIPE).round() as u32;
         for i in 0..many {
             let (a, b) = (w + (e - w) * i as f32 / many as f32, w + (e - w) * (i + 1) as f32 / many as f32);
@@ -112,7 +99,7 @@ impl Yard {
         const HIGH: f32 = 1.55;
         const GATE: [f32; 2] = [13.5, 14.9];
         let [w, n, e, s] = FENCE;
-        let f = self.of(Look::Wood);
+        let f = self.pile.entry(Look::Wood).or_default();
         let (stain, cap) = (hex(0x6f5642), hex(0x5d4735));
         // Boards lying one over the other, between posts with caps.
         let mut run = |a: Vec2, b: Vec2| {
@@ -131,6 +118,13 @@ impl Yard {
                 }
             }
         };
+        const THICK: f32 = 0.12;
+        self.solids.extend([
+            (v(w, LOW, s - THICK), v(e, HIGH, s + THICK)),
+            (v(w, LOW, n - THICK), v(e, HIGH, n + THICK)),
+            (v(w - THICK, LOW, n), v(w + THICK, HIGH, s)),
+            (v(e - THICK, LOW, n), v(e + THICK, HIGH, s)),
+        ]);
         run(Vec2::new(w, s), Vec2::new(e, s));
         run(Vec2::new(w, n), Vec2::new(w, s));
         run(Vec2::new(e, n), Vec2::new(e, s));
@@ -212,12 +206,16 @@ impl Yard {
             let on = |a: f32, r: f32| middle + Vec2::new(a.cos(), a.sin()) * r;
             self.plate(&[on(a, R + 0.02), on(a, R + 0.17), on(b, R + 0.17), on(b, R + 0.02)], 0.075, hex(EDGING));
         }
+        self.strips.push(Strip { what: Ground::Paved, line: vec![middle], half: R + 0.1, high: PAVED });
         let foot = v(middle.x, LOW, middle.y);
+        self.solids.push((foot - v(0.55, 0.0, 0.55), foot + v(0.55, 0.9, 0.55)));
         self.of(Look::Stone).lathe(foot, &[(0.62, 0.0), (0.62, 0.05), (0.3, 0.09), (0.17, 0.2), (0.14, 0.42), (0.22, 0.5), (0.62, 0.66), (0.72, 0.74), (0.72, 0.79), (0.65, 0.79), (0.6, 0.72), (0.0, 0.66)], hex(0xb5aea2), 48);
         self.of(Look::Glaze).lathe(foot, &[(0.0, 0.755), (0.635, 0.755), (0.635, 0.75)], hex(0x2c4a4c), 48);
         self.of(Look::Stone).lathe(foot, &[(0.1, 0.66), (0.07, 0.86), (0.05, 0.98), (0.13, 1.06), (0.12, 1.1), (0.0, 1.07)], hex(0xb5aea2), 32);
         // Curved benches, facing one another over the water.
         for side in [0.0, PI] {
+            let far = if side == 0.0 { [1.7, 2.2] } else { [-2.2, -1.7] };
+            self.solids.push((v(middle.x + far[0], LOW, middle.y - 1.0), v(middle.x + far[1], LOW + 0.5, middle.y + 1.0)));
             const PARTS: usize = 9;
             let on = |t: f32, r: f32| { let (sin, cos) = (side + (t - 0.5) * 1.15).sin_cos(); v(middle.x + cos * r, 0.0, middle.y + sin * r) };
             for k in 0..3 {
@@ -231,17 +229,16 @@ impl Yard {
                 self.of(Look::Stone).block(lo.with_y(LOW + 0.04), hi.with_y(LOW + 0.42), hex(EDGING), 0.01, false);
             }
         }
-        // Stones from the deck, in a line that swings a little.
+        // A step down from the deck, and stones from there in a line that swings a little.
+        self.of(Look::Stone).block(v(DOWN[0], LOW, 13.5), v(DOWN[1], LOW + 0.09, 13.88), hex(SLATE), 0.008, false);
+        self.strips.push(Strip { what: Ground::Paved, line: vec![Vec2::new(DOWN[0] + 0.19, 13.69), Vec2::new(DOWN[1] - 0.19, 13.69)], half: 0.19, high: LOW + 0.09 });
         for i in 0..5 {
-            let z = 14.05 + i as f32 * 0.6;
-            self.flag(Vec2::new(6.5 + (i as f32 * 1.3).sin() * 0.1, z), 0.3, i as f32);
+            let z = 14.2 + i as f32 * 0.57;
+            let at = Vec2::new(6.5 + (i as f32 * 1.3).sin() * 0.1, z);
+            self.flag(at, 0.3, i as f32);
+            self.strips.push(Strip { what: Ground::Paved, line: vec![at], half: 0.27, high: LOW + 0.035 });
         }
-        // Pots of box where the terrace opens, and lights around it.
-        for a in [-2.1_f32, -1.04] {
-            let at = middle + Vec2::new(a.cos(), a.sin()) * (R + 0.55);
-            self.of(Look::Terracotta).lathe(v(at.x, LOW, at.y), &[(0.0, 0.0), (0.2, 0.0), (0.27, 0.36), (0.3, 0.36), (0.3, 0.43), (0.26, 0.43), (0.25, 0.38), (0.0, 0.38)], hex(0xa9603f), 36);
-            self.ball(v(at.x, LOW + 0.64, at.y), 0.31);
-        }
+        // Lights around it.
         for a in [0.95_f32, 2.19, 3.9, 5.52] {
             let at = middle + Vec2::new(a.cos(), a.sin()) * (R + 0.42);
             self.light(at);
@@ -252,8 +249,10 @@ impl Yard {
     fn front(&mut self) {
         // Steps down from the porch.
         self.of(Look::Stone).block(v(13.6, LOW, 1.4), v(14.8, LOW + 0.09, 1.86), hex(SLATE), 0.008, false);
+        self.strips.push(Strip { what: Ground::Paved, line: vec![Vec2::new(13.83, 1.63), Vec2::new(14.57, 1.63)], half: 0.23, high: LOW + 0.09 });
         let middle = |t: f32| Vec2::new(14.2 + (t * TAU).sin() * 0.55, 1.2 - t * 10.9);
         const ROWS: usize = 22;
+        self.strips.push(Strip { what: Ground::Paved, line: (0..=ROWS).map(|i| middle(i as f32 / ROWS as f32)).collect(), half: 0.66, high: LOW + 0.04 });
         for i in 0..ROWS {
             let t = |k: f32| (i as f32 + k) / ROWS as f32;
             let across = |t: f32| { let d = middle(t + 0.01) - middle(t - 0.01); Vec2::new(-d.y, d.x).normalize_or(Vec2::X) };
@@ -273,13 +272,6 @@ impl Yard {
                 middle(t) + Vec2::new(-d.y, d.x).normalize_or(Vec2::X) * side * 1.25
             }).collect();
             self.bed(&line, 0.36);
-            for (i, p) in line.iter().enumerate() {
-                match i % 4 {
-                    0 => self.plant(Bush::Box, *p, 0.29),
-                    2 => self.plant(Bush::Alyssum, *p, 0.24),
-                    _ => self.plant(Bush::Lavender, *p, 0.27),
-                }
-            }
             for t in [0.06, 0.36, 0.66, 0.94] {
                 self.light(middle(t) + Vec2::new(side * 0.86, 0.0));
             }
@@ -292,79 +284,33 @@ impl Yard {
     /// Beds along the house, the deck and the fence.
     fn beds(&mut self) {
         let [w, n, e, s] = FENCE;
-        // Before the deck, open in the middle for the stones. Low in front, taller behind.
+        // Before the deck, open in the middle for the stones.
         for (a, b) in [(-0.3_f32, 5.7_f32), (7.3, 13.3)] {
             self.bed(&[Vec2::new(a, 14.25), Vec2::new((a + b) * 0.5, 14.38), Vec2::new(b, 14.25)], 0.62);
-            let many = 9;
-            for i in 0..many {
-                let t = (i as f32 + 0.5) / many as f32;
-                let x = a + (b - a) * t;
-                match i % 4 {
-                    0 => self.plant(Bush::Box, Vec2::new(x, 14.1), 0.33),
-                    2 => self.plant(Bush::Hydrangea, Vec2::new(x, 14.05), 0.36),
-                    _ => self.plant(Bush::Lavender, Vec2::new(x, 14.08), 0.33),
-                }
-                for k in 0..2 {
-                    let front = Vec2::new(x + (k as f32 - 0.5) * 0.33, 14.62 + (t * PI).sin() * 0.1);
-                    self.plant(if i % 3 == 1 { Bush::Tulips } else { Bush::Alyssum }, front, 0.17);
-                }
-            }
         }
-        // Along the south fence: a hedge, columns before it, and a border that swings.
+        // Along the south fence: a hedge, and before it a border that swings.
         self.hedge(Vec2::new(w + 0.35, s - 0.75), Vec2::new(e - 0.35, s - 0.3), 1.15);
         let wavy = |x: f32| s - 1.75 - (x * 0.45).sin() * 0.35;
         let line: Vec<Vec2> = (0..=36).map(|i| { let x = w + 0.8 + (e - w - 1.6) * i as f32 / 36.0; Vec2::new(x, wavy(x)) }).collect();
         self.bed(&line, 0.95);
-        for (i, p) in line.iter().enumerate() {
-            match i % 6 {
-                0 => self.cypress(*p + Vec2::Y * 0.25, 2.3),
-                1 | 5 => self.plant(Bush::Hydrangea, *p + Vec2::Y * 0.2, 0.42),
-                2 | 4 => self.plant(Bush::Grass, *p + Vec2::Y * 0.2, 0.42),
-                _ => self.plant(Bush::Box, *p + Vec2::Y * 0.1, 0.4),
-            }
-            self.plant(if i % 2 == 0 { Bush::Hosta } else { Bush::Lavender }, *p - Vec2::new(-0.3, 0.52), 0.26);
-        }
         // The sides, the same in small.
         for (x, inward) in [(w, 1.0), (e, -1.0)] {
             let hedge = [x + inward * 0.3, x + inward * 0.75];
             self.hedge(Vec2::new(hedge[0].min(hedge[1]), n + 0.35), Vec2::new(hedge[0].max(hedge[1]), s - 1.0), 1.15);
             let line: Vec<Vec2> = (0..=26).map(|i| { let z = n + 1.0 + (s - n - 4.6) * i as f32 / 26.0; Vec2::new(x + inward * (1.6 + (z * 0.5).sin() * 0.28), z) }).collect();
             self.bed(&line, 0.75);
-            for (i, p) in line.iter().enumerate() {
-                match i % 5 {
-                    0 => self.cypress(*p, 2.1),
-                    1 | 4 => self.plant(Bush::Hydrangea, *p, 0.4),
-                    2 => self.plant(Bush::Grass, *p, 0.4),
-                    _ => self.plant(Bush::Box, *p, 0.36),
-                }
-                self.plant(Bush::Hosta, *p + Vec2::new(inward * 0.5, 0.35), 0.24);
-            }
         }
         self.hedge(Vec2::new(w + 0.8, n + 0.3), Vec2::new(12.2, n + 0.75), 1.15);
         self.hedge(Vec2::new(16.2, n + 0.3), Vec2::new(e - 0.8, n + 0.75), 1.15);
-        // Under the windows, never higher than their sills.
-        let walls: [(Vec2, Vec2, usize); 4] = [
-            (Vec2::new(0.1, -0.62), Vec2::new(12.7, -0.62), 20),
-            (Vec2::new(-0.62, 0.2), Vec2::new(-0.62, 9.6), 15),
-            (Vec2::new(16.0, 3.3), Vec2::new(18.9, 3.3), 6),
-            (Vec2::new(19.65, 4.2), Vec2::new(19.65, 9.8), 9),
-        ];
-        for (a, b, many) in walls {
-            self.bed(&[a, b], 0.44);
-            for i in 0..many {
-                let p = a.lerp(b, (i as f32 + 0.5) / many as f32);
-                match i % 5 {
-                    0 => self.plant(Bush::Box, p, 0.3),
-                    2 => self.plant(Bush::Hydrangea, p, 0.28),
-                    4 => self.plant(Bush::Tulips, p, 0.26),
-                    _ => self.plant(Bush::Lavender, p, 0.28),
-                }
-            }
+        // Under the windows.
+        for (a, b) in [((0.1, -0.62), (12.7, -0.62)), ((-0.62, 0.2), (-0.62, 9.6)), ((16.0, 3.3), (18.9, 3.3)), ((19.65, 4.2), (19.65, 9.8))] {
+            self.bed(&[Vec2::from(a), Vec2::from(b)], 0.44);
         }
     }
 
     /// Mulch along a line, so far to either side of it, and stones set on edge around it.
     fn bed(&mut self, line: &[Vec2], half: f32) {
+        self.strips.push(Strip { what: Ground::Bed, line: line.to_vec(), half, high: MULCHED });
         let side = |i: usize| {
             let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
             let d = (b - a).normalize_or(Vec2::X);
@@ -383,7 +329,7 @@ impl Yard {
                 right.push(p - n * half);
             }
         }
-        let y = LOW + 0.03;
+        let y = MULCHED;
         let brown = hex(MULCH);
         let s = self.of(Look::Soil);
         for i in 0..left.len() - 1 {
@@ -419,18 +365,15 @@ impl Yard {
     /// Mulch around the foot of a tree.
     fn ring(&mut self, at: Vec2, r: f32) {
         const SIDES: usize = 24;
+        self.strips.push(Strip { what: Ground::Bed, line: vec![at], half: r, high: MULCHED });
         let rim: Vec<Vec2> = (0..=SIDES).map(|i| { let (sin, cos) = (i as f32 / SIDES as f32 * TAU).sin_cos(); at + Vec2::new(cos, sin) * r }).collect();
         let brown = hex(MULCH);
         let s = self.of(Look::Soil);
-        let top: Vec<u32> = rim.iter().map(|p| s.point(v(p.x, LOW + 0.03, p.y), Vec3::Y, *p, Vec3::X, brown)).collect();
+        let top: Vec<u32> = rim.iter().map(|p| s.point(v(p.x, MULCHED, p.y), Vec3::Y, *p, Vec3::X, brown)).collect();
         for i in 1..top.len() - 1 {
             s.tri(top[0], top[i], top[i + 1]);
         }
         self.edging(&rim);
-        for i in 0..7 {
-            let (sin, cos) = (i as f32 / 7.0 * TAU).sin_cos();
-            self.plant(Bush::Hosta, at + Vec2::new(cos, sin) * r * 0.66, 0.2);
-        }
     }
 
     /// Leaves lying close on what is clipped: `on` gives a place and which way is out, for two rolls.
@@ -444,19 +387,10 @@ impl Yard {
         }
     }
 
-    fn ball(&mut self, middle: Vec3, r: f32) {
-        self.of(Look::Leaf).ball(middle, r * 0.94, hex(0x33582a), 14, 1.0);
-        self.clipped((r * r * 1500.0) as usize, 0.075, |a, b| {
-            let y = 1.0 - 1.75 * a;
-            let (sin, cos) = (b * TAU).sin_cos();
-            let out = v(cos * (1.0 - y * y).max(0.0).sqrt(), y, sin * (1.0 - y * y).max(0.0).sqrt());
-            (middle + out * r * 0.93, out)
-        });
-    }
-
     fn hedge(&mut self, lo: Vec2, hi: Vec2, high: f32) {
         let (a, b) = (v(lo.x, LOW, lo.y), v(hi.x, LOW + high, hi.y));
         self.of(Look::Leaf).block(a, b, hex(0x33582a), 0.03, false);
+        self.solids.push((a, b));
         let size = b - a;
         // On its top and on its two long sides.
         let area = size.x * size.z + size.y * size.x.max(size.z) * 2.0;
@@ -476,6 +410,7 @@ impl Yard {
     /// A slim green column that comes to a point.
     fn cypress(&mut self, at: Vec2, tall: f32) {
         let foot = v(at.x, LOW, at.y);
+        self.solids.push((foot - v(0.2, 0.0, 0.2), foot + v(0.2, tall, 0.2)));
         let wide = |t: f32| 0.3 * (t * 9.0).min(1.0) * (1.0 - t).powf(0.55);
         let profile: Vec<(f32, f32)> = (0..=10).map(|i| { let t = i as f32 / 10.0; (wide(t) * 0.9, 0.05 + t * tall) }).collect();
         self.of(Look::Leaf).lathe(foot, &profile, hex(0x2b4d2a), 12);
@@ -483,94 +418,6 @@ impl Yard {
             let (sin, cos) = (b * TAU).sin_cos();
             (foot + v(cos * wide(t) * 0.9, 0.05 + t * tall, sin * wide(t) * 0.9), v(cos * 0.6, 0.8, sin * 0.6))
         });
-    }
-
-    fn plant(&mut self, bush: Bush, at: Vec2, r: f32) {
-        let foot = v(at.x, LOW + 0.03, at.y);
-        match bush {
-            Bush::Box => self.ball(foot + Vec3::Y * r * 0.85, r),
-            Bush::Lavender => {
-                for i in 0..34 {
-                    let (yaw, lean) = (i as f32 * 2.4, 0.95 + self.dice.roll() * 0.55);
-                    let long = r * (1.0 + self.dice.roll() * 0.35);
-                    let grey = self.pick(&[0x7d8f6e, 0x8a9b7a, 0x6d8060]);
-                    self.of(Look::Leaf).leaf(foot, yaw, lean, long, 0.012, Cut { droop: 0.25, pieces: 1, ..Cut::new(blade) }, |_, _| grey);
-                    if i % 2 == 0 {
-                        let tip = foot + v(yaw.cos() * lean.cos(), lean.sin(), yaw.sin() * lean.cos()) * long * 1.25;
-                        let blue = self.pick(&[0x7a68b0, 0x8f7cc4, 0x6a58a0]);
-                        self.of(Look::Petal).leaf(tip - Vec3::Y * 0.05, yaw, 1.4, 0.13, 0.017, leafy(0.2, 1), |_, _| blue);
-                    }
-                }
-            }
-            Bush::Hydrangea => {
-                self.bushy(foot, r, 46, 0.17, &[0x4a7434, 0x5b8a40, 0x3f672f]);
-                let hue: [u32; 3] = if self.dice.roll() < 0.5 { [0x8fa9dc, 0xa9bdea, 0x7b95cf] } else { [0xe3a9c4, 0xf0c4d8, 0xd58fb0] };
-                for i in 0..9 {
-                    let (sin, cos) = (i as f32 * 2.4).sin_cos();
-                    let out = (i as f32 / 9.0).sqrt() * r * 0.85;
-                    let head = foot + v(cos * out, r * 1.55 - out * 0.55, sin * out);
-                    for k in 0..16 {
-                        let y = 1.0 - k as f32 / 12.0;
-                        let (s, c) = (k as f32 * 2.4).sin_cos();
-                        let level = (1.0 - y * y).max(0.0).sqrt();
-                        let colour = self.pick(&hue);
-                        self.of(Look::Petal).leaf(head + v(c * level, y * 0.8, s * level) * 0.07, k as f32 * 2.4, y, 0.05, 0.027, leafy(0.3, 1), |_, _| colour);
-                    }
-                }
-            }
-            Bush::Hosta => {
-                for i in 0..15 {
-                    let ring = i as f32 / 15.0;
-                    let green = self.pick(&[0x5f8f45, 0x6f9f52, 0x4f7f3c]);
-                    let pale = hex(0xc9d79a);
-                    self.of(Look::Leaf).leaf(foot + Vec3::Y * 0.02, i as f32 * 2.4, 1.15 - ring * 0.75, r * (0.75 + ring * 0.45), r * 0.26, leafy(1.1, 4), |_, s| if s.abs() > 0.8 { pale } else { green });
-                }
-            }
-            Bush::Grass => {
-                for i in 0..60 {
-                    let lean = 1.0 + self.dice.roll() * 0.5;
-                    let long = r * (1.5 + self.dice.roll() * 0.8);
-                    let straw = self.pick(&[0x9aa65a, 0xb3b56c, 0x869850]);
-                    self.of(Look::Leaf).leaf(foot, i as f32 * 2.4, lean, long, 0.012, Cut { droop: 1.3, pieces: 4, ..Cut::new(blade) }, |_, _| straw);
-                }
-            }
-            Bush::Tulips => {
-                let hue = self.pick(&[0xd8443a, 0xeeb33a, 0xe57fa6, 0xf3efe2]);
-                for i in 0..6 {
-                    let (sin, cos) = (i as f32 * 2.4).sin_cos();
-                    let p = foot + v(cos, 0.0, sin) * r * (i as f32 / 6.0).sqrt() * 0.8;
-                    let high = 0.27 + self.dice.roll() * 0.08;
-                    self.of(Look::Stem).tube(&[p, p + Vec3::Y * high], 5, None, |_| 0.005, |_| hex(0x6f9a4a));
-                    for k in 0..2 {
-                        self.of(Look::Leaf).leaf(p, i as f32 + k as f32 * PI, 1.25, 0.21, 0.024, leafy(0.6, 2), |_, _| hex(0x6a9455));
-                    }
-                    for k in 0..6 {
-                        let a = k as f32 / 6.0 * TAU;
-                        self.of(Look::Petal).leaf(p + Vec3::Y * high, a, 0.55, 0.085, 0.026, leafy(-1.4, 3), |_, _| hue);
-                    }
-                }
-            }
-            Bush::Alyssum => {
-                self.bushy(foot, r * 0.85, 16, 0.07, &[0x6a9148, 0x5b8340]);
-                for i in 0..26 {
-                    let (sin, cos) = (i as f32 * 2.4).sin_cos();
-                    let out = (i as f32 / 26.0).sqrt() * r;
-                    let white = self.pick(&[0xf5f3ec, 0xefe9f4]);
-                    self.of(Look::Petal).leaf(foot + v(cos * out, 0.1 - out * 0.2, sin * out), i as f32, 0.4, 0.05, 0.024, leafy(0.2, 1), |_, _| white);
-                }
-            }
-        }
-    }
-
-    /// Leaves all through a low dome.
-    fn bushy(&mut self, foot: Vec3, r: f32, many: usize, long: f32, greens: &[u32]) {
-        for i in 0..many {
-            let (sin, cos) = (i as f32 * 2.4).sin_cos();
-            let (t, high) = ((i as f32 / many as f32).sqrt(), self.dice.roll());
-            let at = foot + v(cos * t * r * 0.8, (0.25 + high * 0.75) * r * 1.4 * (1.0 - t * t * 0.55), sin * t * r * 0.8);
-            let green = self.pick(greens);
-            self.of(Look::Leaf).leaf(at, i as f32 * 2.4 + high, 0.7 - t * 0.4, long, long * 0.32, leafy(0.8, 2), |_, _| green);
-        }
     }
 
     /// A low lantern beside a path. What shines in it is lit with the lamp of the porch.

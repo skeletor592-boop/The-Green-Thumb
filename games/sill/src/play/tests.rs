@@ -17,7 +17,7 @@ fn go(p: &mut Play, w: Wish, frames: usize) {
 fn with(tool: Tool) -> Wish {
     Wish { pick: Some(Pick { tool, kind: None }), ..Default::default() }
 }
-const HOLD: Wish = Wish { using: true, used: true, turn: Vec2::ZERO, walk: Vec2::ZERO, hurry: false, crouch: false, pick: None, kind_by: 0, snap: false, harvest: false, remove: false, undo: false, lamp: false, faster: false, sleep: false };
+const HOLD: Wish = Wish { using: true, used: true, turn: Vec2::ZERO, walk: Vec2::ZERO, hurry: false, crouch: false, pick: None, to_box: None, keep: None, kind_by: 0, snap: false, harvest: false, remove: false, undo: false, lamp: false, faster: false, sleep: false };
 
 #[test]
 fn from_an_empty_table_to_ripe_tomatoes() {
@@ -32,7 +32,7 @@ fn from_an_empty_table_to_ripe_tomatoes() {
     let id = p.pots.last().expect("a pot").id;
     assert_eq!(p.pots.len(), 4);
     // Soil first, then a seed: not the other way round.
-    go(&mut p, Wish { pick: Some(Pick { tool: Tool::Seeds, kind: None }), kind_by: 1, ..Default::default() }, 1);
+    go(&mut p, Wish { pick: Some(Pick { tool: Tool::Seeds, kind: Some(1) }), ..Default::default() }, 1);
     look_at(&mut p, spot + Vec3::Y * 0.1);
     go(&mut p, HOLD, 1);
     assert!(p.pot(id).expect("it").plant.is_none() && p.aim == Some(id), "{}", p.hint);
@@ -191,4 +191,173 @@ fn what_snaps_stands_in_rows() {
     }
     let put: Vec<Vec3> = p.shelves.iter().filter(|s| s.kind == ShelfKind::SmallWall).map(|s| s.at).collect();
     assert!(put.len() == 2 && put[0].y == put[1].y && whole(put[1].x - put[0].x), "{put:?} {}", p.hint);
+}
+
+/// Out of the deck's gate, down the step, and something sown, watered, picked and cleared in a bed.
+#[test]
+fn a_bed_in_the_yard_is_a_garden() {
+    let (h, l) = world();
+    let mut p = Play::new(h, l);
+    p.pots.clear();
+    (p.feet, p.yaw, p.pitch) = (Vec3::new(6.5, 0.0, 12.6), std::f32::consts::PI, -0.4);
+    go(&mut p, Wish { walk: Vec2::Y, ..Default::default() }, 110);
+    assert!(p.feet.z > 15.0 && p.feet.y < -0.1, "down in the yard: {}", p.feet);
+    let bed = Vec3::new(4.5, crate::house::LOW + 0.03, 14.3);
+    p.feet = Vec3::new(4.5, crate::house::LOW, 15.7);
+    look_at(&mut p, bed);
+    go(&mut p, Wish { pick: Some(Pick { tool: Tool::Seeds, kind: Some(0) }), ..Default::default() }, 1);
+    assert!(p.ghost.is_some_and(|g| g.fits && g.kind == PotKind::Ground), "{}", p.hint);
+    let seeds = p.stock.count(Item::Seeds(Species::Basil));
+    go(&mut p, HOLD, 1);
+    assert_eq!((p.pots.len(), p.stock.count(Item::Seeds(Species::Basil))), (1, seeds - 1));
+    let id = p.pots[0].id;
+    // Not another on top of it, and it cannot be carried off.
+    go(&mut p, HOLD, 1);
+    assert_eq!(p.pots.len(), 1);
+    go(&mut p, with(Tool::Hands), 1);
+    go(&mut p, HOLD, 1);
+    assert!(p.carried.is_none() && p.aim == Some(id), "{}", p.hint);
+    go(&mut p, with(Tool::Water), 1);
+    go(&mut p, HOLD, 90);
+    assert!(p.pots[0].wet > 0.5);
+    // It is there again after a save, and grows out there.
+    let mut p = Play::load(&p.save(), h, l).expect("a house");
+    assert_eq!((p.pots.len(), p.pots[0].kind), (1, PotKind::Ground));
+    assert!(p.pots[0].at.distance(bed) < 0.2 && p.feet.y < -0.1);
+    assert!(p.pots[0].light > 0.7, "light {}", p.pots[0].light);
+    for _ in 0..24 * 12 {
+        p.time += 1.0 / 24.0;
+        p.pots[0].wet = 0.8;
+        p.grow(1.0 / 24.0);
+    }
+    look_at(&mut p, bed);
+    go(&mut p, Wish { harvest: true, ..Default::default() }, 1);
+    assert_eq!(p.harvests, 1, "{}", p.hint);
+    // Cleared away and brought back, and no pot comes of it.
+    let pots = p.stock.pots;
+    go(&mut p, Wish { remove: true, ..Default::default() }, 1);
+    assert!(p.pots.is_empty() && p.stock.pots == pots);
+    go(&mut p, Wish { undo: true, ..Default::default() }, 1);
+    assert!(p.pots.len() == 1 && p.pots[0].plant.is_some() && p.stock.pots == pots);
+}
+
+#[test]
+fn pots_stand_on_the_lawn_but_seeds_do_not() {
+    let (h, l) = world();
+    let mut p = Play::new(h, l);
+    p.feet = Vec3::new(12.0, crate::house::LOW, 18.5);
+    let lawn = Vec3::new(12.0, crate::house::LOW, 17.0);
+    look_at(&mut p, lawn);
+    go(&mut p, with(Tool::Seeds), 1);
+    assert!(p.ghost.is_none());
+    go(&mut p, with(Tool::Pots), 1);
+    go(&mut p, HOLD, 1);
+    assert!(p.pots.last().is_some_and(|x| x.at.distance(lawn) < 0.05), "{}", p.hint);
+    // Nobody leaves by walking.
+    for yaw in [0.0, 1.0, 2.0, 3.0].map(|quarter| quarter * std::f32::consts::FRAC_PI_2) {
+        p.yaw = yaw;
+        go(&mut p, Wish { walk: Vec2::Y, hurry: true, ..Default::default() }, 1200);
+        let [w, n, e, s] = FENCE;
+        assert!(p.feet.x > w && p.feet.x < e && p.feet.z > n && p.feet.z < s, "{}", p.feet);
+    }
+}
+
+#[test]
+fn the_wheel_goes_along_the_boxes() {
+    let (h, l) = world();
+    let mut p = Play::new(h, l);
+    go(&mut p, Wish { kind_by: -1, ..Default::default() }, 1);
+    assert_eq!((p.bar.at, p.tool), (BOXES - 1, Tool::Hands), "round from the first to the last, which is empty");
+    go(&mut p, Wish { to_box: Some(4), ..Default::default() }, 1);
+    assert_eq!((p.tool, Species::ALL[p.seed_kind]), (Tool::Seeds, Species::Tomato));
+    go(&mut p, Wish { keep: Some((9, Pick { tool: Tool::Seeds, kind: Some(3) })), ..Default::default() }, 1);
+    let back = Play::load(&p.save(), h, l).expect("a house");
+    assert_eq!((back.bar.clone(), back.seed_kind, back.tool), (p.bar.clone(), 3, Tool::Seeds));
+}
+
+#[test]
+fn how_fast_time_goes_is_told_in_chevrons() {
+    let (h, l) = world();
+    let mut p = Play::new(h, l);
+    for sign in [">>", ">>>", ">"] {
+        go(&mut p, Wish { faster: true, ..Default::default() }, 1);
+        assert_eq!(p.news.0, sign);
+    }
+}
+
+/// Soils do not mix with each other, perlite goes into any of them, and it all makes a difference.
+#[test]
+fn soils_differ() {
+    let (h, l) = world();
+    let mut p = Play::new(h, l);
+    p.stock = Stock::plenty();
+    let empty = p.pots.iter().position(|x| x.soil == 0.0).expect("an empty one");
+    let at = p.pots[empty].at;
+    p.feet = at.with_y(0.0) - Vec3::Z * 1.2;
+    look_at(&mut p, at + Vec3::Y * 0.05);
+    let pour = |p: &mut Play, earth: Earth, frames: usize| {
+        go(p, Wish { pick: Some(Pick { tool: Tool::Soil, kind: Earth::ALL.iter().position(|e| *e == earth) }), ..Default::default() }, 1);
+        go(p, HOLD, frames);
+    };
+    pour(&mut p, Earth::Perlite, 20);
+    assert_eq!(p.pots[empty].mix.perlite, 0.0, "{}", p.hint);
+    pour(&mut p, Earth::Cactus, 20);
+    pour(&mut p, Earth::Compost, 60);
+    let pot = &p.pots[empty];
+    assert!(pot.mix.earth == Earth::Cactus && pot.soil > 0.1 && pot.soil < 0.9, "{}", p.hint);
+    pour(&mut p, Earth::Cactus, 120);
+    pour(&mut p, Earth::Perlite, 120);
+    let pot = p.pots[empty].clone();
+    assert!(pot.soil == 1.0 && pot.mix == Mix { earth: Earth::Cactus, perlite: MOST_PERLITE });
+    assert!((900.0 - p.stock.litres(Earth::Cactus) - pot.kind.litres()).abs() < 0.01);
+    let back = Play::load(&p.save(), h, l).expect("a house");
+    assert_eq!((back.pots[empty].mix, back.stock.clone()), (pot.mix, p.stock.clone()));
+    // Side by side: how damp each is after two days, and how far what grows in it has come.
+    let mut after = |mix: Mix| {
+        p.pots.truncate(1);
+        let pot = &mut p.pots[0];
+        (pot.soil, pot.wet, pot.mix, pot.light) = (1.0, 0.9, mix, 0.9);
+        pot.plant = Some(Plant::new(Species::Basil, 0.1, 1));
+        for _ in 0..48 {
+            p.time += 1.0 / 24.0;
+            p.grow(1.0 / 24.0);
+        }
+        (p.pots[0].wet, p.pots[0].plant.as_ref().expect("it").age)
+    };
+    let of = |earth, perlite| Mix { earth, perlite };
+    let [plain, cactus, compost, coir, airy] = [of(Earth::Potting, 0.0), of(Earth::Cactus, 0.0), of(Earth::Compost, 0.0), of(Earth::Coir, 0.0), of(Earth::Potting, 0.4)].map(&mut after);
+    assert!(cactus.0 < plain.0 && coir.0 > plain.0 && airy.0 < plain.0, "{plain:?} {cactus:?} {coir:?} {airy:?}");
+    assert!(compost.1 > plain.1 * 1.05 && airy.1 > plain.1);
+}
+
+#[test]
+fn every_can_keeps_its_own_water() {
+    let (h, l) = world();
+    let mut p = Play::new(h, l);
+    let can = |k: usize| Wish { pick: Some(Pick { tool: Tool::Water, kind: Some(k) }), ..Default::default() };
+    p.stock.cans = [1; CanKind::ALL.len()];
+    go(&mut p, can(0), 1);
+    p.can = 0.5;
+    go(&mut p, can(3), 1);
+    p.can = 0.8;
+    go(&mut p, can(0), 1);
+    assert_eq!((p.can, p.full(CanKind::Garden)), (0.5, 0.8));
+    let mut p = Play::load(&p.save(), h, l).expect("a house");
+    assert_eq!((p.can, p.full(CanKind::Garden)), (0.5, 0.8));
+    // The wide rose waters what stands beside as well; and what is not there pours nothing.
+    p.pots.clear();
+    for x in [4.0, 4.3, 5.5] {
+        let mut pot = p.fresh(PotKind::White, Vec3::new(x, 0.0, 11.5));
+        pot.soil = 1.0;
+        p.stand(pot, h, l);
+    }
+    p.feet = Vec3::new(4.0, 0.0, 12.7);
+    look_at(&mut p, Vec3::new(4.0, 0.1, 11.5));
+    go(&mut p, can(3), 1);
+    go(&mut p, HOLD, 30);
+    assert!(p.pots[0].wet > 0.2 && p.pots[1].wet > 0.2 && p.pots[2].wet == 0.0, "{} {}", p.hint, p.pots[1].wet);
+    p.stock.cans[3] = 0;
+    let before = p.pots[0].wet;
+    go(&mut p, HOLD, 30);
+    assert!(p.pots[0].wet <= before);
 }

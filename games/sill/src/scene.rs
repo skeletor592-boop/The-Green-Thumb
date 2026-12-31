@@ -4,16 +4,19 @@
 mod people;
 mod ready;
 mod ring;
+mod seat;
 mod stores;
 
 use crate::{
+    cans::CanKind,
+    soils::Earth,
     game::{Game, Home, Rules},
     grain,
     house::{Room, Tap},
     light::{Light, Sky},
     plants::{self, Pile, PotKind, Species, State},
     play::{Deed, Pot, Pours, Tool, seen},
-    shape::{Cut, Dice, Look, Shape, Stand, curve, hex, mix, smooth},
+    shape::{Cut, Dice, Look, Shape, hex, mix, smooth},
 };
 use bevy::{
     anti_alias::fxaa::Fxaa,
@@ -29,10 +32,13 @@ use bevy::{
     },
 };
 
+pub use ring::{SEEN_RIM, picture_of};
 use people::Folk;
 use std::f32::consts::{PI, TAU};
 
 /// Illuminance of the noon sun, and what the sky gives.
+use stores::{Idle, InUse};
+
 const SUN_LUX: f32 = 11_000.0;
 const SKY_FILL: f32 = 640.0;
 /// So that a night without lamps is not black.
@@ -57,6 +63,8 @@ struct Kit {
     /// The ring to choose from: its plates, the edges about them, and what is chosen.
     plate: Handle<StandardMaterial>,
     plate_lit: Handle<StandardMaterial>,
+    /// Under what there is nothing left of.
+    plate_out: Handle<StandardMaterial>,
     edge: Handle<StandardMaterial>,
     mark: Handle<StandardMaterial>,
     /// What things in a book are shown before.
@@ -66,8 +74,8 @@ struct Kit {
 impl Kit {
     /// Every one of them. (Taken apart, so that a new one cannot be forgotten.)
     fn all(&self) -> impl Iterator<Item = &Handle<StandardMaterial>> {
-        let Self { looks, ghosts, bulb, sky, sun, drop, grow, grow_off, screen, plate, plate_lit, edge, mark, ground } = self;
-        looks.values().chain(ghosts).chain([bulb, sky, sun, drop, grow, grow_off, screen, plate, plate_lit, edge, mark, ground])
+        let Self { looks, ghosts, bulb, sky, sun, drop, grow, grow_off, screen, plate, plate_lit, plate_out, edge, mark, ground } = self;
+        looks.values().chain(ghosts).chain([bulb, sky, sun, drop, grow, grow_off, screen, plate, plate_lit, plate_out, edge, mark, ground])
     }
 }
 
@@ -84,7 +92,7 @@ pub struct Eye;
 #[derive(Component)]
 struct GhostOf(PotKind);
 /// What a tool looks like in the hand; seeds have a packet for each kind.
-#[derive(Component)]
+#[derive(Component, Clone, Copy, PartialEq)]
 struct InHand(Tool, usize);
 /// The water that stands in the can.
 #[derive(Component)]
@@ -107,8 +115,8 @@ struct Drawn {
     /// How it was turned when it was lit, and how it is turned on the way to where it should be.
     turn: f32,
     turning: f32,
-    /// Soil and water it was drawn with, in steps.
-    was_soil: (i32, i32),
+    /// Soil, water and mixture it was drawn with, in steps.
+    was_soil: (i32, i32, i32),
     was_plant: Option<(Species, f32, f32, bool)>,
     /// Where it stood: its light, and what hangs from it, depend on that.
     at: Vec3,
@@ -151,6 +159,7 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         screen: materials.add(bright(Vec3::splat(1.5))),
         plate: materials.add(flat(Color::srgba(0.045, 0.042, 0.035, 0.84))),
         plate_lit: materials.add(flat(Color::srgba(0.23, 0.215, 0.17, 0.90))),
+        plate_out: materials.add(flat(Color::srgba(0.36, 0.075, 0.05, 0.90))),
         edge: materials.add(flat(Color::srgba(0.90, 0.86, 0.76, 0.62))),
         mark: materials.add(flat(Color::srgba(1.0, 0.95, 0.84, 1.0))),
         ground: materials.add(bright(Vec3::new(0.020, 0.019, 0.014))),
@@ -194,9 +203,11 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         Transform::default(),
     ));
 
-    for kind in PotKind::ALL {
+    for kind in PotKind::ALL.into_iter().chain([PotKind::Ground]) {
         let root = commands.spawn((GhostOf(kind), Transform::default(), Visibility::Hidden)).id();
-        for (_, shape) in plants::pot(kind) {
+        // In a bed, a ring where the seed would go.
+        let ring = || Pile::from([(Look::Soil, { let mut s = Shape::default(); s.lathe(Vec3::ZERO, &[(0.08, 0.004), (0.08, 0.03), (0.105, 0.03), (0.105, 0.004)], Vec3::ONE, 32); s })]);
+        for (_, shape) in if kind == PotKind::Ground { ring() } else { plants::pot(kind) } {
             commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.ghosts[1].clone()), Transform::default(), NotShadowCaster, NotShadowReceiver, ChildOf(root)));
         }
     }
@@ -253,13 +264,13 @@ fn running() -> Shape {
 }
 
 /// Where that runs into a can that is so far down in the sink, and so full.
-fn stream(tap: &Tap, sunk: f32, filling: bool, can: f32, t: f32) -> Option<Transform> {
+fn stream(tap: &Tap, sunk: f32, filling: bool, (can, size): (f32, f32), t: f32) -> Option<Transform> {
     // Only once the can is there to catch it.
     const THERE: f32 = 0.9;
     if !filling || sunk < THERE {
         return None;
     }
-    let to = tap.stand.y + stands(can);
+    let to = tap.stand.y + stands(can) * size;
     let quiver = 1.0 + (t * 31.0).sin() * 0.06;
     Some(Transform::from_xyz(tap.spout.x, to, tap.spout.z).with_scale(Vec3::new(quiver, tap.spout.y - to, quiver)))
 }
@@ -287,28 +298,25 @@ fn bare_hand() -> Pile {
 fn tools() -> Vec<(InHand, Pile)> {
     let v = Vec3::new;
     let mut out = Vec::new();
-    let (green, brass, steel) = (hex(0x5e7f78), hex(0xb08a4e), hex(0xb9bec0));
-    let mut can = Shape::default();
-    can.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.07, 0.0), (0.076, 0.006), (0.076, 0.13), (0.07, 0.142), (0.045, 0.15), (0.045, 0.156), (0.041, 0.156), (0.041, 0.147), (0.068, 0.138), (0.072, 0.128), (0.072, 0.008), (0.0, 0.006)], green, 40);
-    can.tube(&curve(&[v(0.0, 0.03, -0.07), v(0.0, 0.075, -0.14), v(0.0, 0.15, -0.215)], 6), 14, None, |t| 0.014 - 0.006 * t, |_| green);
-    can.tube(&curve(&[v(0.0, 0.135, 0.066), v(0.0, 0.17, 0.1), v(0.0, 0.15, 0.14), v(0.0, 0.09, 0.145), v(0.0, 0.03, 0.075)], 6), 10, None, |_| 0.007, |_| brass);
-    can.tube(&curve(&[v(0.0, 0.15, -0.035), v(0.0, 0.2, -0.02), v(0.0, 0.2, 0.03), v(0.0, 0.15, 0.045)], 6), 10, None, |_| 0.006, |_| brass);
-    can.stand = Stand::along(v(0.0, 0.152, -0.218), v(0.0, 0.7, -0.7));
-    can.lathe(Vec3::ZERO, &[(0.006, -0.02), (0.024, 0.004), (0.024, 0.01), (0.0, 0.013)], brass, 24);
-    out.push((InHand(Tool::Water, 0), Pile::from([(Look::Metal, can)])));
+    let steel = hex(0xb9bec0);
+    out.extend(CanKind::ALL.into_iter().enumerate().map(|(i, k)| (InHand(Tool::Water, i), k.pile())));
 
-    let (mut handle, mut blade, mut soil) = (Shape::default(), Shape::default(), Shape::default());
+    let (mut handle, mut blade) = (Shape::default(), Shape::default());
     handle.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.012, 0.004), (0.015, 0.03), (0.011, 0.06), (0.014, 0.1), (0.01, 0.115), (0.0, 0.118)], hex(0x9c6b3e), 20);
     blade.tube(&[v(0.0, 0.115, 0.0), v(0.0, 0.135, 0.004), v(0.0, 0.155, 0.012)], 10, None, |_| 0.005, |_| steel);
     let scoop = Cut { droop: 0.12, fold: 0.45, pieces: 14, ..Cut::new(|t| if t < 0.55 { 1.0 } else { (1.0 - ((t - 0.55) / 0.45).powi(2)).max(0.0).sqrt() }) };
     // Seen from both sides.
     blade.leaf(v(0.0, 0.15, 0.012), std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2, 0.14, 0.036, scoop, |_, _| steel);
     blade.leaf(v(0.0, 0.15, 0.0135), -std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2, 0.14, 0.036, Cut { droop: -0.12, fold: -0.45, ..scoop }, |_, _| steel);
-    for i in 0..16 {
-        let k = i as f32;
-        soil.ball(v((k * 2.4).sin() * 0.018, 0.18 + k * 0.0052, 0.012 + (i % 3) as f32 * 0.008), 0.013, hex(0x4a3426), 8, 0.8);
+    for (kind, earth) in Earth::ALL.into_iter().enumerate() {
+        let mut soil = Shape::default();
+        for i in 0..16 {
+            let k = i as f32;
+            let colour = if i % 4 == 3 { earth.def().grain } else { earth.def().colour };
+            soil.ball(v((k * 2.4).sin() * 0.018, 0.18 + k * 0.0052, 0.012 + (i % 3) as f32 * 0.008), 0.013, hex(colour) * 0.85, 8, 0.8);
+        }
+        out.push((InHand(Tool::Soil, kind), Pile::from([(Look::Wood, handle.clone()), (Look::Metal, blade.clone()), (Look::Soil, soil)])));
     }
-    out.push((InHand(Tool::Soil, 0), Pile::from([(Look::Wood, handle), (Look::Metal, blade), (Look::Soil, soil)])));
 
     for (i, s) in Species::ALL.into_iter().enumerate() {
         let mut p = Shape::default();
@@ -456,7 +464,7 @@ fn pots(
         let d = drawn.0.entry(pot.id).or_insert_with(|| {
             let root = commands.spawn((Transform::from_translation(pot.at), Visibility::Inherited)).id();
             dress(&mut commands, &mut meshes, &kit, light, pot.at, pot.turn, root, plants::pot(pot.kind));
-            Drawn { root, soil: None, plant: None, turn: pot.turn, turning: pot.turn, was_soil: (0, 0), was_plant: None, at: pot.at }
+            Drawn { root, soil: None, plant: None, turn: pot.turn, turning: pot.turn, was_soil: (0, 0, 0), was_plant: None, at: pot.at }
         });
         // A notch at a time, but not in jerks, and the short way round.
         d.turning += ((pot.turn - d.turning + PI).rem_euclid(TAU) - PI) * (1.0 - (-14.0 * time.delta_secs()).exp());
@@ -470,16 +478,16 @@ fn pots(
             commands.entity(d.root).despawn();
             d.root = commands.spawn((Transform::from_translation(pot.at).with_rotation(Quat::from_rotation_y(d.turning)), Visibility::Inherited)).id();
             dress(&mut commands, &mut meshes, &kit, light, pot.at, d.turn, d.root, plants::pot(pot.kind));
-            (d.soil, d.plant, d.was_soil, d.was_plant) = (None, None, (0, 0), None);
+            (d.soil, d.plant, d.was_soil, d.was_plant) = (None, None, (0, 0, 0), None);
         }
-        let soil = ((pot.soil * 24.0).ceil() as i32, (pot.wet.min(1.0) * 12.0).round() as i32);
+        let soil = ((pot.soil * 24.0).ceil() as i32, (pot.wet.min(1.0) * 12.0).round() as i32, pot.mix.earth as i32 * 100 + (pot.mix.perlite * 50.0).round() as i32);
         if d.was_soil != soil {
             d.was_soil = soil;
             if let Some(old) = d.soil.take() {
                 commands.entity(old).despawn();
             }
             if soil.0 > 0 {
-                let pile = Pile::from([(Look::Soil, plants::soil(pot.kind, pot.soil, pot.wet, pot.id))]);
+                let pile = Pile::from([(Look::Soil, plants::soil(pot.kind, pot.soil, pot.wet, pot.mix, pot.id))]);
                 d.soil = Some(dress(&mut commands, &mut meshes, &kit, light, d.at, d.turn, d.root, pile));
             }
         }
@@ -571,8 +579,15 @@ fn hand(
     for mut at in &mut level {
         at.translation.y = stands(p.can);
     }
+    let own = InHand(p.tool, match p.tool {
+        Tool::Water => p.can_kind,
+        Tool::Soil => p.soil_kind,
+        Tool::Seeds => p.seed_kind,
+        _ => 0,
+    });
+    let size = CanKind::ALL[p.can_kind].def().size;
     for (tool, mut at, mut shown) in &mut tools {
-        let mine = game.hands_free() && p.carried.is_none() && p.tool == tool.0 && (tool.0 != Tool::Seeds || tool.1 == p.seed_kind);
+        let mine = game.hands_free() && game.seat <= 0.0 && p.carried.is_none() && own == *tool;
         shown.set_if_neq(if mine { Visibility::Inherited } else { Visibility::Hidden });
         if !mine {
             continue;
@@ -588,9 +603,12 @@ fn hand(
             at.translation = at.translation.lerp(back * (tap.stand + beside(&tap) - eye.translation), sunk) + back * over;
             at.rotation = at.rotation.slerp(back * Quat::from_rotation_y(tap.turn), sunk);
         }
+        if tool.0 == Tool::Water {
+            at.scale = Vec3::splat(size);
+        }
     }
     for (mut at, mut shown) in &mut streams {
-        let runs = reach.tap.and_then(|tap| stream(&tap, sunk, filling, p.can, time.elapsed_secs()));
+        let runs = reach.tap.and_then(|tap| stream(&tap, sunk, filling, (p.can, size), time.elapsed_secs()));
         shown.set_if_neq(if runs.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let Some(to) = runs {
             *at = to;
@@ -614,7 +632,7 @@ fn pour(
     kit: Res<Kit>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut falling: Query<(Entity, &mut Falling, &mut Transform)>,
-    mut shapes: Local<Option<[Handle<Mesh>; 2]>>,
+    mut shapes: Local<Option<(Handle<Mesh>, [Handle<Mesh>; Earth::ALL.len()])>>,
     mut dice: Local<Option<Dice>>,
 ) {
     const GRAVITY: f32 = 9.8;
@@ -634,18 +652,21 @@ fn pour(
     }
     // From the player's own hand, and from everybody else's: what falls from where, into which pot.
     let hand = Transform::from_translation(p.eye()).looking_to(p.ahead(), Vec3::Y);
-    let mine = p.aimed().filter(|_| !game.paused).map(|pot| (p.pours, hand.transform_point(Vec3::new(0.1, -0.13, -0.72)), pot));
+    let mine = p.aimed().filter(|_| !game.paused).map(|pot| (p.pours, p.soil_kind, hand.transform_point(Vec3::new(0.1, -0.13, -0.72)), pot));
     let theirs = p.others.iter().filter_map(|o| {
         let near = |x: &&Pot| x.at.distance_squared(o.body.onto);
-        Some((o.body.pours, folk.0.get(&o.seat)?.spout, p.pots.iter().min_by(|a, b| near(a).total_cmp(&near(b)))?))
+        Some((o.body.pours, o.body.kind as usize, folk.0.get(&o.seat)?.spout, p.pots.iter().min_by(|a, b| near(a).total_cmp(&near(b)))?))
     });
-    let [drop, crumb] = shapes.get_or_insert_with(|| [1.8, 0.8].map(|long| {
-        let mut s = Shape::default();
-        s.ball(Vec3::ZERO, 1.0, if long > 1.0 { Vec3::ONE } else { hex(0x4a3426) }, 8, long);
-        meshes.add(mesh(s))
-    }));
+    let (drop, crumbs) = shapes.get_or_insert_with(|| {
+        let mut ball = |colour: Vec3, long: f32| {
+            let mut s = Shape::default();
+            s.ball(Vec3::ZERO, 1.0, colour, 8, long);
+            meshes.add(mesh(s))
+        };
+        (ball(Vec3::ONE, 1.8), Earth::ALL.map(|e| ball(hex(e.def().colour) * 0.85, 0.8)))
+    });
     let dice = dice.get_or_insert_with(|| Dice::new(31));
-    for (pours, spout, pot) in mine.into_iter().chain(theirs) {
+    for (pours, kind, spout, pot) in mine.into_iter().chain(theirs) {
         let (water, many) = match pours {
             Pours::Water => (true, 4),
             Pours::Soil => (false, 3),
@@ -662,7 +683,7 @@ fn pour(
             let way = (to - from) / left + Vec3::Y * GRAVITY * 0.5 * left;
             let size = if water { 0.0022 } else { 0.002 + dice.roll() * 0.004 };
             let look = if water { kit.drop.clone() } else { kit.looks[&Look::Soil].clone() };
-            commands.spawn((Falling { way, left }, Mesh3d(if water { drop.clone() } else { crumb.clone() }), MeshMaterial3d(look), Transform::from_translation(from).with_scale(Vec3::splat(size)), NotShadowCaster));
+            commands.spawn((Falling { way, left }, Mesh3d(if water { drop.clone() } else { crumbs[kind.min(crumbs.len() - 1)].clone() }), MeshMaterial3d(look), Transform::from_translation(from).with_scale(Vec3::splat(size)), NotShadowCaster));
         }
     }
 }
@@ -719,7 +740,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(ClearColor(Color::BLACK))
         .add_systems(Startup, build)
-        .add_systems(Update, (picture, day, look, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, people::people, pots, ghosts, stores::ghost, hand, ring::sway, ring::show, pour).chain().after(Rules))
+        .add_systems(Update, (picture, day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, people::people, pots, ghosts, stores::ghost, hand, ring::sway, ring::show, pour).chain().after(Rules))
         .add_systems(Update, ready::dismiss)
         .add_systems(Update, (keep_smooth, oz_engine::small::keep_pace.run_if(|game: Res<Game>| !game.paused)).chain());
 }

@@ -3,6 +3,7 @@
 
 use super::{InHand, Kit, beside, mesh, tools, water_level};
 use crate::{
+    cans::CanKind,
     folk::{self, HAND, Piece},
     game::{Game, Home},
     house::Tap,
@@ -36,6 +37,8 @@ pub struct Figure {
     sunk: f32,
     /// How full their can is.
     can: f32,
+    /// And how large it is.
+    size: f32,
     /// Where they pour, or do something, and the tap that they fill the can at.
     onto: Vec3,
     tap: Option<Tap>,
@@ -197,7 +200,7 @@ fn enters(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, seat: u
     }
     let stream = commands.spawn((TheirStream(seat), Mesh3d(meshes.add(mesh(super::running()))), MeshMaterial3d(kit.drop.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster)).id();
     Figure {
-        root, stream, feet: b.feet, yaw: b.yaw, pitch: b.pitch, low: 0.0, pace: 0.0, stride: 0.0, seated: 0.0, tipped: 0.0, sunk: 0.0, can: b.can,
+        root, stream, feet: b.feet, yaw: b.yaw, pitch: b.pitch, low: 0.0, pace: 0.0, stride: 0.0, seated: 0.0, tipped: 0.0, sunk: 0.0, size: 1.0, can: b.can,
         // (What they did before they were seen is over.)
         onto: b.onto, tap: None, deeds: b.deeds, since: Deed::TAKES, spout: b.feet,
     }
@@ -230,7 +233,7 @@ pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Re
     for (TheirTool(seat, tool, kind), mut at, mut shown) in &mut all.p1() {
         let (Some(f), Some(o)) = (folk.0.get_mut(seat), others.iter().find(|o| o.seat == *seat)) else { continue };
         let b = &o.body;
-        let yes = b.tool == *tool && o.holds.is_none() && !b.typing && (*tool != Tool::Seeds || *kind == b.seed_kind as usize);
+        let yes = b.tool == *tool && o.holds.is_none() && !b.typing && (!matches!(tool, Tool::Seeds | Tool::Water | Tool::Soil) || *kind == b.kind as usize);
         shown.set_if_neq(if yes { Visibility::Inherited } else { Visibility::Hidden });
         if !yes {
             continue;
@@ -247,6 +250,10 @@ pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Re
             at.translation = at.translation.lerp(there, sunk) + back * Vec3::Y * LIFT * (sunk * PI).sin();
             at.rotation = at.rotation.slerp(back * Quat::from_rotation_y(tap.turn), sunk);
         }
+        if *tool == Tool::Water {
+            f.size = CanKind::ALL.get(*kind).map_or(1.0, |k| k.def().size);
+            at.scale = Vec3::splat(f.size);
+        }
         // The rose of the can, or the tip of the trowel.
         f.spout = (own * *at).transform_point(if *tool == Tool::Water { Vec3::new(0.0, 0.155, -0.225) } else { Vec3::new(0.0, 0.26, 0.012) });
     }
@@ -258,7 +265,7 @@ pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Re
     for (TheirStream(seat), mut at, mut shown) in &mut all.p3() {
         let runs = folk.0.get(seat).and_then(|f| {
             let filling = others.iter().any(|o| o.seat == *seat && o.body.pours == Pours::Tap);
-            super::stream(&f.tap?, smooth(f.sunk), filling, f.can, t)
+            super::stream(&f.tap?, smooth(f.sunk), filling, (f.can, f.size), t)
         });
         shown.set_if_neq(if runs.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         if let Some(to) = runs {

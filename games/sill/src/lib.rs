@@ -6,7 +6,10 @@
 // `Interaction`: Bevy means to replace it in a later version. It works as ever in this one.
 #![allow(deprecated)]
 
+mod bar;
+mod board;
 mod books;
+mod cans;
 mod chooser;
 mod coop;
 mod face;
@@ -29,6 +32,7 @@ mod settings;
 mod shape;
 mod shelves;
 mod shots;
+mod soils;
 mod stock;
 #[cfg(feature = "audio")]
 mod sound;

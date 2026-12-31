@@ -1,7 +1,7 @@
 //! Several people in one house, as far as the rules go: what somebody at another seat does to it.
 
-use super::{BRIMFUL, Body, Item, MOST_POTS, Play, Plant, Pot, SOIL_FOR_SEED, Tool};
-use crate::{coop::{Act, SEAT_SHIFT}, house::House, light::Light};
+use super::{BRIMFUL, Body, FRESH_EARTH, Item, MOST_POTS, Play, Plant, Pot, SOIL_FOR_SEED, Tool};
+use crate::{coop::{Act, SEAT_SHIFT}, house::House, light::Light, plants::PotKind, soils::Mix};
 use glam::Vec3;
 
 impl Play {
@@ -13,7 +13,7 @@ impl Play {
     }
 
     pub fn body(&self) -> Body {
-        Body { feet: self.feet, yaw: self.yaw, pitch: self.pitch, crouched: self.crouched > 0.5, tool: if self.carried.is_some() { Tool::Hands } else { self.tool }, seed_kind: self.seed_kind as u8, pours: self.pours, can: self.can, typing: self.typing, deed: self.deed, deeds: self.deeds, onto: self.onto, turn: self.carried.as_ref().map_or(0.0, |c| c.pot.turn) }
+        Body { feet: self.feet, yaw: self.yaw, pitch: self.pitch, crouched: self.crouched > 0.5, tool: if self.carried.is_some() { Tool::Hands } else { self.tool }, kind: match self.tool { Tool::Soil => self.soil_kind, Tool::Water => self.can_kind, _ => self.seed_kind } as u8, pours: self.pours, can: self.can, typing: self.typing, deed: self.deed, deeds: self.deeds, onto: self.onto, turn: self.carried.as_ref().map_or(0.0, |c| c.pot.turn) }
     }
 
     /// What somebody at another seat carries.
@@ -41,14 +41,16 @@ impl Play {
         match act {
             Act::Put { id, kind, at } => {
                 if id >> SEAT_SHIFT == seat as u32 && !taken(self, id) && self.pots.len() < MOST_POTS && let Some(at) = self.fits(kind, at, house).ok().filter(|to| to.distance(at) < NEAR) && self.stock.take(Item::Pot(kind)) {
-                    self.stand(Pot { id, kind, at, turn: 0.0, soil: 0.0, wet: 0.0, plant: None, light: 0.0, toward: Vec3::Z }, house, light);
+                    let (soil, wet) = if kind == PotKind::Ground { (1.0, FRESH_EARTH) } else { (0.0, 0.0) };
+                    self.stand(Pot { id, kind, at, turn: 0.0, soil, mix: Mix::default(), wet, plant: None, light: 0.0, toward: Vec3::Z }, house, light);
                 }
             }
-            Act::Soil { id, by } => {
-                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.plant.is_none()) {
-                    let by = part(by).min(1.0 - p.soil).min(self.stock.soil / p.kind.litres());
-                    self.stock.soil = (self.stock.soil - by * p.kind.litres()).max(0.0);
-                    p.soil += by;
+            Act::Soil { id, earth, by } => {
+                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id) && let Ok(missing) = p.takes(earth) {
+                    let all = self.stock.litres_of(earth);
+                    let by = part(by).min(missing).min(*all / p.kind.litres());
+                    *all = (*all - by * p.kind.litres()).max(0.0);
+                    p.fill(earth, by);
                 }
             }
             Act::Water { id, by } => {
@@ -60,10 +62,13 @@ impl Play {
                 // (Soil is told in round numbers.)
                 if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.plant.is_none() && p.soil > SOIL_FOR_SEED - 0.02) && self.stock.take(Item::Seeds(species)) {
                     p.plant = Some(Plant::new(species, 0.0, seed));
+                } else {
+                    // A place in a bed is only there for its plant.
+                    self.pots.retain(|p| p.id != id || p.kind != PotKind::Ground || p.plant.is_some());
                 }
             }
             Act::Lift { id } => {
-                if let Some(i) = there(self, id).filter(|_| self.held_by(seat).is_none()) {
+                if let Some(i) = there(self, id).filter(|i| self.held_by(seat).is_none() && self.pots[*i].kind != PotKind::Ground) {
                     let pot = self.pots.remove(i);
                     self.lifted.push((seat, pot.clone(), pot.at));
                 }
@@ -84,14 +89,14 @@ impl Play {
                 }
             }
             Act::Remove { id } => {
-                if let Some(i) = there(self, id) && self.pots[i].plant.take().is_none() {
+                if let Some(i) = there(self, id) && (self.pots[i].kind == PotKind::Ground || self.pots[i].plant.take().is_none()) {
                     let pot = self.pots.remove(i);
                     self.stock.add(Item::Pot(pot.kind), 1);
                 }
             }
             Act::RestorePot(pot) => {
                 if !taken(self, pot.id) && self.pots.len() < MOST_POTS && let Some(at) = self.fits(pot.kind, pot.at, house).ok().filter(|to| to.distance(pot.at) < NEAR) && self.stock.take(Item::Pot(pot.kind)) {
-                    self.stand(Pot { at, soil: part(pot.soil), wet: pot.wet.clamp(0.0, BRIMFUL), ..pot }, house, light);
+                    self.stand(Pot { at, soil: part(pot.soil), mix: pot.mix.sane(), wet: pot.wet.clamp(0.0, BRIMFUL), ..pot }, house, light);
                 }
             }
             Act::RestorePlant(id, plant) => {

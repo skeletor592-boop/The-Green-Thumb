@@ -93,9 +93,20 @@ impl Glow {
     }
 }
 
+/// How far out in the open a place is: 0 in and by the house, 1 a few steps away from it.
+fn out(p: Vec3) -> f32 {
+    /// Metres over which the light by the house goes over into that of the yard.
+    const OVER: f32 = 1.5;
+    let last = FIRST + APART * Vec3::new(MANY[0] as f32 - 1.0, 0.0, MANY[2] as f32 - 1.0);
+    let past = |x: f32, lo: f32, hi: f32| (lo - x).max(x - hi).max(0.0);
+    crate::shape::smooth(past(p.x, FIRST.x, last.x).max(past(p.z, FIRST.z, last.z)) / OVER)
+}
+
 pub struct Light {
     /// An average day.
     day: Vec<Glow>,
+    /// And that under the open sky, away from the house.
+    open: Glow,
 }
 
 fn index(p: Vec3) -> usize {
@@ -186,7 +197,19 @@ impl Light {
                 *d = d.plus(*n, 1.0 / HOURS.len() as f32);
             }
         }
-        Self { day }
+        let mut open = Glow::default();
+        for hour in HOURS {
+            let sky = Sky::at(hour);
+            let grass = GRASS * (sky.sunlight * sky.sun.y.max(0.0) + sky.around());
+            for way in &rays {
+                let c = if way.y < 0.0 { grass } else { sky.look(*way) } / (RAYS * HOURS.len()) as f32;
+                open.all += c;
+                for k in 0..3 {
+                    open.way[k] += c * way[k];
+                }
+            }
+        }
+        Self { day, open }
     }
 
     /// What falls on a surface on an average day; about 1 out of doors.
@@ -206,14 +229,17 @@ impl Light {
             let at = low + up;
             g = g.plus(self.day[at.x as usize + MANY[0] * (at.y as usize + MANY[1] * at.z as usize)], share);
         }
-        g.on(n)
+        let out = out(p);
+        Glow::default().plus(g, 1.0 - out).plus(self.open, out).on(n)
     }
 
     /// How bright it is there for a plant over the day, from 0, dark, to 1, full sun.
     pub fn daily(&self, h: &House, p: Vec3) -> f32 {
         const SUN: [f32; 5] = [8.0, 10.0, 12.0, 14.0, 16.0];
-        let sun = SUN.iter().map(|hour| sunlit(h, p, Sky::at(*hour).sun)).sum::<f32>() / SUN.len() as f32;
-        let around = self.day[index(p)].all.dot(Vec3::new(0.3, 0.55, 0.15));
+        // In the yard the house throws its shadow.
+        let shone_on = |sun: Vec3| if House::indoors(p) { sunlit(h, p, sun) } else if cast(&h.solids, p + Vec3::Y * 0.1, sun, 30.0).is_none_or(|hit| !h.solids[hit.which].shades) { 1.0 } else { 0.0 };
+        let sun = SUN.iter().map(|hour| shone_on(Sky::at(*hour).sun)).sum::<f32>() / SUN.len() as f32;
+        let around = self.day[index(p)].all.lerp(self.open.all, out(p)).dot(Vec3::new(0.3, 0.55, 0.15));
         ((around * 0.62 + sun * 0.5).sqrt() * 1.05).clamp(0.0, 1.0)
     }
 
@@ -264,6 +290,10 @@ mod tests {
         assert!(deck > 0.9 && sunroom > corner && sill > corner && corner > 0.1 && corner < 0.5);
         // The wing has windows of its own.
         assert!(at(17.0, 1.0, 4.6) > at(17.0, 1.0, 6.6) && at(17.0, 1.0, 8.5) > 0.03);
+        // Out in the yard, and in the shadow north of the house.
+        let (lawn, north) = (at(12.0, 0.0, 17.0), at(9.0, 0.0, -0.6));
+        println!("lawn {lawn:.2} north {north:.2}");
+        assert!(lawn > 0.9 && north < lawn - 0.1 && north > 0.3);
         // Plants by the west window lean west.
         assert!(l.toward(Vec3::new(0.6, 1.0, 7.0)).x < -0.5);
         assert!(l.falls(Vec3::new(3.0, 0.0, 9.0), Vec3::Y).min_element() > 0.0);

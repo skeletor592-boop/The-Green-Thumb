@@ -45,6 +45,8 @@ struct Clips {
     bell: Takes,
     open: Takes,
     till: Takes,
+    sit: Takes,
+    grass: Takes,
     tune: Handle<AudioSource>,
     /// Until the next bird, in seconds.
     quiet: f32,
@@ -196,6 +198,44 @@ fn tear(seed: u32) -> Vec<f32> {
     faded(out)
 }
 
+/// A foot set down in grass: a soft tread, and blades that give under it.
+fn rustle(seed: u32) -> Vec<f32> {
+    let mut out = blank(0.34);
+    let mut dice = Dice::new(seed);
+    let (mut low, mut mid, mut last) = (0.0_f32, 0.0_f32, 0.0_f32);
+    let (first, second) = (0.02 + dice.roll() * 0.02, 0.11 + dice.roll() * 0.04);
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let noise = dice.roll() * 2.0 - 1.0;
+        low += (noise - low) * 0.02;
+        mid += (noise - mid) * 0.35;
+        let blades = mid - last;
+        last = mid;
+        let bump = |at: f32, wide: f32| (-((t - at) / wide).powi(2)).exp();
+        *x = low * 2.4 * bump(first + 0.03, 0.03) + blades * 0.5 * (bump(first + 0.02, 0.028) + 0.6 * bump(second, 0.04));
+    }
+    faded(out)
+}
+
+/// The office chair takes somebody's weight: a soft cushion, and its spring.
+fn creak(seed: u32) -> Vec<f32> {
+    let mut out = blank(0.6);
+    let mut dice = Dice::new(seed);
+    let (mut slow, mut turn) = (0.0_f32, 0.0_f32);
+    let pitch = 150.0 + dice.roll() * 40.0;
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        slow += (dice.roll() * 2.0 - 1.0 - slow) * 0.03;
+        let cushion = slow * 2.6 * (t * 40.0).min(1.0) * (-t * 9.0).exp();
+        // It slips and catches, a little higher as the spring gives.
+        turn += pitch * (1.0 + 0.5 * t) / RATE as f32;
+        let slips = (1.0 - turn.fract() * 2.0) * (0.5 + 0.5 * (t * 95.0).sin());
+        let spring = slips * 0.05 * smooth((t - 0.10) / 0.06) * smooth((0.42 - t) / 0.2);
+        *x = cushion + spring;
+    }
+    faded(out)
+}
+
 /// How much of what is done there gets to an ear here.
 fn from_afar(far: f32) -> f32 {
     /// Metres at which it is half as loud, and those beyond which nothing is heard.
@@ -232,6 +272,8 @@ fn make(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
         deeds: HashMap::default(),
         bell: Takes { all: vec![sources.add(wav(&bell()))], last: 0 },
         open: Takes { all: vec![sources.add(wav(&tear(5))), sources.add(wav(&tear(6)))], last: 0 },
+        grass: Takes { all: (0..5).map(|i| sources.add(wav(&rustle(20 + i)))).collect(), last: 0 },
+        sit: Takes { all: vec![sources.add(wav(&creak(3))), sources.add(wav(&creak(8)))], last: 0 },
         till: Takes { all: vec![sources.add(wav(&till()))], last: 0 },
     };
     commands.insert_resource(clips);
@@ -295,9 +337,11 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, game: 
             Heard::Refuse => (&mut clips.refuse, 0.30),
             Heard::Bell => (&mut clips.bell, 0.45),
             Heard::Open => (&mut clips.open, 0.55),
+            Heard::Sit => (&mut clips.sit, 0.45),
             Heard::Till => (&mut clips.till, 0.40),
             Heard::Step(Floor::Boards) => (&mut clips.boards, 0.42),
             Heard::Step(Floor::Tiles) => (&mut clips.tiles, 0.42),
+            Heard::Step(Floor::Grass) => (&mut clips.grass, 0.5),
             Heard::Step(Floor::Rug) => (&mut clips.rug, 0.36),
         };
         // No two are quite as loud, or as high.

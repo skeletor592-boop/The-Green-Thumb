@@ -7,6 +7,7 @@ mod more;
 
 pub use guide::Chapter;
 
+use crate::soils::Mix;
 use crate::shape::{Cut, Dice, Look, Shape, Stand, hex, mix, smooth};
 use glam::Vec3;
 use std::{
@@ -25,6 +26,16 @@ pub enum PotKind {
     Blue,
     Stone,
     Hanging,
+    Seedling,
+    Bowl,
+    Copper,
+    Sage,
+    Tall,
+    Barrel,
+    Sunny,
+    DarkHanging,
+    /// No pot at all: a place in a bed of the yard, where something grows in the ground.
+    Ground,
 }
 
 /// All there is to know of a kind of pot.
@@ -41,7 +52,19 @@ pub struct PotDef {
 }
 
 impl PotKind {
-    pub const ALL: [PotKind; 6] = [PotKind::Terracotta, PotKind::LargeTerracotta, PotKind::White, PotKind::Blue, PotKind::Stone, PotKind::Hanging];
+    /// All that can be bought.
+    pub const ALL: [PotKind; 14] = [PotKind::Terracotta, PotKind::LargeTerracotta, PotKind::White, PotKind::Blue, PotKind::Stone, PotKind::Hanging, PotKind::Seedling, PotKind::Bowl, PotKind::Copper, PotKind::Sage, PotKind::Tall, PotKind::Barrel, PotKind::Sunny, PotKind::DarkHanging];
+
+    /// How saves and messages write it. Never change one.
+    pub fn number(self) -> u8 {
+        const GROUND: u8 = 100;
+        Self::ALL.iter().position(|k| *k == self).map_or(GROUND, |i| i as u8)
+    }
+
+    /// The kind with that number.
+    pub fn numbered(n: u8) -> Option<Self> {
+        Self::ALL.into_iter().chain([PotKind::Ground]).find(|k| k.number() == n)
+    }
 
     pub fn def(self) -> &'static PotDef {
         match self {
@@ -50,6 +73,17 @@ impl PotKind {
             PotKind::White => &PotDef { name: "WHITE CERAMIC", radius: 0.105, height: 0.18, colour: 0xefeae0, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.07, 0.0), (0.078, 0.006), (0.096, 0.05), (0.105, 0.105), (0.104, 0.165), (0.102, 0.178), (0.097, 0.18), (0.093, 0.176), (0.093, 0.105), (0.084, 0.05), (0.066, 0.012), (0.0, 0.012)] },
             PotKind::Blue => &PotDef { name: "BLUE GLAZED", radius: 0.13, height: 0.2, colour: 0x274f78, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.068, 0.0), (0.075, 0.01), (0.072, 0.02), (0.105, 0.06), (0.125, 0.11), (0.128, 0.15), (0.122, 0.183), (0.13, 0.194), (0.128, 0.2), (0.118, 0.2), (0.112, 0.19), (0.116, 0.15), (0.112, 0.11), (0.092, 0.062), (0.06, 0.03), (0.0, 0.03)] },
             PotKind::Stone => &PotDef { name: "STONE PLANTER", radius: 0.19, height: 0.34, colour: 0x8f8c86, look: Look::Stone, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.145, 0.0), (0.152, 0.008), (0.186, 0.325), (0.184, 0.338), (0.178, 0.342), (0.166, 0.342), (0.16, 0.336), (0.13, 0.03), (0.0, 0.03)] },
+            PotKind::Seedling => &PotDef { name: "SEEDLING POT", radius: 0.058, height: 0.095, colour: 0xc06d45, look: Look::Terracotta, saucer: true, breathes: 1.15, profile: &[(0.0, 0.0), (0.038, 0.0), (0.04, 0.003), (0.05, 0.068), (0.057, 0.069), (0.06, 0.073), (0.061, 0.092), (0.058, 0.095), (0.054, 0.095), (0.052, 0.092), (0.047, 0.068), (0.036, 0.009), (0.0, 0.009)] },
+            // (Low and wide: what it holds dries quickly, as cactus and aloe like it.)
+            PotKind::Bowl => &PotDef { name: "SUCCULENT BOWL", radius: 0.13, height: 0.095, colour: 0x9a8f80, look: Look::Stone, saucer: false, breathes: 1.35, profile: &[(0.0, 0.0), (0.07, 0.0), (0.076, 0.006), (0.11, 0.032), (0.128, 0.068), (0.13, 0.09), (0.127, 0.095), (0.12, 0.095), (0.117, 0.09), (0.115, 0.07), (0.1, 0.04), (0.066, 0.014), (0.0, 0.014)] },
+            PotKind::Copper => &PotDef { name: "COPPER POT", radius: 0.1, height: 0.15, colour: 0xc77a4a, look: Look::Metal, saucer: false, breathes: 0.9, profile: &[(0.0, 0.0), (0.075, 0.0), (0.082, 0.006), (0.092, 0.05), (0.093, 0.1), (0.09, 0.138), (0.1, 0.144), (0.1, 0.15), (0.088, 0.15), (0.086, 0.138), (0.088, 0.1), (0.087, 0.05), (0.074, 0.01), (0.0, 0.01)] },
+            PotKind::Sage => &PotDef { name: "SAGE GLAZED", radius: 0.11, height: 0.19, colour: 0x7f9a80, look: Look::Glaze, saucer: true, breathes: 1.0, profile: &[(0.0, 0.0), (0.072, 0.0), (0.076, 0.006), (0.082, 0.05), (0.079, 0.056), (0.086, 0.062), (0.093, 0.112), (0.09, 0.118), (0.097, 0.124), (0.106, 0.182), (0.104, 0.19), (0.097, 0.19), (0.094, 0.184), (0.084, 0.118), (0.068, 0.014), (0.0, 0.014)] },
+            PotKind::Tall => &PotDef { name: "TALL PLANTER", radius: 0.14, height: 0.44, colour: 0x3e4447, look: Look::Stone, saucer: false, breathes: 0.9, profile: &[(0.0, 0.0), (0.09, 0.0), (0.096, 0.008), (0.138, 0.425), (0.137, 0.436), (0.132, 0.44), (0.122, 0.44), (0.118, 0.434), (0.08, 0.03), (0.0, 0.03)] },
+            PotKind::Barrel => &PotDef { name: "HALF BARREL", radius: 0.24, height: 0.31, colour: 0x8a5a34, look: Look::Wood, saucer: false, breathes: 0.9, profile: &[(0.0, 0.0), (0.185, 0.0), (0.192, 0.006), (0.206, 0.06), (0.211, 0.062), (0.216, 0.092), (0.212, 0.095), (0.226, 0.205), (0.231, 0.207), (0.234, 0.237), (0.229, 0.24), (0.236, 0.304), (0.233, 0.31), (0.215, 0.31), (0.21, 0.304), (0.17, 0.03), (0.0, 0.03)] },
+            PotKind::Sunny => &PotDef { name: "SUNNY YELLOW", radius: 0.1, height: 0.16, colour: 0xe0a92e, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.07, 0.0), (0.077, 0.006), (0.1, 0.148), (0.099, 0.157), (0.095, 0.16), (0.09, 0.16), (0.087, 0.155), (0.067, 0.012), (0.0, 0.012)] },
+            PotKind::DarkHanging => &PotDef { name: "DARK HANGING POT", radius: 0.13, height: 0.13, colour: 0x2f4a48, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.05, 0.002), (0.09, 0.02), (0.118, 0.06), (0.13, 0.118), (0.13, 0.128), (0.125, 0.131), (0.119, 0.127), (0.108, 0.062), (0.08, 0.028), (0.0, 0.018)] },
+            // (The earth of a bed keeps its water longer.)
+            PotKind::Ground => &PotDef { name: "BED", radius: 0.15, height: 0.03, colour: 0x4a3427, look: Look::Soil, saucer: false, breathes: 0.6, profile: &[] },
             PotKind::Hanging => &PotDef { name: "HANGING POT", radius: 0.13, height: 0.13, colour: 0xcfc4b0, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.05, 0.002), (0.09, 0.02), (0.118, 0.06), (0.13, 0.118), (0.13, 0.128), (0.125, 0.131), (0.119, 0.127), (0.108, 0.062), (0.08, 0.028), (0.0, 0.018)] },
         }
     }
@@ -66,6 +100,15 @@ impl PotKind {
             PotKind::Blue => 8,
             PotKind::Stone => 12,
             PotKind::Hanging => 9,
+            PotKind::Seedling => 2,
+            PotKind::Bowl => 6,
+            PotKind::Copper => 11,
+            PotKind::Sage => 7,
+            PotKind::Tall => 16,
+            PotKind::Barrel => 20,
+            PotKind::Sunny => 6,
+            PotKind::DarkHanging => 9,
+            PotKind::Ground => 0,
         }
     }
 
@@ -79,7 +122,7 @@ impl PotKind {
     }
 
     pub fn hangs(self) -> bool {
-        self == PotKind::Hanging
+        matches!(self, PotKind::Hanging | PotKind::DarkHanging)
     }
 
     /// How high the soil stands when the pot is so full, 0 to 1.
@@ -102,6 +145,9 @@ pub fn pot(kind: PotKind) -> Pile {
     const SIDES: usize = 44;
     let d = kind.def();
     let mut pile = Pile::new();
+    if kind == PotKind::Ground {
+        return pile;
+    }
     let body = pile.entry(d.look).or_default();
     body.lathe(Vec3::ZERO, d.profile, hex(d.colour), SIDES);
     if d.saucer {
@@ -120,14 +166,17 @@ pub fn pot(kind: PotKind) -> Pile {
 }
 
 /// Crumbly soil in a pot; wet soil is dark.
-pub fn soil(kind: PotKind, full: f32, wet: f32, seed: u32) -> Shape {
+pub fn soil(kind: PotKind, full: f32, wet: f32, mix_of: Mix, seed: u32) -> Shape {
     const RINGS: u32 = 9;
     const SPOKES: u32 = 30;
     let (high, dark) = (kind.soil_height(full), mix(1.0, 0.36, wet.clamp(0.0, 1.0)));
     let (wide, bend) = (kind.inside(high), seed as f32);
-    let brown = hex(0x5a4030) * dark;
+    let earth = mix_of.earth.def();
+    let brown = hex(earth.colour) * dark;
     let height = |x: f32, z: f32| {
         let q = x.hypot(z) / wide;
+        // In a bed it is a small heap that runs out into the earth around it.
+        let high = if kind == PotKind::Ground { high * (1.0 - q * q) + 0.001 } else { high };
         high + (1.0 - q * q) * 0.006 + ((x * 190.0 + bend).sin() * (z * 170.0 + bend * 2.0).sin() + (x * 410.0).sin() * (z * 380.0 + bend).sin()) * 0.0016 * (1.0 - q * 0.4)
     };
     let mut s = Shape::default();
@@ -150,10 +199,14 @@ pub fn soil(kind: PotKind, full: f32, wet: f32, seed: u32) -> Shape {
         }
     }
     let mut dice = Dice::new(seed + 5);
-    for _ in 0..26 {
+    // Crumbs of its own, its grains, and white ones of perlite.
+    const CRUMBS: u32 = 20;
+    const WHITE: f32 = 190.0;
+    let white = (mix_of.perlite * WHITE) as u32;
+    for i in 0..CRUMBS + earth.grains + white {
         let (a, q, k) = (dice.roll() * TAU, dice.roll().sqrt() * wide * 0.9, dice.roll());
         let (x, z) = (a.cos() * q, a.sin() * q);
-        s.ball(Vec3::new(x, height(x, z), z), 0.0012 + k * k * 0.0042, if k > 0.8 { hex(0xc9c2b4) * dark } else { brown }, 7, 0.7);
+        s.ball(Vec3::new(x, height(x, z), z), 0.0012 + k * k * 0.0042, if i < CRUMBS { brown } else if i < CRUMBS + earth.grains { hex(earth.grain) * dark } else { hex(0xf4f2ec) * mix(1.0, dark, 0.3) }, 7, 0.7);
     }
     s
 }
@@ -828,7 +881,7 @@ mod tests {
     fn soil_stays_in_its_pot() {
         for kind in PotKind::ALL {
             for full in [0.05, 0.5, 1.0] {
-                let s = soil(kind, full, 0.5, 3);
+                let s = soil(kind, full, 0.5, Mix::default(), 3);
                 assert!(s.pos.iter().all(|p| p[0].hypot(p[2]) <= kind.def().radius && p[1] < kind.def().height));
             }
             assert!(pot(kind).values().all(|s| !s.is_empty()));

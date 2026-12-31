@@ -67,7 +67,6 @@ pub fn build(commands: &mut Commands, whole: Node) {
                             words(c, Says::MenuValue(i), 18.0, CREAM);
                             words(c, Says::MenuArrow(i), 16.0, QUIET);
                         });
-                        c.spawn((Shows::PadColumn(i), Node { width: px(126.0), ..default() })).with_children(|c| words(c, Says::MenuPad(i), 18.0, LEAF));
                     });
                 });
             }

@@ -108,6 +108,9 @@ impl Play {
             // At the foot of the wall.
             return Ok(((hit.at + hit.normal * GAP).with_y(0.0), turn_to(hit.normal)));
         }
+        if hit.at.y < -0.05 {
+            return Err("IT STANDS INSIDE OR ON THE DECK");
+        }
         if hit.normal.y < 0.0 || hit.at.y > 0.05 {
             return Err("IT STANDS ON THE FLOOR");
         }

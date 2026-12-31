@@ -2,6 +2,7 @@
 //! work at once, say what they did, and are told how the house is after it. Nothing here knows how
 //! that travels; `net.rs` does.
 
+use crate::soils::Earth;
 use crate::{
     house::{House, Room},
     light::Light,
@@ -20,7 +21,7 @@ mod wire;
 pub use wire::rounded;
 
 /// Both sides must speak the same. Raise it whenever a message changes.
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
 /// With the host.
 pub const MOST_PEOPLE: usize = 4;
 /// Letters of a name.
@@ -32,7 +33,7 @@ pub const SEAT_SHIFT: u32 = 24;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
     Put { id: u32, kind: PotKind, at: Vec3 },
-    Soil { id: u32, by: f32 },
+    Soil { id: u32, earth: Earth, by: f32 },
     Water { id: u32, by: f32 },
     Sow { id: u32, species: Species, seed: u32 },
     Lift { id: u32 },
@@ -255,7 +256,8 @@ impl Visiting {
             }
             // A can held over a pot is one long pour, not sixty a second.
             match (self.waiting.last_mut(), &act) {
-                (Some(Act::Soil { id: a, by }), Act::Soil { id: b, by: more }) | (Some(Act::Water { id: a, by }), Act::Water { id: b, by: more }) if a == b => *by += more,
+                (Some(Act::Soil { id: a, earth: of, by }), Act::Soil { id: b, earth, by: more }) if a == b && of == earth => *by += more,
+                (Some(Act::Water { id: a, by }), Act::Water { id: b, by: more }) if a == b => *by += more,
                 _ => self.waiting.push(act),
             }
         }

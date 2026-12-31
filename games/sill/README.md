@@ -1,7 +1,7 @@
 # The Green Thumb
 
 A quiet house with good light, seen in first person. Stand pots on any surface, hang them from the
-ceiling, fill them with soil, sow one of twenty kinds of seed, water them, and watch them grow. What is grown can be sold on the
+ceiling, fill them with one of several soils, sow one of twenty kinds of seed there or in the beds of the yard, water them, and watch them grow. What is grown can be sold on the
 computer in the office, which also orders seeds, pots, soil, shelves, hooks and grow lights. They come in
 a parcel to the front door.
 
@@ -13,11 +13,11 @@ cargo run --release -p sill
 |---|---|---|
 | Walk, look | W A S D, mouse | sticks |
 | Use the tool | click (hold for soil and water) or E | RT |
-| Choose pots, soil, seeds, the can, hands, shelves, hooks or lights | right click or Q: the ring opens; mouse or wheel, click | LB: the ring opens; stick, A or RT |
-| Another kind at once; turn the pot in your hands | wheel, or [ and ] | D-pad left, right |
+| Choose pots, soil, seeds, cans, hands, shelves, hooks or lights | right click or Q: the ring opens; mouse or wheel, click | LB: the ring opens; stick, A or RT |
+| The next of the ten boxes; turn the pot in your hands | wheel, or [ and ] | D-pad left, right |
 | Snapping on or off: pots and shelves line up in rows, pots turn by eighths | V | A |
 | Plant encyclopedia | G or Tab | RB |
-| Straight to a tool | 1 to 6 | |
+| Straight to a box; in the ring: put the thing in that box | 1 to 0 | |
 | Harvest, remove, undo | H, X, Z | X, Y, B |
 | Lamp of this room | F | D-pad up |
 | Faster time | T | D-pad down |
@@ -26,13 +26,24 @@ cargo run --release -p sill
 | Menu | Escape | Start |
 
 These are the usual keys. All of them but Escape, Start, the mouse and the sticks can be changed under
-**CONTROLS** in the menu, which also has the graphics and the sound settings.
+**CONTROLS** in the menu. It shows a keyboard and a mouse with a line from every action to its key, and on a
+second page (Q and E, or LB and RB) a controller. Press a label, then the new key or button.
 
 A minute in the house is a second for you, so a day takes 24 minutes.
 Time stands still while the menu, the ring, the computer, the storage list or the encyclopedia is open; with friends,
 while the host has the menu open. T makes it quicker. How bright a spot is counts: the card beside a pot says so. Plants in the
 dark grow long and pale, dry ones hang and die, and soaked roots suffer too. The lamp in the
-sunroom is one for plants. The can is filled at the kitchen or the bathroom sink.
+sunroom is one for plants. Cans are filled at the kitchen or the bathroom sink, or at a tap in the yard.
+
+**Ten boxes** at the bottom hold what you want at hand; an empty one is your bare hands. In the ring, what you
+are out of is red and says NONE.
+
+**Soils** (`soils.rs`): potting soil suits everything, cactus mix dries quickly, rich compost makes plants grow
+faster, coconut coir stays damp. They do not mix with each other, but perlite can go into any of them, up to
+two fifths: it lets water through and air to the roots. **Cans** (`cans.rs`) differ in what they hold, how
+fast they pour and how wide; each keeps its own water, and one of a kind is enough for the house.
+
+The **yard** can be walked, and seeds go straight into the soil of its beds. Pots stand on the lawn too.
 
 **TUTORIAL** in the menu walks through everything in a house to practise in (`lesson.rs`).
 
@@ -47,7 +58,9 @@ A loading screen comes first: all shaders are made behind it (`scene/ready.rs`),
 ## Money, parcels and the storage room
 
 * The **computer** is in the office. **SELL** lists the harvest and every plant that is fully grown; the
-  pot and its soil stay. The other pages put things in the cart, and the cart orders them.
+  pot and its soil stay. The other pages say how much you HAVE
+  of each thing, and − and + beside it take it out of the cart or put it in; the cart orders them. You sit down
+  for it, and the menu is on the monitor.
 * The parcel is at the **front door** half an hour later (30 seconds). Look at it and open it: what was in
   it is in storage.
 * The **storage room** shows on its racks what there is, and lists it. Pots, seeds, soil and shelves are used up
@@ -81,15 +94,16 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 |---|---|
 | **The rules, without a picture** | |
 | `play.rs` | walking, pots, soil, seeds, water, and how plants fare; `play/guests.rs`: what others do in the house; `play/keep.rs`: the house as text; `play/shelving.rs`, `play/trade.rs`: putting up shelves, and selling, ordering and parcels |
-| `shelves.rs`, `stock.rs` | the kinds of shelves, hooks and lights; what is owned, what it costs, and parcels |
+| `shelves.rs`, `soils.rs`, `cans.rs`, `stock.rs` | the kinds of shelves, hooks and lights, of soil and of cans; what is owned, what it costs, and parcels |
 | `books.rs`, `plants/guide.rs` | what the computer, the storage list and the encyclopedia show |
 | `plants.rs`, `house.rs` (`house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes), where, in what light, and how all of it is shaped |
 | `coop.rs` | several people in one house; `coop/wire.rs`: what they say to one another, as bytes |
-| `chooser.rs` | the ring that everything is chosen from (`scene/ring.rs` draws it) |
+| `chooser.rs`, `bar.rs` | the ring that everything is chosen from (`scene/ring.rs` draws it), and the ten boxes |
 | `lesson.rs`, `film.rs` | the tutorial and the intro |
 | **The game around them** | |
 | `game.rs` | whose house is played in, and going from one to another |
 | `menu.rs`, `settings.rs`, `files.rs`, `keys.rs` | the menu, what can be set, what is kept on disk, and what can be done with which keys |
+| `board.rs` | where the keys, buttons, labels and lines of the controls pages are (`face/board.rs` draws them) |
 | `hands.rs`, `net.rs` | what the player presses, and other players |
 | **What is seen and heard** | |
 | `scene.rs`, `grain.rs`, `folk.rs` | the picture, textures, and other people (`scene/people.rs` moves them); `scene/stores.rs`: shelves, parcels, storage and grow lights |

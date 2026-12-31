@@ -3,7 +3,7 @@
 use super::{Act, Deed, Heard, List, Parcel, Play, REACH, Thing, Wish};
 use crate::{
     house::{House, PARCELS, Solid, enters},
-    plants::Species,
+    plants::{PotKind, Species},
     stock::{CLEARED, DELIVERY, DOORSTEP_HOLDS, MOST_ORDERED, MOST_PARCELS, cost},
 };
 use glam::Vec3;
@@ -40,6 +40,14 @@ impl Play {
     }
 
     pub(super) fn use_thing(&mut self, thing: Thing, w: &Wish) {
+        // There is one chair.
+        if thing == Thing::Computer && self.others.iter().any(|o| o.body.typing) {
+            self.hint = "SOMEBODY IS AT THE COMPUTER".into();
+            if w.used {
+                self.heard.push(Heard::Refuse);
+            }
+            return;
+        }
         self.hint = match thing {
             Thing::Computer => "USE THE COMPUTER",
             Thing::Storage => "SEE WHAT IS IN STORAGE",
@@ -106,6 +114,8 @@ impl Play {
         let dollars = Self::worth(pot)?;
         let species = pot.plant.take()?.species;
         self.stock.earn(dollars);
+        // Out of a bed it takes its place along.
+        self.pots.retain(|p| p.id != id || p.kind != PotKind::Ground);
         Some((species, dollars))
     }
 

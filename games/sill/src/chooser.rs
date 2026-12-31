@@ -3,6 +3,7 @@
 //!
 //! This is where everything is and which is chosen; `scene/ring.rs` draws it.
 
+use crate::{cans::CanKind, soils::Earth};
 use crate::{
     plants::{PotKind, Species},
     play::{DRY, Pick, Play, SOIL_FOR_SEED, Tool},
@@ -48,11 +49,19 @@ impl Group {
             Group::Shelves => fittings(Family::Shelves),
             Group::Hooks => fittings(Family::Hooks),
             Group::Lights => fittings(Family::Lights),
-            _ => Vec::new(),
+            Group::Soil => Earth::ALL.map(Item::Soil).to_vec(),
+            Group::Water => CanKind::ALL.map(Item::Can).to_vec(),
+            Group::Hands => Vec::new(),
         }
     }
 
-    fn at(self) -> usize {
+    /// Whether there is nothing left of all it holds.
+    pub fn is_out(self, p: &Play) -> bool {
+        let items = self.items();
+        !items.is_empty() && items.iter().all(|i| p.stock.count(*i) == 0)
+    }
+
+    pub fn at(self) -> usize {
         Self::ALL.iter().position(|g| *g == self).unwrap_or(0)
     }
 
@@ -131,6 +140,8 @@ impl Chooser {
         let now = match group {
             Group::Pots => Item::Pot(PotKind::ALL[p.pot_kind]),
             Group::Seeds => Item::Seeds(Species::ALL[p.seed_kind]),
+            Group::Soil => Item::Soil(Earth::ALL[p.soil_kind]),
+            Group::Water => Item::Can(CanKind::ALL[p.can_kind]),
             _ => Item::Shelf(ShelfKind::ALL[p.shelf_kind]),
         };
         group.items().iter().position(|i| *i == now).unwrap_or(0)
@@ -146,7 +157,8 @@ impl Chooser {
             Item::Pot(k) => PotKind::ALL.iter().position(|x| *x == k),
             Item::Seeds(s) => Species::ALL.iter().position(|x| *x == s),
             Item::Shelf(k) => ShelfKind::ALL.iter().position(|x| *x == k),
-            Item::Soil => None,
+            Item::Soil(e) => Earth::ALL.iter().position(|x| *x == e),
+            Item::Can(k) => CanKind::ALL.iter().position(|x| *x == k),
         });
         Pick { tool: self.group.tool(), kind }
     }
@@ -230,9 +242,9 @@ impl Chooser {
         let Some(item) = self.item() else {
             let (name, about) = match self.group {
                 Group::Pots => ("POTS", "SET ONE OUT, THEN FILL IT WITH SOIL".into()),
-                Group::Soil => ("SOIL", format!("{:.0} LITRES LEFT, TO FILL A POT WITH", p.stock.soil)),
+                Group::Soil => ("SOIL", "SOILS TO FILL A POT WITH, AND PERLITE TO MIX IN".into()),
                 Group::Seeds => ("SEEDS", format!("{} PLANTS TO GROW", Species::ALL.len())),
-                Group::Water => ("WATERING CAN", format!("{:.0}% FULL. FILL IT AT A TAP", p.can * 100.0)),
+                Group::Water => ("WATERING CANS", "FILL THEM AT A TAP, INSIDE OR IN THE YARD".into()),
                 Group::Hands => ("HANDS", "MOVE POTS AND SHELVES, HARVEST".into()),
                 Group::Shelves => ("SHELVES", "TO STAND POTS ON".into()),
                 Group::Hooks => ("HOOKS", "TO HANG POTS FROM, INSIDE".into()),
@@ -242,6 +254,8 @@ impl Chooser {
         };
         let left = match p.stock.count(item) {
             0 => "NONE LEFT: ORDER MORE ON THE COMPUTER".to_string(),
+            _ if matches!(item, Item::Soil(_)) => format!("{} LEFT", p.stock.amount(item)),
+            _ if matches!(item, Item::Can(_)) => format!("{:.0}% FULL", if let Item::Can(k) = item { p.full(k) * 100.0 } else { 0.0 }),
             n => format!("{n} LEFT"),
         };
         let (name, about) = match item {
@@ -252,7 +266,8 @@ impl Chooser {
             }
             Item::Seeds(s) => (s.def().name, format!("{}.  ABOUT {} DAYS", s.def().likes, s.def().days)),
             Item::Shelf(k) => (k.def().name, k.def().about.into()),
-            Item::Soil => ("SOIL", String::new()),
+            Item::Soil(e) => (e.def().name, e.def().about.into()),
+            Item::Can(k) => (k.def().name, k.def().about.into()),
         };
         (name.into(), format!("{left}.  {about}"))
     }
@@ -270,7 +285,7 @@ mod tests {
     use crate::{game::Home, testing::{home, look_from}};
     use glam::Vec3;
 
-    const ALL_THERE_IS: usize = 3 + PotKind::ALL.len() + Species::ALL.len() + ShelfKind::ALL.len();
+    const ALL_THERE_IS: usize = 1 + Earth::ALL.len() + CanKind::ALL.len() + PotKind::ALL.len() + Species::ALL.len() + ShelfKind::ALL.len();
 
     /// Straight to a thing: with the mouse out through its wedge, and with a stick by way of a press.
     #[test]
@@ -353,7 +368,7 @@ mod tests {
             for inside in std::iter::once(None).chain((0..group.items().len()).map(Some)) {
                 let c = Chooser { group, inside, pointer: Vec2::ZERO };
                 let (name, about) = c.says(&p);
-                assert!(!name.is_empty() && !about.is_empty() && about.len() < 90, "{about}");
+                assert!(!name.is_empty() && !about.is_empty() && about.len() < 110, "{about}");
                 let mut round = c;
                 for _ in 0..if inside.is_some() { group.items().len() } else { Group::ALL.len() } {
                     round.step(1);

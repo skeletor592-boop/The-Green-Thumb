@@ -10,16 +10,19 @@ use bevy::{prelude::*, ui::FocusPolicy};
 use oz_shell::fit::DRAWN_FOR;
 
 /// Tabs there may be.
-pub const MOST_TABS: usize = 5;
+pub const MOST_TABS: usize = 6;
 /// Where the page is, in pixels of a window of the size it is drawn for.
 const LEFT: f32 = 140.0;
 const TOP: f32 = 40.0;
 const WIDE: f32 = DRAWN_FOR.x - LEFT * 2.0;
 const HIGH: f32 = 640.0;
+/// How large it is: it has to fit on the computer's screen (`scene/seat.rs`).
+#[cfg(test)]
+pub const PAGE: Vec2 = Vec2::new(WIDE, HIGH);
 const GAP: f32 = 8.0;
 const HEAD: f32 = 96.0;
 const FOOT: f32 = 48.0;
-const LIST: f32 = 440.0;
+const LIST: f32 = 540.0;
 const WINDOW: f32 = 156.0;
 const LINE: f32 = 36.0;
 
@@ -42,6 +45,12 @@ fn plate(left: f32, top: f32, wide: f32, high: f32) -> Node {
 fn button(c: &mut ChildSpawnerCommands, click: Click, shows: Shows, says: Says) {
     let node = Node { padding: UiRect::axes(px(16.0), px(8.0)), border_radius: BorderRadius::all(px(8.0)), ..default() };
     c.spawn((shows, Presses(click), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, says, 16.0, CREAM));
+}
+
+/// A small button beside a line: one less, or one more.
+fn step(c: &mut ChildSpawnerCommands, click: Click, says: Says) {
+    let node = Node { width: px(30.0), height: px(28.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(px(6.0)), ..default() };
+    c.spawn((Presses(click), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, says, 18.0, CREAM));
 }
 
 pub fn build(commands: &mut Commands) {
@@ -70,7 +79,14 @@ pub fn build(commands: &mut Commands) {
                     let line = between(Node { width: Val::Percent(100.0), height: px(LINE), padding: UiRect::axes(px(10.0), px(0.0)), border_radius: BorderRadius::all(px(7.0)), ..default() });
                     c.spawn((Shows::BookLine(i), Presses(Click::Line(i)), Interaction::None, FocusPolicy::Block, line, BackgroundColor(Color::NONE))).with_children(|c| {
                         words(c, Says::BookLine(i), 16.0, CREAM);
-                        words(c, Says::BookPrice(i), 16.0, CREAM);
+                        c.spawn(Node { column_gap: px(12.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
+                            words(c, Says::BookPrice(i), 16.0, CREAM);
+                            c.spawn((Shows::BookSteps(i), Node { column_gap: px(4.0), align_items: AlignItems::Center, ..default() })).with_children(|c| {
+                                step(c, Click::Fewer(i), Says::BookLess);
+                                c.spawn(Node { width: px(24.0), justify_content: JustifyContent::Center, ..default() }).with_children(|c| words(c, Says::BookWant(i), 16.0, CREAM));
+                                step(c, Click::More(i), Says::BookMoreOf);
+                            });
+                        });
                     });
                 }
                 c.spawn(Node { padding: UiRect::axes(px(10.0), px(5.0)), ..default() }).with_children(|c| words(c, Says::BookMore, 13.0, QUIET));
@@ -83,7 +99,6 @@ pub fn build(commands: &mut Commands) {
             words(c, Says::BookText, 15.0, CREAM);
             c.spawn(Node { position_type: PositionType::Absolute, left: px(18.0), bottom: px(14.0), column_gap: px(10.0), ..default() }).with_children(|c| {
                 button(c, Click::Does, Shows::BookDoes, Says::BookDoes);
-                button(c, Click::Less, Shows::BookCount, Says::BookLess);
             });
         });
         c.spawn((between(plate(LEFT, TOP + HIGH - FOOT, WIDE, FOOT)), BackgroundColor(PAPER))).with_children(|c| {
@@ -102,11 +117,16 @@ pub fn point(mut game: ResMut<Game>, all: Query<(&Presses, &Interaction), Change
     let Some(book) = &mut game.book else { return };
     let many = book.lines(&game.play, &game.cart).len();
     for (Presses(what), now) in &all {
-        let what = if let Click::Line(i) = what { Click::Line(book.top + i) } else { *what };
+        let what = match *what {
+            Click::Line(i) => Click::Line(book.top + i),
+            Click::Fewer(i) => Click::Fewer(book.top + i),
+            Click::More(i) => Click::More(book.top + i),
+            other => other,
+        };
         match now {
             Interaction::None => {}
             Interaction::Hovered => {
-                if let Click::Line(i) = what && i < many && !game.pad {
+                if let Click::Line(i) | Click::Fewer(i) | Click::More(i) = what && i < many && !game.pad {
                     book.choose(i);
                 }
             }
@@ -123,8 +143,10 @@ pub fn light(game: Res<Game>, mut all: Query<(&Presses, &Interaction, &mut Backg
         let want = match what {
             Click::Line(i) if book.top + i == book.row => CLAY,
             Click::Tab(i) if *i == book.tab => CLAY,
-            Click::Does | Click::Less if on => CLAY,
-            Click::Does | Click::Less => TROUGH,
+            Click::Does if on => CLAY,
+            // (On the line that is chosen they would not be seen in its colour.)
+            Click::Fewer(_) | Click::More(_) if on => LEAF.with_alpha(0.75),
+            Click::Does | Click::Fewer(_) | Click::More(_) => TROUGH,
             _ if on => TROUGH,
             _ => Color::NONE,
         };

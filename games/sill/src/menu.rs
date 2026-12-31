@@ -12,7 +12,7 @@ use bevy::prelude::*;
 use oz_input::actions::{Action, ActionMap};
 
 /// The most rows any page has.
-pub const MOST_ROWS: usize = 6 + Do::ALL.len();
+pub const MOST_ROWS: usize = 24;
 /// How many stand under one another before a new column begins.
 pub const COLUMN: usize = 15;
 /// The most a list that drops down can hold.
@@ -28,7 +28,9 @@ pub enum Page {
     Coop,
     Graphics,
     Sound,
+    /// The controls, on a picture of a keyboard and on one of a controller.
     Controls,
+    Pad,
 }
 
 /// What a save file is chosen for.
@@ -49,8 +51,14 @@ impl Page {
             Page::Coop => "CO-OP",
             Page::Graphics => "GRAPHICS",
             Page::Sound => "SOUND",
-            Page::Controls => "CONTROLS",
+            Page::Controls => "KEYBOARD AND MOUSE",
+            Page::Pad => "CONTROLLER",
         }
+    }
+
+    /// Whether its rows are labels around a picture, not a list.
+    pub fn pictured(self) -> bool {
+        matches!(self, Page::Controls | Page::Pad)
     }
 }
 
@@ -105,13 +113,15 @@ pub enum Row {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fixed {
+    /// (On a controller only: the keys for it can be changed.)
+    Walk,
     Look,
     Menu,
 }
 
 impl Row {
     /// Whether left and right change it.
-    fn turns(self) -> bool {
+    pub fn turns(self) -> bool {
         self.slides() || matches!(self, Row::LookSpeed | Row::Upside)
     }
 
@@ -147,6 +157,8 @@ impl Row {
             Row::Open(Page::Coop) => "CO-OP".into(),
             Row::Open(Page::Graphics) => "GRAPHICS SETTINGS".into(),
             Row::Open(Page::Sound) => "SOUND SETTINGS".into(),
+            Row::Open(Page::Pad) => "CONTROLLER PAGE".into(),
+            Row::Open(_) if g.page == Page::Pad => "KEYBOARD PAGE".into(),
             Row::Open(_) => "CONTROLS".into(),
             Row::Lesson => "TUTORIAL".into(),
             Row::SkipStep => "SKIP THIS STEP".into(),
@@ -172,6 +184,7 @@ impl Row {
             Row::LookSpeed => "LOOK SPEED".into(),
             Row::Upside => "INVERT LOOK".into(),
             Row::Bind(what) => what.title().into(),
+            Row::Always(Fixed::Walk) => "WALK".into(),
             Row::Always(Fixed::Look) => "LOOK AROUND".into(),
             Row::Always(Fixed::Menu) => "MENU".into(),
             Row::Defaults => "RESET CONTROLS".into(),
@@ -209,6 +222,7 @@ impl Row {
                 let names: Vec<String> = [0, 1].into_iter().filter_map(|slot| g.settings.binds.key(what, slot)).map(|b| b.name()).collect();
                 if names.is_empty() { "NONE".into() } else { names.join(" / ") }
             }
+            Row::Always(Fixed::Walk) => String::new(),
             Row::Always(Fixed::Look) => "MOUSE".into(),
             Row::Always(Fixed::Menu) => "ESC".into(),
             Row::Join | Row::Called if g.typing == Some(self) => {
@@ -224,12 +238,18 @@ impl Row {
         }
     }
 
-    /// The same on a controller, beside the keys.
+    /// Whether it waits for its new key.
+    pub fn is_heard(self, g: &Game) -> bool {
+        matches!(self, Row::Bind(what) if g.listening == Some(what))
+    }
+
+    /// The same on a controller.
     pub fn pad_value(self, g: &Game) -> String {
         match self {
-            Row::Bind(what) if g.listening == Some(what) => "OR A BUTTON".into(),
+            Row::Bind(what) if g.listening == Some(what) => "PRESS A BUTTON".into(),
             Row::Bind(Do::Forward | Do::Back | Do::Left | Do::Right) => "LEFT STICK".into(),
             Row::Bind(what) => g.settings.binds.pad(what).map_or("-", |b| g.family.label(b)).into(),
+            Row::Always(Fixed::Walk) => "LEFT STICK".into(),
             Row::Always(Fixed::Look) => "RIGHT STICK".into(),
             Row::Always(Fixed::Menu) => g.family.label(GamepadButton::Start).into(),
             _ => String::new(),
@@ -327,7 +347,16 @@ impl Game {
             },
             Page::Graphics => vec![Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::View, Row::Brightness, Row::IntroFirst, Row::Back],
             Page::Sound => vec![Row::Master, Row::Effects, Row::Nature, Row::Back],
-            Page::Controls => [Row::LookSpeed, Row::Upside].into_iter().chain(Do::ALL.iter().map(|d| Row::Bind(*d))).chain([Row::Always(Fixed::Look), Row::Always(Fixed::Menu), Row::Defaults, Row::Back]).collect(),
+            Page::Controls => Do::ALL.iter().map(|d| Row::Bind(*d)).chain([Row::Always(Fixed::Look), Row::Always(Fixed::Menu), Row::LookSpeed, Row::Upside, Row::Defaults, Row::Open(Page::Pad), Row::Back]).collect(),
+            Page::Pad => {
+                // (Walking is always the stick. Boxes have no button, unless somebody gave them one.)
+                let own = |d: &Do| match d {
+                    Do::Forward | Do::Back | Do::Left | Do::Right => false,
+                    Do::Box(_) => self.settings.binds.pad(*d).is_some(),
+                    _ => true,
+                };
+                Do::ALL.iter().copied().filter(own).map(Row::Bind).chain([Row::Always(Fixed::Walk), Row::Always(Fixed::Look), Row::Always(Fixed::Menu), Row::LookSpeed, Row::Upside, Row::Defaults, Row::Open(Page::Controls), Row::Back]).collect()
+            }
         }
     }
 
@@ -339,7 +368,11 @@ impl Game {
             self.paused = !self.can_play();
             return;
         }
-        let from = if self.page == Page::Files(Why::New) { Row::New } else { Row::Open(self.page) };
+        let from = match self.page {
+            Page::Files(Why::New) => Row::New,
+            Page::Pad => Row::Open(Page::Controls),
+            page => Row::Open(page),
+        };
         self.page = Page::Main;
         self.row = self.rows().iter().position(|r| *r == from).unwrap_or(0);
     }
@@ -348,10 +381,24 @@ impl Game {
     pub fn choose(&mut self, down: i32, right: i32) {
         let many = self.rows().len() as i32;
         self.sure = false;
+        if self.page.pictured() {
+            let labels = crate::board::labels(&self.rows(), self);
+            self.row = crate::board::next(&labels, self.row, Vec2::new(right as f32, down as f32));
+            return;
+        }
         if right != 0 && many <= COLUMN as i32 {
             return;
         }
         self.row = if right == 0 { (self.row as i32 + down).rem_euclid(many) } else { (self.row as i32 + right * COLUMN as i32).clamp(0, many - 1) } as usize;
+    }
+
+    /// From one page of the controls to the other. Nothing on any other page.
+    pub fn turn_page(&mut self, home: &Home) {
+        match self.page {
+            Page::Controls => self.open_page(Page::Pad, home),
+            Page::Pad => self.open_page(Page::Controls, home),
+            _ => {}
+        }
     }
 
     /// Whether left and right change the chosen row.
@@ -392,6 +439,8 @@ impl Game {
                 }
             }
             Row::File(slot) => self.press_file(slot, sure, home),
+            // The controls open on what is in the hand.
+            Row::Open(Page::Controls) if self.page == Page::Main && self.pad => self.open_page(Page::Pad, home),
             Row::Open(page) => self.open_page(page, home),
             Row::Lesson => self.begin_lesson(home),
             Row::SkipStep => {

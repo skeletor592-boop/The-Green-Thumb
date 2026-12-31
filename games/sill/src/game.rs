@@ -61,6 +61,8 @@ pub struct Game {
     pub click: Option<Click>,
     /// What is about to be ordered.
     pub cart: List,
+    /// How far the player has sat down at the computer: from 0, standing, to 1, reading.
+    pub seat: f32,
     /// The menu is up, which page of it, and which row is chosen.
     pub paused: bool,
     pub page: Page,
@@ -106,7 +108,9 @@ pub enum Click {
     Line(usize),
     /// The button that says what the chosen line does.
     Does,
-    Less,
+    /// The buttons beside a line: one less in the cart, and one more.
+    Fewer(usize),
+    More(usize),
 }
 
 /// Whether somebody else is in the house, or the player in theirs.
@@ -174,6 +178,7 @@ impl Game {
             nav: UiNav::default(),
             click: None,
             cart: List::new(),
+            seat: 0.0,
             paused: true,
             page: Page::Main,
             row: 0,
@@ -206,6 +211,17 @@ impl Game {
     /// Whether nothing is before the player's eyes but the house, and their hands are free to act.
     pub fn hands_free(&self) -> bool {
         !self.paused && self.chooser.is_none() && self.book.is_none()
+    }
+
+    /// Near enough to the computer's screen to read what is on it.
+    pub fn seated(&self) -> bool {
+        const NEAR: f32 = 0.97;
+        self.seat >= NEAR
+    }
+
+    /// The book whose page can be seen: that of the computer is on its screen, and has to be sat down to.
+    pub fn reads(&self) -> Option<&Reading> {
+        self.book.as_ref().filter(|b| !self.paused && (b.book != Book::Computer || self.seated()))
     }
 
     /// Whether the clock stands still: the menu stops it only for somebody who is alone.
@@ -338,11 +354,18 @@ impl Game {
     /// with everything else that was done.
     fn read_on(&mut self) {
         match self.play.called {
-            Some(Thing::Computer) => self.book = Some(Reading::open(Book::Computer)),
+            Some(Thing::Computer) => {
+                self.book = Some(Reading::open(Book::Computer));
+                self.play.heard.push(Heard::Sit);
+            }
             Some(Thing::Storage) => self.book = Some(Reading::open(Book::Storage)),
             _ => {}
         }
-        let (mut nav, click) = (std::mem::take(&mut self.nav), self.click.take());
+        let (mut nav, mut click) = (std::mem::take(&mut self.nav), self.click.take());
+        if self.reads().is_none() {
+            // Nothing is chosen before it can be seen. But whoever sits down can get up at once.
+            (nav, click) = (UiNav { back: nav.back, alt: nav.alt, ..default() }, None);
+        }
         if let Some(mut book) = self.book.take() {
             match click {
                 Some(Click::Tab(i)) if i < book.book.tabs().len() => {
@@ -351,17 +374,25 @@ impl Game {
                 }
                 Some(Click::Line(i)) if i < book.lines(&self.play, &self.cart).len() => {
                     book.choose(i);
-                    nav.accept = true;
+                    // (In the shop there are buttons for what goes into the cart.)
+                    nav.accept = book.steps(book.chosen(&self.play, &self.cart), &self.cart).is_none();
                 }
                 Some(Click::Does) => nav.accept = true,
-                Some(Click::Less) => nav.left = true,
+                Some(Click::Fewer(i) | Click::More(i)) if i < book.lines(&self.play, &self.cart).len() => {
+                    book.choose(i);
+                    (nav.left, nav.right) = (matches!(click, Some(Click::Fewer(_))), matches!(click, Some(Click::More(_))));
+                }
                 _ => {}
             }
             if book.turn(&nav, &mut self.play, &mut self.cart) {
                 self.book = Some(book);
             }
         }
+        let sat = self.play.typing;
         self.play.typing = self.book.as_ref().is_some_and(|b| b.book == Book::Computer);
+        if sat && !self.play.typing {
+            self.play.heard.push(Heard::Sit);
+        }
     }
 
     /// What to press for something, in the words of the device in use.

@@ -63,10 +63,10 @@ fn every_page_fits_and_has_a_way_back() {
     g.coop.found = vec![Near { name: "A".into(), people: 1, address: "x".into() }; 9];
     for state in [Company::Alone, Company::HostingOnline, Company::HostingLocal, Company::Joining, Company::Visiting] {
         g.coop.state = state;
-        for page in [Page::Main, Page::Files(Why::New), Page::Files(Why::Save), Page::Files(Why::Load), Page::Coop, Page::Graphics, Page::Sound, Page::Controls] {
+        for page in [Page::Main, Page::Files(Why::New), Page::Files(Why::Save), Page::Files(Why::Load), Page::Coop, Page::Graphics, Page::Sound, Page::Controls, Page::Pad] {
             g.page = page;
             let rows = g.rows();
-            assert!(rows.len() <= MOST_ROWS && (page == Page::Controls || rows.len() <= COLUMN), "{page:?}");
+            assert!(if page.pictured() { rows.len() <= crate::board::MOST_LABELS } else { rows.len() <= MOST_ROWS.min(COLUMN) }, "{page:?}");
             assert_eq!(*rows.last().expect("one"), if page == Page::Main { Row::Exit } else { Row::Back });
             assert!(rows.iter().all(|r| !r.title(&g).is_empty()), "{page:?} {rows:?}");
         }

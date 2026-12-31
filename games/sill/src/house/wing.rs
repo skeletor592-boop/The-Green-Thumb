@@ -159,7 +159,9 @@ impl House {
             h.solid(v(lo.x, 0.0, lo.y), v(hi.x, RAIL, hi.y), TRIM, Is::Slight);
         };
         fence(self, Vec2::new(13.1, 1.86), Vec2::new(13.66, 1.91));
-        fence(self, Vec2::new(13.74, 1.865), Vec2::new(14.66, 1.905));
+        // The gate stands open, out over the step.
+        fence(self, Vec2::new(13.68, 0.96), Vec2::new(13.72, 1.84));
+        self.doorways.push(Doorway { lo: Vec2::new(13.75, 1.2), hi: Vec2::new(14.65, 2.6) });
         fence(self, Vec2::new(14.74, 1.86), Vec2::new(15.5, 1.91));
         fence(self, Vec2::new(15.5, 1.91), Vec2::new(15.55, 3.9));
         for (x, z) in [(13.7, 1.885), (14.7, 1.885), (15.525, 1.885)] {

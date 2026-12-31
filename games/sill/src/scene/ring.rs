@@ -11,6 +11,7 @@ use crate::{
     play::Tool,
     shape::{Look, Shape, smooth},
     shelves::ShelfKind,
+    soils::Mix,
     stock::Item,
 };
 use bevy::{light::NotShadowCaster, prelude::*, window::PrimaryWindow};
@@ -21,6 +22,8 @@ const NEAR: f32 = 0.45;
 /// Before that, everything is laid out this far away, and the arc ends so far out.
 const AWAY: f32 = -0.55;
 const RIM: f32 = 0.252;
+/// How far from the middle of the screen the arc ends, as a part of half its height, once it is open.
+pub const SEEN_RIM: f32 = 0.741;
 /// The angle of view it is laid out for, in radians.
 const VIEW: f32 = 1.06;
 /// How large things are on a wedge that holds one, on one that holds several, and in the arc.
@@ -34,6 +37,10 @@ const CHOSEN: f32 = 1.28;
 /// Radians a second.
 const TURNS: f32 = 1.3;
 /// For a light held close by, in lumens.
+/// Metres from the eye to a thing in a book, and to what it is shown before: nearer than the
+/// computer's screen ever is.
+const BEFORE: f32 = 0.13;
+pub const BEHIND: f32 = 0.17;
 const GLEAM: f32 = 4_800.0;
 /// Half the gap between two plates, and how wide their edges are.
 const GAP: f32 = 0.0016;
@@ -112,20 +119,38 @@ fn grown(species: Species) -> Pile {
     let ground = |_: Vec3| -1.0;
     let mut pile = plants::plant(&State { species, age: 1.0, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: high, rim: kind.def().height, wide: kind.inside(high), toward: Vec3::Z, ground: &ground });
     let mut add = |look: Look, shape: Shape| pile.entry(look).or_default().join(shape);
-    add(Look::Soil, plants::soil(kind, 1.0, 0.8, 5));
+    add(Look::Soil, plants::soil(kind, 1.0, 0.8, Mix::default(), 5));
     for (look, shape) in plants::pot(kind) {
         add(look, shape);
     }
     pile
 }
 
+/// What a box at the bottom of the screen shows of a thing.
+pub fn picture_of(what: Item) -> Vec<Shape> {
+    let Sized { pile, glow } = thing(what);
+    pile.into_values().chain(glow).collect()
+}
+
 fn thing(item: Item) -> Sized {
     match item {
         Item::Pot(k) => Sized::new(pot(k), None),
         Item::Seeds(s) => Sized::new(grown(s), None),
-        Item::Soil => Sized::new(super::stores::bag(), None),
+        Item::Soil(e) => Sized::new(upright(super::stores::bag(e)), None),
+        Item::Can(k) => Sized::new(k.pile(), None),
         Item::Shelf(k) => Sized::new(paler(k.pile(0)), k.shine(0)),
     }
+}
+
+/// Something flat, set up so that its front is seen.
+fn upright(mut pile: Pile) -> Pile {
+    let up = Quat::from_rotation_x(1.15);
+    for shape in pile.values_mut() {
+        for p in shape.pos.iter_mut().chain(&mut shape.nor) {
+            *p = (up * Vec3::from_array(*p)).to_array();
+        }
+    }
+    pile
 }
 
 /// Iron would not be seen before a dark plate.
@@ -253,7 +278,7 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, eye: 
     for item in Item::all() {
         let e = commands.spawn((InBook(item), Transform::default(), Visibility::Hidden, ChildOf(eye))).id();
         parts(commands, meshes, kit, e, thing(item));
-        commands.spawn((PointLight { color: Color::srgb(1.0, 0.95, 0.88), intensity: GLEAM * 0.05, range: 0.8, radius: 0.03, shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.6, 1.2, 1.9), ChildOf(e)));
+        commands.spawn((PointLight { color: Color::srgb(1.0, 0.95, 0.88), intensity: GLEAM * 0.055, range: 0.8, radius: 0.03, shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.6, 1.2, 1.9), ChildOf(e)));
     }
     for (group, kind, (plate, edge), mark) in plates {
         let hidden = if kind.is_some() { Visibility::Hidden } else { Visibility::Inherited };
@@ -299,6 +324,11 @@ pub fn sway(
             it.chosen = 0.0;
             continue;
         }
+        // Nothing is left of it: a red plate, and the thing small upon it.
+        let out_of = match it.kind {
+            Some((k, _)) => Group::ALL[it.group].items().get(k).is_some_and(|i| game.play.stock.count(*i) == 0),
+            None => Group::ALL[it.group].is_out(&game.play),
+        };
         it.chosen += (chosen as u8 as f32 - it.chosen) * (1.0 - (-16.0 * dt).exp());
         // Things in the arc slide out from behind the ring.
         let slide = if it.kind.is_some() { 0.8 + 0.2 * out } else { 1.0 };
@@ -307,7 +337,7 @@ pub fn sway(
                 place.scale = Vec3::new(slide, slide, 1.0);
                 if let Some(mut material) = material.filter(|_| it.part == Part::Plate) {
                     // (The wedge stays lit while one of its things is chosen.)
-                    let want = if chosen || own && it.kind.is_none() { &kit.plate_lit } else { &kit.plate };
+                    let want = if out_of { &kit.plate_out } else if chosen || own && it.kind.is_none() { &kit.plate_lit } else { &kit.plate };
                     if material.0 != *want {
                         material.0 = want.clone();
                     }
@@ -319,7 +349,8 @@ pub fn sway(
                     None => way(wedge(it.group)) * (HOLE + WEDGES) * 0.5 * RIM + aside,
                 };
                 let turn = if chosen { time.elapsed_secs() * TURNS } else { 0.5 };
-                let size = size * (1.0 + (CHOSEN - 1.0) * it.chosen);
+                const LESS: f32 = 0.72;
+                let size = size * (1.0 + (CHOSEN - 1.0) * it.chosen) * if out_of { LESS } else { 1.0 };
                 // Before the plates, and so a little further in to be seen in the middle of them.
                 const NEARER: f32 = AWAY / (AWAY - 0.03);
                 let at = at * NEARER;
@@ -339,18 +370,17 @@ pub fn show(
     mut all: Query<(&InBook, &mut Transform, &mut Visibility), Without<Behind>>,
     mut behind: Query<(&mut Transform, &mut Visibility), With<Behind>>,
 ) {
-    let book = game.book.as_ref().filter(|_| !game.paused);
+    let book = game.reads();
     let shown = book.and_then(|b| b.shows(&game.play, &game.cart));
     let Ok(window) = windows.single() else { return };
     // So near that nothing comes between; and from the pixels of the page to metres there.
-    const FAR: f32 = 0.2;
-    let per = (game.settings.picture.view.to_radians() * 0.5).tan() * FAR * 2.0 * scale.0 / window.height().max(1.0);
+    let per = (game.settings.picture.view.to_radians() * 0.5).tan() * BEFORE * 2.0 * scale.0 / window.height().max(1.0);
     let middle = Vec3::new(PICTURE.min.x + PICTURE.max.x, -PICTURE.min.y - PICTURE.max.y, 0.0) * 0.5 * per;
     for (mut place, mut seen) in &mut behind {
         seen.set_if_neq(if book.is_some() { Visibility::Inherited } else { Visibility::Hidden });
         // Further away it has to be larger, to be as large.
-        const BACK: f32 = 1.4;
-        *place = Transform::from_translation((middle - Vec3::Z * FAR) * BACK).with_scale((PICTURE.size() * per * BACK).extend(1.0));
+        const BACK: f32 = BEHIND / BEFORE;
+        *place = Transform::from_translation((middle - Vec3::Z * BEFORE) * BACK).with_scale((PICTURE.size() * per * BACK).extend(1.0));
     }
     for (of, mut place, mut seen) in &mut all {
         if shown != Some(of.0) {
@@ -358,6 +388,6 @@ pub fn show(
             continue;
         }
         seen.set_if_neq(Visibility::Inherited);
-        *place = Transform::from_translation(middle - Vec3::Z * FAR).with_rotation(Quat::from_rotation_x(0.26) * Quat::from_rotation_y(time.elapsed_secs() * TURNS * 0.4)).with_scale(Vec3::splat(IN_BOOK * per));
+        *place = Transform::from_translation(middle - Vec3::Z * BEFORE).with_rotation(Quat::from_rotation_x(0.26) * Quat::from_rotation_y(time.elapsed_secs() * TURNS * 0.4)).with_scale(Vec3::splat(IN_BOOK * per));
     }
 }

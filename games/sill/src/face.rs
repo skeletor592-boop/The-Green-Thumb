@@ -1,10 +1,15 @@
 //! Everything that is written: the clock, the tools, what to do next, how a plant is, and who
 //! somebody is. The menu is in `face/menu.rs`, and all the words in `face/texts.rs`.
 
+mod bar;
+mod board;
 mod books;
+mod left;
 mod menu;
 mod texts;
 
+#[cfg(test)]
+pub use books::PAGE;
 pub use books::PICTURE;
 pub use menu::Pressed;
 
@@ -37,8 +42,9 @@ enum Says {
     Money,
     Place,
     News,
+    /// How fast time goes, for a moment after that was changed.
+    Chevrons,
     Hint,
-    Kinds,
     Likes,
     CardName,
     CardStage,
@@ -50,7 +56,9 @@ enum Says {
     MenuTitle,
     MenuRow(usize),
     MenuValue(usize),
-    MenuPad(usize),
+    /// A label on the picture of the controls, and the key that it leads to.
+    BoardName(usize),
+    BoardKey(usize),
     MenuArrow(usize),
     Pick(usize),
     MenuNote,
@@ -75,6 +83,9 @@ enum Says {
     BookText,
     BookDoes,
     BookLess,
+    BookMoreOf,
+    /// How many of a line are in the cart.
+    BookWant(usize),
     BookSaid,
     BookHelp,
 }
@@ -97,13 +108,17 @@ enum Shows {
     MenuRow(usize),
     /// A slider, for the rows that have one.
     Slider(usize),
-    /// The column for a controller's buttons.
-    PadColumn(usize),
+    /// The pages of the controls, and the two pictures.
+    Board,
+    Keyboard,
+    Controller,
     Picks,
     Pick(usize),
     Lesson,
     /// What is in the hand, and what is being chosen in its stead.
     Held,
+    /// What can be done with what is looked at.
+    Hint,
     Offer,
     News,
     Card,
@@ -112,7 +127,7 @@ enum Shows {
     BookLine(usize),
     BookDoes,
     /// To take one out of the cart again.
-    BookCount,
+    BookSteps(usize),
     /// Only for a pot with a plant in it.
     Bar(bool),
 }
@@ -131,6 +146,11 @@ fn words(c: &mut ChildSpawnerCommands, says: Says, size: f32, colour: Color) {
     // A shadow under it, to be read over a bright window as well.
     let shadow = TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.0, 0.0, 0.75) };
     c.spawn((says, Text::new(""), TextFont::from_font_size(size), TextColor(colour), TextLayout::justify(Justify::Left), shadow));
+}
+
+/// Writing that changes by itself, with the same shadow.
+fn words_node(size: f32, colour: Color) -> impl Bundle {
+    (Text::new(""), TextFont::from_font_size(size), TextColor(colour), TextShadow { offset: Vec2::splat(1.5), color: Color::srgba(0.0, 0.0, 0.0, 0.85) })
 }
 
 fn column(gap: f32) -> Node {
@@ -152,7 +172,10 @@ fn build(mut commands: Commands) {
             words(c, Says::Money, 18.0, LEAF);
         });
         c.spawn((Shows::News, Node { position_type: PositionType::Absolute, left: px(0.0), right: px(0.0), top: px(18.0), justify_content: JustifyContent::Center, ..default() })).with_children(|c| {
-            c.spawn((Node { padding: UiRect::axes(px(16.0), px(9.0)), border_radius: BorderRadius::all(px(8.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::News, 17.0, CREAM));
+            c.spawn((Node { padding: UiRect::axes(px(16.0), px(9.0)), border_radius: BorderRadius::all(px(8.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| {
+                words(c, Says::News, 17.0, CREAM);
+                words(c, Says::Chevrons, 34.0, LEAF);
+            });
         });
         // The tutorial, under where the news stands.
         c.spawn((Shows::Lesson, Node { position_type: PositionType::Absolute, left: px(0.0), right: px(0.0), top: px(68.0), justify_content: JustifyContent::Center, ..default() })).with_children(|c| {
@@ -163,13 +186,18 @@ fn build(mut commands: Commands) {
             });
         });
         card(c);
-        c.spawn(across(158.0)).with_children(|c| words(c, Says::Hint, 18.0, CREAM));
-        c.spawn(across(132.0)).with_children(|c| words(c, Says::Kinds, 17.0, LEAF));
-        c.spawn(across(110.0)).with_children(|c| words(c, Says::Likes, 14.0, CREAM));
-        c.spawn((Shows::Held, across(46.0))).with_children(|c| {
-            c.spawn((Node { padding: UiRect::axes(px(20.0), px(11.0)), border_radius: BorderRadius::all(px(10.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::ToolName, 18.0, CREAM));
+        // What can be done here, on a plate: over a bright lawn it could not be read else.
+        c.spawn((Shows::Hint, across(bar::OVER + 38.0))).with_children(|c| {
+            c.spawn((Node { align_items: AlignItems::Center, padding: UiRect::axes(px(16.0), px(6.0)), border_radius: BorderRadius::all(px(8.0)), ..column(2.0) }, BackgroundColor(PLATE))).with_children(|c| {
+                words(c, Says::Hint, 18.0, CREAM);
+                words(c, Says::Likes, 14.0, CREAM);
+            });
         });
-        c.spawn((Shows::Offer, across(44.0))).with_children(|c| {
+        c.spawn((Shows::Held, across(bar::OVER))).with_children(|c| {
+            c.spawn((Node { padding: UiRect::axes(px(12.0), px(3.0)), border_radius: BorderRadius::all(px(7.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::ToolName, 17.0, CREAM));
+        });
+        bar::build(c);
+        c.spawn((Shows::Offer, across(bar::OVER))).with_children(|c| {
             c.spawn((Node { padding: UiRect::axes(px(18.0), px(7.0)), border_radius: BorderRadius::all(px(10.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::OfferSays, 15.0, LEAF));
         });
         // In the hole of the ring.
@@ -179,7 +207,8 @@ fn build(mut commands: Commands) {
                 c.spawn((Says::OfferName, Text::new(""), TextFont::from_font_size(18.0), TextColor(CREAM), TextLayout::justify(Justify::Center)));
             });
         });
-        c.spawn(across(16.0)).with_children(|c| words(c, Says::Keys, 13.0, CREAM));
+        // What the keys do, down the left side.
+        c.spawn((Node { position_type: PositionType::Absolute, left: px(12.0), top: px(122.0), padding: UiRect::axes(px(12.0), px(9.0)), border_radius: BorderRadius::all(px(10.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::Keys, 13.0, CREAM));
     });
     commands.spawn((Shows::Film, GlobalZIndex(3), whole.clone())).with_children(|c| {
         c.spawn((Shade, whole.clone(), BackgroundColor(Color::BLACK)));
@@ -194,6 +223,8 @@ fn build(mut commands: Commands) {
     });
     menu::build(&mut commands, whole);
     books::build(&mut commands);
+    left::build(&mut commands);
+    board::build(&mut commands);
 }
 
 /// How the pot that is looked at is doing.
@@ -255,26 +286,29 @@ fn show(
     let rows = game.rows();
     let picks = game.drop.and_then(|(row, _)| game.picks(row)).map_or(0, |p| p.0.len());
     let lines = game.book.as_ref().map_or(0, |b| b.lines(p, &game.cart).len().saturating_sub(b.top));
-    let (does, counts) = game.book.as_ref().map_or((false, false), |b| (!b.card(p, &game.cart).does.is_empty(), b.counts(p, &game.cart) > 0));
+    let does = game.book.as_ref().is_some_and(|b| !b.card(p, &game.cart).does.is_empty());
     for (what, mut node, mut seen) in &mut all {
         let yes = match what {
             Shows::Playing => !game.paused && game.film.is_none() && game.book.is_none(),
             Shows::Film => game.film.is_some(),
             Shows::Menu => game.paused,
-            Shows::MenuRow(i) => *i < rows.len(),
+            Shows::MenuRow(i) => *i < rows.len() && !game.page.pictured(),
             Shows::Slider(i) => rows.get(*i).is_some_and(|r| r.slides()),
-            Shows::PadColumn(_) => game.page == Page::Controls,
+            Shows::Board => game.paused && game.page.pictured(),
+            Shows::Keyboard => game.page == Page::Controls,
+            Shows::Controller => game.page == Page::Pad,
             Shows::Picks => game.drop.is_some(),
             Shows::Pick(i) => *i < picks,
             Shows::Lesson => game.lesson.is_some(),
             Shows::Held => game.chooser.is_none(),
+            Shows::Hint => game.chooser.is_none() && !p.hint.is_empty(),
             Shows::Offer => game.chooser.is_some(),
             Shows::News => p.news.1 > 0.0,
-            Shows::Book => game.book.is_some() && !game.paused,
+            Shows::Book => game.reads().is_some(),
             Shows::BookTab(i) => game.book.as_ref().is_some_and(|b| *i < b.book.tabs().len()),
             Shows::BookLine(i) => *i < lines,
             Shows::BookDoes => does,
-            Shows::BookCount => counts,
+            Shows::BookSteps(i) => game.reads().is_some_and(|b| b.lines(p, &game.cart).get(b.top + *i).is_some_and(|l| b.steps(*l, &game.cart).is_some())),
             Shows::Card => pot.is_some() && game.chooser.is_none(),
             Shows::Bar(plant_only) => pot.is_some_and(|x| if *plant_only { x.plant.as_ref().is_some_and(|p| !p.dead) } else { true }),
         };
@@ -356,7 +390,8 @@ fn scale(windows: Query<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Pressed>()
+        .init_resource::<bar::Pictures>()
         .add_systems(Startup, build)
         .add_systems(Update, (menu::point, books::point).before(Rules))
-        .add_systems(Update, (scale, write, fill, show, menu::arrange, books::light, shade, names).after(Rules));
+        .add_systems(Update, (scale, write, fill, show, menu::arrange, books::light, shade, names, bar::show, left::show, board::arrange, board::light).after(Rules));
 }
