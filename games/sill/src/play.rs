@@ -18,12 +18,14 @@ mod garden;
 mod guests;
 mod hydro;
 mod keep;
+mod night;
 mod shelving;
 mod trade;
 mod water;
 
 pub use water::{LITRES_A_DOLLAR, Sprinklers, Water};
 
+pub use night::{Night, Tally};
 pub use trade::PARCEL;
 #[cfg(test)]
 mod tests;
@@ -56,12 +58,12 @@ pub const SWAMP: f32 = 1.08;
 pub const BRIMFUL: f32 = 1.3;
 /// Nobody gets nearer than that to the outermost walls: `x` and `z`, in metres.
 const MARGIN: f32 = 0.35;
-/// The hour a night's sleep ends.
-const MORNING: f32 = 7.0;
-/// Seconds it takes to sleep through it.
-const NIGHT: f32 = 2.6;
-/// The hour from which one can sleep, until [`MORNING`].
-const BEDTIME: f32 = 16.0;
+/// How much room somebody takes, from their middle.
+const BODY: f32 = 0.23;
+/// What is lower can be stepped over.
+const STEP: f32 = 0.2;
+/// What is higher can be passed under.
+const HEAD: f32 = 1.7;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tool {
@@ -444,8 +446,14 @@ pub struct Play {
     lifted: Vec<(u8, Pot, Vec3)>,
     /// In somebody else's house, where time and growing are the host's business.
     guest: bool,
-    /// Seconds since they went to bed, until they are up again.
-    night: Option<f32>,
+    /// The night everybody sleeps through just now, and how many there were.
+    pub night: Option<Night>,
+    nights: u32,
+    /// What was done since the last one, and what money, harvests and water there were when it was last counted.
+    pub tally: Tally,
+    counted: Option<(u32, u32, f32)>,
+    /// Whose chair it is at the table: 0 is the host's.
+    pub seat: u8,
     /// The house with the garden has been bought.
     pub owns_house: bool,
     pub water: Water,
@@ -598,7 +606,7 @@ impl Play {
             feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, going: Vec2::ZERO, paces: 0.0,
             units: Default::default(), bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), notices: Notices::default(), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
             stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, aim_shelf: None, thing: None, called: None, typing: false,
-            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, owns_house: true, trip: None, water: Water::default(), dawn: None,
+            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, nights: 0, tally: Tally::default(), counted: None, seat: 0, owns_house: true, trip: None, water: Water::default(), dawn: None,
         }
     }
 
@@ -855,18 +863,9 @@ impl Play {
             if kind.urgent() {
                 self.speed = 0;
             }
+            self.counts(kind);
             self.note(kind, news);
         }
-    }
-
-    /// Whether it is late enough to sleep, or still so early that the night is not over.
-    pub fn sleepy(&self) -> bool {
-        !(MORNING..BEDTIME).contains(&self.hour())
-    }
-
-    /// Lies down. The house goes dark, and it is morning when it can be seen again.
-    pub(crate) fn go_to_bed(&mut self) {
-        self.night = Some(0.0);
     }
 
     /// Nothing is seen of what is around: they sleep, or are on the way.
@@ -876,43 +875,13 @@ impl Play {
 
     /// How dark it is before the eyes of somebody who goes to sleep, 0 to 1.
     pub fn dark(&self) -> f32 {
-        const FALLS: f32 = NIGHT * 0.36;
         /// It is as dark for a while on the way to the other house.
         const LEAVES: f32 = trade::TRIP * 0.4;
         let trip = self.trip.map_or(0.0, |(_, t)| smooth((t / LEAVES).min((trade::TRIP - t) / LEAVES)));
-        self.night.map_or(0.0, |t| smooth((t / FALLS).min((NIGHT - t) / FALLS))).max(trip)
-    }
-
-    /// Lets a little of the night go by. False if nobody sleeps.
-    fn dream(&mut self, dt: f32) -> bool {
-        let Some(before) = self.night else { return false };
-        let now = before + dt;
-        self.night = Some(now).filter(|t| *t < NIGHT);
-        if before < NIGHT * 0.5 && now >= NIGHT * 0.5 {
-            self.sleep();
-        }
-        true
-    }
-
-    /// Sleeps until the next morning.
-    fn sleep(&mut self) {
-        let to = (self.time - MORNING / 24.0).floor() + 1.0 + MORNING / 24.0;
-        const NAPS: usize = 60;
-        let each = (to - self.time) / NAPS as f32;
-        for _ in 0..NAPS {
-            self.time += each;
-            self.grow(each);
-        }
-        self.speed = 0;
-        self.tell(format!("GOOD MORNING. DAY {}", self.time.floor()));
+        self.dark_of_night().max(trip)
     }
 
     fn walk(&mut self, w: &Wish, house: &House, dt: f32) {
-        const BODY: f32 = 0.23;
-        /// What is lower can be stepped over.
-        const STEP: f32 = 0.2;
-        /// What is higher can be passed under.
-        const HEAD: f32 = 1.7;
         self.yaw = (self.yaw - w.turn.x).rem_euclid(std::f32::consts::TAU);
         self.pitch = (self.pitch - w.turn.y).clamp(-1.5, 1.5);
         self.crouched += (w.crouch as u8 as f32 - self.crouched) * (1.0 - (-10.0 * dt).exp());
@@ -1090,7 +1059,10 @@ impl Play {
         self.spread.clear();
         self.news.1 = (self.news.1 - dt).max(0.0);
         let nothing = Wish::default();
-        let w = if self.dream(dt) || self.go_on(dt) { &nothing } else { w };
+        let w = if self.dream(w, house, dt) || self.go_on(dt) { &nothing } else { w };
+        if !self.guest {
+            self.count();
+        }
         self.walk(w, house, dt);
         self.pass(dt);
         self.deliver(dt);
@@ -1370,6 +1342,7 @@ impl Play {
                 if w.used {
                     pot.plant = Some(Plant::new(species, 0.0, seed));
                     self.acts.push(Act::Sow { id: pot.id, species, seed });
+                    self.tally.sown += 1;
                     let (dry, at) = (pot.wet < 0.2, pot.at);
                     self.stock.take(Item::Seeds(species));
                     self.does(Deed::Sow, at);
@@ -1384,7 +1357,7 @@ impl Play {
                 self.hint = if pot.wet > 1.0 { "SOAKED: THAT IS PLENTY" } else { "HOLD TO WATER" }.into();
                 if w.using {
                     let by = dt * pot.drinks_in() * can.def().pours;
-                    self.water.meter += pot.pour(by);
+                    self.water.run(pot.pour(by));
                     let (id, at) = (pot.id, pot.at);
                     self.acts.push(Act::Water { id, by });
                     self.can = (self.can - dt * EMPTIES * can.def().pours / can.def().holds).max(0.0);
@@ -1392,7 +1365,7 @@ impl Play {
                     // A wide rose reaches what stands around it. Nothing is drowned by that.
                     const LEVEL: f32 = 0.3;
                     for p in self.pots.iter_mut().filter(|p| p.id != id && p.soil >= 0.1 && p.wet < 0.9 && p.at.distance(at) < can.def().wide && (p.at.y - at.y).abs() < LEVEL) {
-                        self.water.meter += p.pour(by);
+                        self.water.run(p.pour(by));
                         self.acts.push(Act::Water { id: p.id, by });
                     }
                 }

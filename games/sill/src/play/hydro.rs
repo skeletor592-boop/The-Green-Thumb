@@ -78,6 +78,7 @@ impl Play {
         (pot.soil, pot.wet, pot.plant) = (1.0, wet, Some(Plant::new(species, 0.0, seed)));
         self.acts.push(Act::Put { id: pot.id, kind, at: rounded(at) });
         self.acts.push(Act::Sow { id: pot.id, species, seed });
+        self.tally.sown += 1;
         self.stock.take(Item::Seeds(species));
         self.stand(pot, house, light);
         self.does(super::Deed::Sow, at);
@@ -109,7 +110,7 @@ impl Play {
     pub(super) fn pour_in(&mut self, id: u32, by: f32) {
         if let Some(s) = self.shelves.iter_mut().find(|s| s.id == id && s.kind.def().tank > 0.0) {
             let full = (s.tank + by).clamp(0.0, 1.0);
-            self.water.meter += (full - s.tank).max(0.0) * s.kind.def().tank;
+            self.water.run((full - s.tank).max(0.0) * s.kind.def().tank);
             s.tank = full;
         }
     }

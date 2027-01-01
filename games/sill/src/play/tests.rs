@@ -537,7 +537,7 @@ fn the_bed_is_for_sleeping_till_morning() {
     assert!(p.asleep());
     // It is dark when the clock jumps, and then light again.
     let mut darkest = 0.0f32;
-    for _ in 0..60 * 4 {
+    for _ in 0..60 * 10 {
         let was = p.time;
         go(&mut p, Wish { walk: Vec2::Y, ..Default::default() }, 1);
         darkest = darkest.max(p.dark());
@@ -547,11 +547,40 @@ fn the_bed_is_for_sleeping_till_morning() {
         }
     }
     assert!(!p.asleep() && p.dark() == 0.0 && darkest > 0.99);
-    assert!((p.hour() - MORNING).abs() < 0.2 && p.time.floor() == day + 1.0, "{}", p.time);
-    // A guest cannot turn the host's clock.
+    assert!((p.hour() - night::MORNING).abs() < 0.2 && p.time.floor() == day + 1.0, "{}", p.time);
+    // A guest asks the host for it.
     p.guest = true;
     ahead(&mut p);
+    p.time = p.time.floor() + 0.9;
+    go(&mut p, Wish::default(), 1);
     go(&mut p, HOLD, 1);
+    assert!(!p.asleep() && matches!(p.acts[..], [Act::Sleep { .. }]));
+}
+
+/// What was done since the last night is counted, kept in the save file, and told in the next one.
+#[test]
+fn a_night_tells_of_the_day() {
+    let (h, l) = world();
+    let mut p = Play::garden_house(h, l);
+    p.time = 3.0 + 9.0 / 24.0;
+    go(&mut p, Wish::default(), 1);
+    p.stock.money += 30;
+    go(&mut p, Wish::default(), 1);
+    p.stock.money -= 12;
+    p.harvests += 2;
+    p.water.run(4.5);
+    go(&mut p, Wish::default(), 1);
+    let mut p = Play::load(&p.save(), h, l).expect("a house");
+    p.time = 3.0 + 22.0 / 24.0;
+    p.go_to_bed(0, p.feet);
+    go(&mut p, Wish::default(), 120);
+    let night = p.night.expect("a night");
+    let t = night.tally.expect("an account");
+    assert!((t.earned, t.harvests, t.sown) == (30, 2, 0) && t.spent >= 12 && (t.litres - 4.5).abs() < 0.01, "{t:?}");
+    assert!((t.since - 3.375).abs() < 0.01 && night.told() == 1.0 && p.tally.earned == 0);
+    // Whoever is alone need not wait to the end.
+    go(&mut p, HOLD, 1);
+    go(&mut p, Wish::default(), 65);
     assert!(!p.asleep());
 }
 

@@ -170,7 +170,8 @@ A guest's own house waits for them untouched.
 * A line that breaks mends itself: the guest stays in the house, keeps their seat and what they did meanwhile.
 * **HOST ON LOCAL NETWORK** asks nobody outside. Others on the network see the game listed on the page.
 * Everybody sees what the others do: pouring, filling the can, sowing, carrying, typing. Money and storage are shared.
-* Everybody needs the same version. Only the host can speed up time or sleep.
+* Everybody needs the same version. Only the host can speed up time. Anybody can go to bed:
+  then everybody sleeps, reads what was done since the last night, and gets up beside that bed (`play/night.rs`).
 
 It saves by itself to `opnix-zone/sill/` in the user's config folder, and whenever asked under **SAVE GAME**.
 There can be ten save files; a new game asks for a new one or for one to replace.

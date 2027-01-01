@@ -1,6 +1,6 @@
 //! The house as text, for a save file, and back again.
 
-use super::{BRIMFUL, MARGIN, MOST_POTS, Play, Plant, Pot, Sprinklers};
+use super::{BRIMFUL, MARGIN, MOST_POTS, Play, Plant, Pot, Sprinklers, Tally};
 use crate::{ails::{Ail, Cure, Guard, Sick}, bar::Bar, cans::CanKind, foods::{Fed, Food}, house::{House, Room, Site}, light::Light, plants::{PotKind, Species}, shelves::{Shelf, ShelfKind}, soils::{Earth, Mix}, stock::{self, Item, List, MOST_KEPT, MOST_PARCELS, Parcel, Stock}};
 use glam::{Vec2, Vec3};
 
@@ -13,6 +13,8 @@ impl Play {
         let mut out = format!("version=2\ntime={}\ncan={}\nharvests={}\nat={},{},{},{}\n", self.time, self.can, self.harvests, self.feet.x, self.feet.z, self.yaw, self.pitch);
         out += &format!("owns={}\n", self.owns_house as u8);
         out += &format!("water={},{}\n", self.water.meter, self.water.sprinklers.map(|s| (s as u8).to_string()).join(","));
+        let t = &self.tally;
+        out += &format!("tally={},{},{},{},{},{},{},{}\n", t.since, t.harvests, t.sown, t.grown, t.died, t.earned, t.spent, t.litres);
         out += &self.notices.save();
         if !self.name.is_empty() {
             out += &format!("name={}\n", self.name);
@@ -100,6 +102,10 @@ impl Play {
                     for (to, n) in p.water.sprinklers.iter_mut().zip(sprinklers) {
                         *to = Sprinklers::ALL.get(*n as usize).copied().unwrap_or_default();
                     }
+                }
+                ("tally", [since, rest @ .., litres]) if rest.len() == 6 => {
+                    let [harvests, sown, grown, died, earned, spent] = [0, 1, 2, 3, 4, 5].map(|i| rest[i] as u32);
+                    p.tally = Tally { since: since.max(0.0), harvests, sown, grown, died, earned, spent, litres: litres.max(0.0) };
                 }
                 ("harvests", [n]) => p.harvests = *n as u32,
                 ("at", [x, z, yaw, pitch]) => {

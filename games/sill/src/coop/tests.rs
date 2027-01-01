@@ -327,3 +327,46 @@ fn a_guest_plants_a_tree_and_sows_in_water() {
     assert_eq!(t.host.pots.iter().filter(|p| p.kind == PotKind::Cup && p.plant.is_some()).count(), 1);
     assert_eq!(t.host.stock.count(Item::Seeds(Species::Basil)), t.guests[1].1.stock.count(Item::Seeds(Species::Basil)));
 }
+
+/// Whoever goes to bed, all of them sleep the same night and get up beside that bed.
+#[test]
+fn everybody_sleeps_when_one_does() {
+    for who in [0, 1] {
+        let mut t = Table::new(3);
+        t.host.time = 2.0 + 20.0 / 24.0;
+        t.host.stock.money += 7;
+        t.wait(30);
+        let (lo, hi) = *t.house.beds.iter().find(|b| Site::at(b.0) == Site::House).expect("a bed");
+        // Before whichever side of it is free.
+        let middle = (lo + hi) * 0.5;
+        let feet = [Vec3::new(middle.x, 0.0, hi.z + 0.5), Vec3::new(middle.x, 0.0, lo.z - 0.5), Vec3::new(hi.x + 0.5, 0.0, middle.z), Vec3::new(lo.x - 0.5, 0.0, middle.z)]
+            .into_iter().find(|f| t.house.solids.iter().all(|s| s.flat || f.x < s.lo.x - 0.25 || f.x > s.hi.x + 0.25 || f.z < s.lo.z - 0.25 || f.z > s.hi.z + 0.25 || s.lo.y > 1.7 || s.hi.y < 0.2)).expect("a free side");
+        let sleeper = if who == 0 { &mut t.host } else { &mut t.guests[who - 1].1 };
+        look_from(sleeper, feet, middle);
+        if who == 0 {
+            t.frame(with(Tool::Hands), &[Wish::default(); 3]);
+            t.frame(hold(), &[Wish::default(); 3]);
+        } else {
+            t.does(who - 1, with(Tool::Hands), 1);
+            t.does(who - 1, hold(), 1);
+        }
+        t.wait(70);
+        fn everybody(t: &Table) -> Vec<&Play> {
+            std::iter::once(&t.host).chain(t.guests.iter().map(|g| &g.1)).collect()
+        }
+        let all = everybody(&t);
+        assert!(all.iter().all(|p| p.asleep() && p.dark() > 0.9), "{who}: {:?} {}", all.iter().map(|p| p.dark()).collect::<Vec<_>>(), all[who].hint);
+        t.wait(150);
+        let all = everybody(&t);
+        let told: Vec<_> = all.iter().map(|p| p.night.and_then(|n| n.tally)).collect();
+        assert!(told[0].is_some() && told.iter().all(|x| *x == told[0]), "{told:?}");
+        t.wait(60 * 7);
+        let all = everybody(&t);
+        for (i, p) in all.iter().enumerate() {
+            assert!(!p.asleep() && p.dark() == 0.0 && p.time.floor() == 3.0 && p.hour() < 8.0, "{who} {i}");
+            let far = p.feet.distance(feet);
+            assert!(if i == who { far < 0.05 } else { (0.5..1.7).contains(&far) }, "{who} {i}: {far}");
+            assert!(all[..i].iter().all(|o| o.feet.distance(p.feet) > 0.4), "{who} {i}: two in one spot");
+        }
+    }
+}

@@ -9,6 +9,7 @@ mod books;
 mod fades;
 mod menu;
 mod texts;
+mod report;
 mod toasts;
 
 #[cfg(test)]
@@ -261,6 +262,7 @@ fn build(mut commands: Commands) {
         const KEYS: f32 = 11.0;
         c.spawn((Shows::Keys, Node { position_type: PositionType::Absolute, left: px(12.0), top: px(120.0), padding: UiRect::axes(px(8.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::Keys, KEYS, CREAM));
     });
+    commands.spawn(whole.clone()).with_children(report::build);
     commands.spawn((Shows::Film, GlobalZIndex(3), whole.clone())).with_children(|c| {
         c.spawn((Shade, whole.clone(), BackgroundColor(Color::BLACK)));
         const BAR: f32 = 64.0;
@@ -352,7 +354,8 @@ fn show(
     let does = game.book.as_ref().is_some_and(|b| !b.card(p, &game.cart).does.is_empty());
     for (what, mut node, mut seen) in &mut all {
         let yes = match what {
-            Shows::Playing => !game.paused && !game.filmed && game.film.is_none() && game.book.is_none(),
+            // (In the dark of the night there is only the account of the day.)
+            Shows::Playing => !(p.night.is_some() && p.dark() >= 1.0) && !game.paused && !game.filmed && game.film.is_none() && game.book.is_none(),
             Shows::Film => game.film.is_some(),
             Shows::Menu => game.paused,
             Shows::MenuRow(i) => *i < rows.len() && !game.page.pictured(),
@@ -476,5 +479,5 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, build)
         .add_systems(Update, (menu::point, books::point, bag::point, asks::point).before(Rules))
         .add_systems(Update, (scale, write, fill, show, menu::arrange, menu::veil, books::light, shade, sleep, names, bar::show, bag::light, board::arrange, board::light, asks::light).after(Rules))
-        .add_systems(Update, (toasts::show, fades::fade).after(Rules));
+        .add_systems(Update, (toasts::show, fades::fade, report::show).after(Rules));
 }

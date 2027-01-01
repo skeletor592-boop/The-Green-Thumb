@@ -32,6 +32,16 @@ pub struct Water {
     pub meter: f32,
     /// In the order of [`Site::ALL`].
     pub sprinklers: [Sprinklers; 2],
+    /// Litres that ran since the game was started, paid for or not.
+    pub used: f32,
+}
+
+impl Water {
+    /// Some of it was used.
+    pub fn run(&mut self, litres: f32) {
+        self.meter += litres;
+        self.used += litres;
+    }
 }
 
 /// Litres one gets for a dollar.
@@ -111,7 +121,7 @@ impl Play {
         let (aim, site) = (self.aim, self.site());
         for p in self.pots.iter_mut().filter(|p| p.soil >= 0.1 && p.kind != PotKind::Cup && !site.covers(p.at) && flat(p.at).distance(flat(lands)) < WIDE && (p.at.y - lands.y).abs() < LEVEL && (aim == Some(p.id) || p.wet < PLENTY)) {
             let by = dt * p.drinks_in() * CanKind::Hose.def().pours;
-            self.water.meter += p.pour(by);
+            self.water.run(p.pour(by));
             self.acts.push(Act::Water { id: p.id, by });
         }
     }
@@ -166,7 +176,7 @@ impl Play {
                 let tough = plant.species.def().drinks < TOUGH;
                 let to = if !tough { LEAVES } else if p.wet < TOUGH_WAITS { LEAVES_TOUGH } else { continue };
                 if p.wet < to {
-                    self.water.meter += (to - p.wet) * p.kind.litres() * SOAKS_UP;
+                    self.water.run((to - p.wet) * p.kind.litres() * SOAKS_UP);
                     p.wet = to;
                 }
             }

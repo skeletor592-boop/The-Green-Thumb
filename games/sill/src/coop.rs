@@ -8,7 +8,7 @@ use crate::{
     light::Light,
     plants::{PotKind, Species},
     notices::Kind,
-    play::{Body, Play, Plant, Pot, Water},
+    play::{Night, Body, Play, Plant, Pot, Water},
     shelves::Shelf,
     stock::{List, Parcel, Stock},
 };
@@ -48,6 +48,8 @@ pub enum Act {
     Down { id: u32, at: Vec3, turn: f32 },
     /// A tree that is carried goes into the earth, and its pot back to the storage room.
     Root { id: u32, at: Vec3 },
+    /// Goes to bed, standing there; and so does everybody.
+    Sleep { at: Vec3 },
     Harvest { id: u32 },
     /// The plant, or the pot if there is none in it.
     Remove { id: u32 },
@@ -114,6 +116,8 @@ pub struct World {
     pub parcels: Vec<Parcel>,
     pub stock: Stock,
     pub people: Vec<Person>,
+    /// While everybody sleeps.
+    pub night: Option<Night>,
 }
 
 /// What a guest says.
@@ -237,6 +241,7 @@ impl Hosting {
             parcels: play.parcels.clone(),
             stock: play.stock.clone(),
             people: self.people(own_name, play),
+            night: play.night,
         }
     }
 }
@@ -385,6 +390,9 @@ impl Visiting {
         const OFF: f32 = 0.0005;
         if (play.time - world.time).abs() > OFF * crate::play::SPEEDS[play.speed.min(2)] {
             play.time = world.time;
+        }
+        if let Some(night) = world.night {
+            play.sleeps_too(night);
         }
         play.still = world.speed == STILL;
         (play.speed, play.harvests) = (if play.still { play.speed } else { world.speed as usize }.min(crate::play::SPEEDS.len() - 1), world.harvests);

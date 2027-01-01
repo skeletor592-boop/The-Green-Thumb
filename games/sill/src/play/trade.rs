@@ -56,19 +56,22 @@ impl Play {
             Thing::Computer => "USE THE COMPUTER",
             Thing::Storage => "SEE WHAT IS IN STORAGE",
             Thing::Parcel(_) => "OPEN THE PARCEL",
-            Thing::Bed if self.guest => "ONLY THE HOST CAN SLEEP TILL MORNING",
-            Thing::Bed if !self.sleepy() => "YOU CAN SLEEP FROM 16:00 ON",
-            Thing::Bed => "SLEEP TILL MORNING",
+            Thing::Bed => self.awake_because().unwrap_or("SLEEP TILL MORNING"),
         }.into();
         if !w.used {
             return;
         }
         if thing == Thing::Bed {
-            if self.guest || !self.sleepy() {
+            if self.awake_because().is_some() {
                 return self.heard.push(Heard::Refuse);
             }
-            self.go_to_bed();
-            return self.heard.push(Heard::Sit);
+            // (A guest's night begins when the host says so, as everybody's does.)
+            if self.guest {
+                self.acts.push(Act::Sleep { at: self.feet });
+            } else {
+                self.go_to_bed(self.seat, self.feet);
+            }
+            return;
         }
         let Thing::Parcel(id) = thing else {
             self.called = Some(thing);

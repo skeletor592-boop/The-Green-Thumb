@@ -553,6 +553,10 @@ impl Game {
 fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Option<Res<Curtain>>) {
     let game = &mut *game;
     game.play.units = game.settings.units;
+    if game.play.night.is_some() {
+        // Somebody went to bed: whatever the others had open is put away.
+        (game.book, game.bag, game.asks) = (None, None, None);
+    }
     if let Some(title) = &mut game.title
         && curtain.as_ref().is_none_or(|c| c.open())
     {

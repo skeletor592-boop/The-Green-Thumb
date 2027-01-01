@@ -197,8 +197,9 @@ pub fn read(
     game.pressed = None;
     again.walked = true;
     if game.play.asleep() {
-        // Nothing is opened in the dark.
-        (game.wish, *let_go) = (Wish::default(), true);
+        // Nothing is opened in the dark, and whoever is alone can get up earlier.
+        let up = w.used || keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]) || pushed(GamepadButton::South);
+        game.wish = Wish { used: up, ..default() };
         return;
     }
     if guide && !game.paused && game.film.is_none() {

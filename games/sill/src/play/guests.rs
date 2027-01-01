@@ -15,7 +15,7 @@ impl Play {
 
     /// What they make from now on is numbered by this seat.
     pub fn sit(&mut self, seat: u8) {
-        (self.guest, self.next_id) = (true, (seat as u32) << SEAT_SHIFT);
+        (self.guest, self.seat, self.next_id) = (true, seat, (seat as u32) << SEAT_SHIFT);
     }
 
     pub fn body(&self) -> Body {
@@ -73,7 +73,7 @@ impl Play {
             }
             Act::Water { id, by } => {
                 if let Some(p) = self.pots.iter_mut().find(|p| p.id == id) {
-                    self.water.meter += p.pour(part(by));
+                    self.water.run(p.pour(part(by)));
                 } else {
                     self.pour_in(id, part(by));
                 }
@@ -82,6 +82,7 @@ impl Play {
                 // (Soil is told in round numbers.)
                 if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.plant.is_none() && p.soil > SOIL_FOR_SEED - 0.02 && (p.kind != PotKind::Cup || species.likes_water())) && self.stock.take(Item::Seeds(species)) {
                     p.plant = Some(Plant::new(species, 0.0, seed));
+                    self.tally.sown += 1;
                 } else {
                     // A place in a bed is only there for its plant.
                     self.pots.retain(|p| p.id != id || !p.kind.rooted() || p.plant.is_some());
@@ -128,6 +129,9 @@ impl Play {
                     }
                 }
             }
+            Act::Sleep { at } => if self.sleepy() && !self.still && Self::by_a_bed(at, house) {
+                self.go_to_bed(seat, at);
+            },
             Act::Harvest { id } => {
                 if let Some((p, picks)) = self.pots.iter_mut().find(|p| p.id == id).and_then(|p| { let picks = p.picks(); Some((p.plant.as_mut()?, picks)) }) && let Some((_, back)) = p.ripe() {
                     (p.age, p.told_grown) = (back, false);
