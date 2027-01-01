@@ -16,9 +16,11 @@ fn lists_drop_down_and_are_picked_from() {
     let mut g = game();
     g.songs = vec!["FIRST".into(), "SECOND".into()];
     g.page = Page::Sound;
-    let sound = g.rows();
+    let mut others = g.rows();
+    g.page = Page::Interface;
+    others.extend(g.rows());
     g.page = Page::Graphics;
-    for row in g.rows().into_iter().chain(sound) {
+    for row in g.rows().into_iter().chain(others) {
         let Some((all, now)) = g.picks(row) else { assert!(row == Row::Back || row.slides()); continue };
         assert!(all.len() <= MOST_PICKS && now < all.len(), "{row:?}");
         for i in 0..all.len() {
@@ -79,7 +81,7 @@ fn every_page_fits_and_has_a_way_back() {
     g.coop.found = vec![Near { name: "A".into(), people: 1, address: "x".into() }; 9];
     for state in [Company::Alone, Company::HostingOnline, Company::HostingLocal, Company::Joining, Company::Visiting] {
         g.coop.state = state;
-        for page in [Page::Main, Page::Files(Why::New), Page::Files(Why::Save), Page::Files(Why::Load), Page::Names(Why::Load), Page::Coop, Page::Graphics, Page::Sound, Page::Controls, Page::Pad] {
+        for page in [Page::Main, Page::Files(Why::New), Page::Files(Why::Save), Page::Files(Why::Load), Page::Names(Why::Load), Page::Coop, Page::Graphics, Page::Sound, Page::Interface, Page::Controls, Page::Pad] {
             g.page = page;
             let rows = g.rows();
             assert!(if page.pictured() { rows.len() <= crate::board::MOST_LABELS } else { rows.len() <= MOST_ROWS }, "{page:?}");

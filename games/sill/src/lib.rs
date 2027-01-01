@@ -30,6 +30,7 @@ mod light;
 mod menu;
 mod net;
 mod notices;
+mod units;
 mod plants;
 mod play;
 mod scene;

@@ -84,6 +84,10 @@ The intro is not a video: `film.rs` plays it in the cabin itself. Any key ends i
 off under **GRAPHICS SETTINGS**.
 
 **FIELD OF VIEW** goes from 65 to 110 degrees, counted from the lower edge of the picture to the upper, and **UI SIZE** from 70% to 130%.
+
+**UI SETTINGS** holds what stands on the screen: its size, which notifications come up, whether the tips over the ten
+boxes fade away, stay or are off, whether the list of controls is at the left, and whether amounts and sizes are
+told in litres and centimetres or in gallons, quarts and inches (`units.rs`). The intro at the start is turned off there too.
 Pages that fill the screen, as the menu and the shop, only get smaller, never larger than it.
 
 It starts on the whole screen. **RESOLUTION** lists what the monitor can show in its own shape, and the usual smaller sizes; the
@@ -184,6 +188,7 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | **The rules, without a picture** | |
 | `play.rs` | walking, pots, soil, seeds, water, and how plants fare; `play/guests.rs`: what others do in the house; `play/keep.rs`: the house as text; `play/shelving.rs`, `play/trade.rs`: putting up shelves, and selling, ordering and parcels; `play/garden.rs`, `play/hydro.rs`: what grows in the earth and in water |
 | `shelves.rs` (`shelves/beds.rs`, `shelves/hydro.rs`), `soils.rs`, `cans.rs`, `stock.rs` | the kinds of shelves, hooks, lights, raised beds and water systems, of soil and of cans; what is owned, what it costs, and parcels |
+| `units.rs` | amounts and sizes in words, metric or US |
 | `foods.rs` | the kinds of fertilizer: what each does and for how long |
 | `ails.rs` | bugs and diseases, when they come, how they look, and the remedies |
 | `books.rs`, `plants/guide.rs` | what the computer, the storage list and the encyclopedia show |

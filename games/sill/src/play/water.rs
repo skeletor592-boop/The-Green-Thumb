@@ -177,7 +177,7 @@ impl Play {
         self.water.meter -= due * LITRES_A_DOLLAR;
         self.stock.money -= paid;
         if paid > 0 {
-            self.note(Kind::Money, format!("WATER BILL: ${paid} FOR {:.0} LITRES", due * LITRES_A_DOLLAR));
+            self.note(Kind::Money, format!("WATER BILL: ${paid} FOR {}", self.units.water(due * LITRES_A_DOLLAR)));
         }
     }
 }

@@ -402,6 +402,8 @@ pub struct Play {
     pub news: (String, f32),
     /// What happened in the house meanwhile.
     pub notices: Notices,
+    /// What this player wants amounts told in. (A setting, not a part of the house.)
+    pub units: crate::units::Units,
     pub heard: Vec<Heard>,
     /// Plants picked, for good.
     pub harvests: u32,
@@ -594,7 +596,7 @@ impl Play {
             name: String::new(),
             pots: Vec::new(), carried: None, time: 1.0 + 9.5 / 24.0, speed: 0, still: false, can: 1.0, lamps: Vec::new(),
             feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, going: Vec2::ZERO, paces: 0.0,
-            bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), notices: Notices::default(), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
+            units: Default::default(), bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), notices: Notices::default(), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
             stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, aim_shelf: None, thing: None, called: None, typing: false,
             deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, owns_house: true, trip: None, water: Water::default(), dawn: None,
         }
@@ -1347,7 +1349,7 @@ impl Play {
                 match missing {
                     Err(why) => self.hint = why,
                     Ok(missing) => {
-                        self.hint = format!("HOLD TO {} {}. {:.0} LITRES LEFT", if earth == Earth::Perlite { "MIX IN" } else { "ADD" }, earth.def().name, left.ceil());
+                        self.hint = format!("HOLD TO {} {}. {} LEFT", if earth == Earth::Perlite { "MIX IN" } else { "ADD" }, earth.def().name, self.units.soil(left));
                         if w.using {
                             // No more than is missing, and no more than there is.
                             let by = (dt * 0.75 * size.powf(0.6)).min(missing).min(left / litres);

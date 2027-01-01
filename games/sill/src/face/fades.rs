@@ -1,8 +1,8 @@
 //! What stands over the ten boxes goes away by itself once it has been read, and comes back when
-//! there is something else to say.
+//! there is something else to say; unless the player wants it always, or never.
 
 use super::{Says, texts::say};
-use crate::game::Game;
+use crate::{game::Game, settings::Tips};
 use bevy::prelude::*;
 
 /// Seconds that it is there, and how long it takes to go.
@@ -38,8 +38,13 @@ impl Said {
     }
 
     /// How much of it is there, 0 to 1.
-    fn seen(&self) -> f32 {
-        if self.what.is_empty() { 0.0 } else { (1.0 - (self.since - STAYS) / GOES).clamp(0.0, 1.0) }
+    fn seen(&self, tips: Tips) -> f32 {
+        match tips {
+            _ if self.what.is_empty() => 0.0,
+            Tips::Off => 0.0,
+            Tips::On => 1.0,
+            Tips::Fade => (1.0 - (self.since - STAYS) / GOES).clamp(0.0, 1.0),
+        }
     }
 }
 
@@ -60,7 +65,7 @@ pub fn fade(
     hint.hear(if game.play.hint.is_empty() { String::new() } else { format!("{}{}{:?}", say(Says::Hint, &game), say(Says::Likes, &game), game.play.aim) }, dt);
     held.hear(say(Says::ToolName, &game), dt);
     for (e, which, mut plate, mut there, whole, inside) in &mut plates {
-        let seen = if *which == Fades::Hint { hint.seen() } else { held.seen() };
+        let seen = if *which == Fades::Hint { &hint } else { &held }.seen(game.settings.tips);
         let own = whole.map_or(plate.0.alpha(), |w| w.0);
         if whole.is_none() {
             commands.entity(e).insert(Whole(own));
@@ -87,16 +92,19 @@ mod tests {
     fn words_go_away_and_come_back_with_something_new() {
         let mut said = Said::default();
         said.hear(String::new(), 1.0);
-        assert_eq!(said.seen(), 0.0);
+        assert_eq!(said.seen(Tips::On), 0.0);
         let mut wait = |what: &str, seconds: f32| {
             for _ in 0..(seconds * 10.0) as usize {
                 said.hear(what.into(), 0.1);
             }
-            said.seen()
+            said.seen(Tips::Fade)
         };
         assert_eq!(wait("PICK IT UP", 3.0), 1.0);
         assert_eq!(wait("PICK IT UP", 3.0), 0.0);
         assert_eq!(wait("HOLD TO WATER", 0.1), 1.0);
         assert_eq!(wait("", 0.1), 0.0);
+        // Or they stay, or are never there.
+        wait("PICK IT UP", 9.0);
+        assert_eq!((said.seen(Tips::Fade), said.seen(Tips::On), said.seen(Tips::Off)), (0.0, 1.0, 0.0));
     }
 }

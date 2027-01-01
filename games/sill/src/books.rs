@@ -15,7 +15,9 @@ use crate::{
     shelves::{Family, ShelfKind},
     search::Search,
     stock::{Item, List, MOST_ORDERED, cost},
+    units::Units,
 };
+use glam::Vec3;
 use oz_input::nav::UiNav;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -472,9 +474,9 @@ impl Reading {
             // How many there are already, and what one costs; in the cart, what all of them do.
             Line::Item(item) if self.book == Book::Computer => {
                 let dollars = item.price() * if self.now() == Tab::Cart && !self.search.on() { wanted(cart, item) as u32 } else { 1 };
-                (item.name(), format!("HAVE {}  {:>4}", p.stock.amount(item), format!("${dollars}")))
+                (item.name(), format!("HAVE {}  {:>4}", p.stock.amount(item, p.units), format!("${dollars}")))
             }
-            Line::Item(item) => (item.name(), p.stock.amount(item)),
+            Line::Item(item) => (item.name(), p.stock.amount(item, p.units)),
             Line::Parcel(id) => p.parcels.iter().find(|x| x.id == id).map_or_else(Default::default, |x| {
                 let many: u32 = x.holds.iter().map(|h| h.1 as u32).sum();
                 (format!("PARCEL, {many} THING{}", if many == 1 { "" } else { "S" }), if x.slot.is_some() { "AT THE DOOR".into() } else { due(x.due - p.time) })
@@ -521,8 +523,8 @@ impl Reading {
             Line::Harvest(s) => card(s.def().harvest.map_or("", |h| h.0), format!("${} EACH", s.def().harvest_sells), format!("PICKED FROM {}.", s.def().name), if shop { "SELL THESE" } else { "" }),
             Line::SellAll => card("EVERYTHING PICKED", String::new(), "ALL HARVESTS AT ONCE. PLANTS IN THEIR POTS ARE SOLD ONE BY ONE.".into(), "SELL ALL HARVESTS"),
             Line::Item(item) => {
-                let (under, text) = describe(item);
-                let have = p.stock.amount(item);
+                let (under, text) = describe(item, p.units);
+                let have = p.stock.amount(item, p.units);
                 let under = if shop { format!("${} EACH.  YOU HAVE {have}", item.price()) } else { format!("IN STORAGE: {have}.  {under}") };
                 let does = match item {
                     _ if shop => "PUT ONE IN THE CART",
@@ -570,7 +572,7 @@ impl Reading {
             Line::Sprinklers(site) => {
                 let (price, money) = (Sprinklers::PRICE, p.stock.money);
                 let what = format!("SPRINKLERS FOR THE BEDS AND A DRIPPER FOR EVERY POT OF THE {}, INDOORS AND OUT. THEY WATER AT 6 EVERY MORNING, AND GIVE LITTLE TO PLANTS THAT LIKE IT DRY.", site.name());
-                let costs = format!("WATER COSTS $1 FOR {LITRES_A_DOLLAR:.0} LITRES, FROM A CAN AND A HOSE AS WELL. {:.1} LITRES SINCE THE LAST BILL.", p.water.meter);
+                let costs = format!("WATER COSTS $1 FOR {}, FROM A CAN AND A HOSE AS WELL. {} SINCE THE LAST BILL.", p.units.water(LITRES_A_DOLLAR), p.units.water(p.water.meter));
                 let (under, more, does) = match p.sprinklers(site) {
                     Sprinklers::Missing if price > money => (format!("${price}"), format!("THAT IS ${} MORE THAN THERE IS.", price - money), ""),
                     Sprinklers::Missing => (format!("${price}, ONCE"), costs, "BUY IT"),
@@ -782,7 +784,7 @@ fn due(days: f32) -> String {
 }
 
 /// A thing in a few words, and in a few more.
-pub fn describe(item: Item) -> (String, String) {
+pub fn describe(item: Item, units: Units) -> (String, String) {
     match item {
         Item::Seeds(s) => {
             let d = s.def();
@@ -791,16 +793,16 @@ pub fn describe(item: Item) -> (String, String) {
             }
             (format!("{}. ${} ONCE GROWN", s.entry().chapter.whole_name(), d.sells), format!("LIKES {}. GROWN IN ABOUT {} DAYS, AND THEN WORTH ${}.", d.likes, d.days, d.sells))
         }
-        Item::Pot(k) => (format!("{:.0} LITRES", k.litres()), format!("HOLDS {:.0} LITRES OF SOIL. {}", k.litres(), if k.hangs() { "HANGS FROM A HOOK." } else if k.def().radius > 0.12 { "LARGE POTS STAY DAMP FOR LONGER." } else { "FITS ON ANY SHELF." })),
-        Item::Soil(e) => (format!("{:.0} LITRES IN A BAG", crate::stock::BAG), format!("{} A BAG FILLS {:.0} TERRACOTTA POTS.", e.def().more, crate::stock::BAG / PotKind::Terracotta.litres())),
+        Item::Pot(k) => (units.soil(k.litres()), format!("HOLDS {} OF SOIL. {} {}.", units.soil(k.litres()), if k.hangs() { "HANGS FROM A HOOK." } else if k.def().radius > 0.12 { "LARGE POTS STAY DAMP FOR LONGER." } else { "FITS ON ANY SHELF." }, units.size(Vec3::new(k.def().radius * 2.0, k.def().height, k.def().radius * 2.0)))),
+        Item::Soil(e) => (format!("{} IN A BAG", units.soil(crate::stock::BAG)), format!("{} A BAG FILLS {:.0} TERRACOTTA POTS.", e.def().more, crate::stock::BAG / PotKind::Terracotta.litres())),
         Item::Can(CanKind::Hose) => ("HANGS BY THE TAP IN THE YARD".into(), format!("{}.", CanKind::Hose.def().about)),
         Item::Can(k) => (format!("HOLDS {:.1} TIMES THE FIRST ONE", k.def().holds), format!("{}. ONE IS ENOUGH FOR EVERYBODY IN THE HOUSE.", k.def().about)),
         Item::Cure(c) => (format!("KEEPS THEM AWAY FOR {:.0} DAYS", c.def().days), format!("{} KEEPS THEM AWAY FOR {:.0} DAYS. ONE PACKAGE IS FOR ONE POT.", c.def().more, c.def().days)),
         Item::Food(f) => (format!("WORKS FOR {:.0} DAYS", f.def().days), format!("{} WORKS FOR {:.0} DAYS. ONE PACKAGE FEEDS ONE POT.", f.def().more, f.def().days)),
         Item::Shelf(k) => {
             let d = k.def();
-            let more = if d.tank > 0.0 { " SOW HERBS, GREENS OR SMALL FRUIT IN IT AND KEEP ITS TANK FULL: THEY GROW MUCH FASTER THAN IN SOIL." } else if d.family == Family::Beds { " STANDS IN THE YARD OR ON THE DECK. SOW STRAIGHT INTO ITS SOIL." } else if d.family == Family::Lights { " ON A TIMER FROM 6 TO 22: PLANTS UNDER IT GROW AS IF THEY STOOD IN THE SUN." } else { "" };
-            (d.family.name().into(), format!("{}.{more}", d.about))
+            let more = if d.tank > 0.0 { " FOR HERBS, GREENS AND SMALL FRUIT. KEEP THE TANK FULL: THEY GROW MUCH FASTER." } else if d.family == Family::Beds { " STANDS IN THE YARD OR ON THE DECK. SOW STRAIGHT INTO ITS SOIL." } else if d.family == Family::Lights { " ON A TIMER FROM 6 TO 22: PLANTS UNDER IT GROW AS IF THEY STOOD IN THE SUN." } else { "" };
+            (d.family.name().into(), format!("{}.{more}\n\n{}.", d.about, units.size(d.size)))
         }
     }
 }

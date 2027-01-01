@@ -9,7 +9,8 @@ use crate::{
     books::{Book, Reading},
     keys::Do,
     notices::Shown,
-    settings::{BRIGHTNESS, Shadows, UI_SIZE, VIEW},
+    settings::{BRIGHTNESS, Shadows, Tips, UI_SIZE, VIEW},
+    units::Units,
 };
 use bevy::prelude::*;
 use oz_input::actions::{Action, ActionMap};
@@ -33,6 +34,8 @@ pub enum Page {
     Coop,
     Graphics,
     Sound,
+    /// What stands on the screen, and how.
+    Interface,
     /// The controls, on a picture of a keyboard and on one of a controller.
     Controls,
     Pad,
@@ -57,6 +60,7 @@ impl Page {
             Page::Coop => "CO-OP",
             Page::Graphics => "GRAPHICS",
             Page::Sound => "SOUND",
+            Page::Interface => "UI",
             Page::Controls => "KEYBOARD AND MOUSE",
             Page::Pad => "CONTROLLER",
         }
@@ -97,6 +101,11 @@ pub enum Row {
     UiSize,
     /// Which notifications come up by themselves.
     Toasts,
+    /// Whether what can be done stays there, goes away or never comes.
+    Tips,
+    /// The list of keys at the left side.
+    KeysListed,
+    Units,
     Brightness,
     IntroFirst,
     Master,
@@ -186,6 +195,7 @@ impl Row {
             Row::Open(Page::Coop) => "CO-OP".into(),
             Row::Open(Page::Graphics) => "GRAPHICS SETTINGS".into(),
             Row::Open(Page::Sound) => "SOUND SETTINGS".into(),
+            Row::Open(Page::Interface) => "UI SETTINGS".into(),
             Row::Open(Page::Pad) => "CONTROLLER PAGE".into(),
             Row::Open(_) if g.page == Page::Pad => "KEYBOARD PAGE".into(),
             Row::Open(_) => "CONTROLS".into(),
@@ -207,6 +217,9 @@ impl Row {
             Row::View => "FIELD OF VIEW".into(),
             Row::UiSize => "UI SIZE".into(),
             Row::Toasts => "NOTIFICATIONS".into(),
+            Row::Tips => "TIPS AT THE BOTTOM".into(),
+            Row::KeysListed => "CONTROLS ON THE LEFT".into(),
+            Row::Units => "UNITS".into(),
             Row::Notices if g.play.notices.unread > 0 => format!("NOTIFICATIONS ({})", g.play.notices.unread),
             Row::Notices => "NOTIFICATIONS".into(),
             Row::Brightness => "BRIGHTNESS".into(),
@@ -389,6 +402,7 @@ impl Game {
                         (true, Row::Open(Page::Coop)),
                         (true, Row::Open(Page::Graphics)),
                         (true, Row::Open(Page::Sound)),
+                        (true, Row::Open(Page::Interface)),
                         (true, Row::Open(Page::Controls)),
                         (true, Row::Intro),
                         (true, Row::Exit),
@@ -405,6 +419,7 @@ impl Game {
                     (!learning, Row::Open(Page::Coop)),
                     (true, Row::Open(Page::Graphics)),
                     (true, Row::Open(Page::Sound)),
+                    (true, Row::Open(Page::Interface)),
                     (true, Row::Open(Page::Controls)),
                     (learning, Row::EndLesson),
                     (true, Row::Exit),
@@ -422,7 +437,8 @@ impl Game {
                 Company::Visiting => vec![Row::Continue, Row::Part, Row::Back],
                 _ => vec![Row::Continue, Row::Code, Row::Part, Row::Back],
             },
-            Page::Graphics => vec![Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::Brightness, Row::View, Row::UiSize, Row::Toasts, Row::IntroFirst, Row::Back],
+            Page::Graphics => vec![Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::Brightness, Row::View, Row::Back],
+            Page::Interface => vec![Row::UiSize, Row::Toasts, Row::Tips, Row::KeysListed, Row::Units, Row::IntroFirst, Row::Back],
             Page::Sound => vec![Row::Master, Row::Music, Row::Effects, Row::Nature, Row::Song, Row::Speaker, Row::Back],
             Page::Controls => Do::ALL.iter().map(|d| Row::Bind(*d)).chain([Row::Always(Fixed::Look), Row::Always(Fixed::Menu), Row::LookSpeed, Row::Upside, Row::Defaults, Row::Open(Page::Pad), Row::Back]).collect(),
             Page::Pad => {
@@ -587,6 +603,9 @@ impl Game {
             Row::Brightness => steps(&BRIGHTNESS, p.brightness, &|x| if x == 0.0 { "NORMAL".into() } else { format!("{x:+.1}") }),
             Row::IntroFirst => on(self.settings.intro),
             Row::Toasts => (Shown::ALL.map(|s| s.name().into()).into(), self.settings.notices as usize),
+            Row::Tips => (Tips::ALL.map(|t| t.name().into()).into(), self.settings.tips as usize),
+            Row::KeysListed => on(self.settings.keys_listed),
+            Row::Units => (Units::ALL.map(|u| u.title().into()).into(), self.settings.units as usize),
             Row::Song => {
                 let all: Vec<String> = ["ALL IN TURN".into()].into_iter().chain(self.songs.iter().take(MOST_PICKS - 1).cloned()).collect();
                 let now = all.iter().skip(1).position(|s| *s == self.settings.song).map_or(0, |i| i + 1);
@@ -627,6 +646,9 @@ impl Game {
             Row::Brightness => p.brightness = BRIGHTNESS.get(i).copied().unwrap_or(p.brightness),
             Row::IntroFirst => self.settings.intro = on,
             Row::Toasts => self.settings.notices = Shown::ALL.get(i).copied().unwrap_or(self.settings.notices),
+            Row::Tips => self.settings.tips = Tips::ALL.get(i).copied().unwrap_or(self.settings.tips),
+            Row::KeysListed => self.settings.keys_listed = on,
+            Row::Units => self.settings.units = Units::ALL.get(i).copied().unwrap_or(self.settings.units),
             Row::Speaker => self.shared.speaker = self.devices().get(i).cloned().unwrap_or_default(),
             Row::Song => self.settings.song = if on { String::new() } else { self.songs.get(i - 1).cloned().unwrap_or_default() },
             _ => {}

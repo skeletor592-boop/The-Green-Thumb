@@ -552,6 +552,7 @@ impl Game {
 
 fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Option<Res<Curtain>>) {
     let game = &mut *game;
+    game.play.units = game.settings.units;
     if let Some(title) = &mut game.title
         && curtain.as_ref().is_none_or(|c| c.open())
     {

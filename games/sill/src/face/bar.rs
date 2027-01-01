@@ -110,7 +110,7 @@ pub fn many(game: &Game, what: Item) -> String {
     match what {
         Item::Can(CanKind::Hose) => String::new(),
         Item::Can(k) if p.stock.count(what) > 0 => format!("{:.0}%", p.full(k) * 100.0),
-        _ => p.stock.amount(what),
+        _ => p.stock.amount(what, p.units),
     }
 }
 

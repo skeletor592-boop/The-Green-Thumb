@@ -1,7 +1,7 @@
 //! What belongs to the house besides what stands in it: money, seeds, pots, soil and shelves in the
 //! storage room, what was harvested, and parcels that are on their way or wait at the front door.
 
-use crate::{ails::Cure, cans::CanKind, foods::Food, plants::{PotKind, Species}, shelves::ShelfKind, soils::Earth};
+use crate::{ails::Cure, cans::CanKind, foods::Food, plants::{PotKind, Species}, shelves::ShelfKind, soils::Earth, units::Units};
 
 /// Litres in a bag of soil.
 pub const BAG: f32 = 25.0;
@@ -188,10 +188,10 @@ impl Stock {
         &mut self.soils[place(&Earth::ALL, &e)]
     }
 
-    /// How much there is, in a word: litres of soil, and a number of everything else.
-    pub fn amount(&self, item: Item) -> String {
+    /// How much there is, in a word: so much soil, and a number of everything else.
+    pub fn amount(&self, item: Item, units: Units) -> String {
         match item {
-            Item::Soil(e) => format!("{:.0}L", self.litres(e).ceil()),
+            Item::Soil(e) => units.soil_in_short(self.litres(e)),
             _ => self.count(item).to_string(),
         }
     }

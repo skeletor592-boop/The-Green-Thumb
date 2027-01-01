@@ -157,6 +157,8 @@ enum Shows {
     Lesson,
     /// The clock and the keys, which the bag lies over.
     Corner,
+    /// What the keys do.
+    Keys,
     /// What is in the hand.
     Held,
     /// What can be done with what is looked at.
@@ -257,7 +259,7 @@ fn build(mut commands: Commands) {
         // What the keys do, down the left side. (Smaller than writing is elsewhere, because the owner wants
         // it out of the way: it is there to be glanced at.)
         const KEYS: f32 = 11.0;
-        c.spawn((Shows::Corner, Node { position_type: PositionType::Absolute, left: px(12.0), top: px(120.0), padding: UiRect::axes(px(8.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::Keys, KEYS, CREAM));
+        c.spawn((Shows::Keys, Node { position_type: PositionType::Absolute, left: px(12.0), top: px(120.0), padding: UiRect::axes(px(8.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::Keys, KEYS, CREAM));
     });
     commands.spawn((Shows::Film, GlobalZIndex(3), whole.clone())).with_children(|c| {
         c.spawn((Shade, whole.clone(), BackgroundColor(Color::BLACK)));
@@ -367,6 +369,7 @@ fn show(
             Shows::Held => game.hands_free(),
             Shows::Hint => game.hands_free() && !p.hint.is_empty(),
             Shows::Corner => game.bag.is_none(),
+            Shows::Keys => game.bag.is_none() && game.settings.keys_listed,
             Shows::Bag => game.bag.is_some() && !game.paused,
             Shows::BagBox(i) => *i < boxes,
             Shows::News => p.news.1 > 0.0,

@@ -213,11 +213,11 @@ impl Bag {
             _ if p.stock.count(item) == 0 => "NONE LEFT: ORDER ON THE COMPUTER".into(),
             Item::Can(crate::cans::CanKind::Hose) => "NEVER EMPTY".into(),
             Item::Can(k) => format!("{:.0}% FULL", p.full(k) * 100.0),
-            _ => format!("YOU HAVE {}", p.stock.amount(item)),
+            _ => format!("YOU HAVE {}", p.stock.amount(item, p.units)),
         };
         let (sort, about) = match item {
             Item::Seeds(s) => (s.entry().chapter.whole_name().into(), format!("LIKES {}. GROWN IN ABOUT {} DAYS.", s.def().likes, s.def().days)),
-            other => describe(other),
+            other => describe(other, p.units),
         };
         [item.name(), sort, left, about]
     }
