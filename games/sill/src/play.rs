@@ -7,14 +7,16 @@ use crate::{
     coop::{Act, Person, rounded},
     house::{CABIN, HIGH, Hit, House, Room, Site, Solid, Tap, called, cast, enters},
     light::Light,
-    plants::{PotKind, Species},
+    plants::{PotKind, SAPLING, Species},
     shape::{mix, smooth},
     shelves::{Glow, Shelf, ShelfKind},
     stock::{Item, List, Parcel, Stock},
 };
 use glam::{Vec2, Vec3};
 
+mod garden;
 mod guests;
+mod hydro;
 mod keep;
 mod shelving;
 mod trade;
@@ -37,13 +39,15 @@ pub fn chevrons(speed: usize) -> String {
 }
 
 /// Pots and planted places there may be, so that weak machines keep up.
-pub const MOST_POTS: usize = 110;
+pub const MOST_POTS: usize = 160;
 /// How far an arm reaches, in metres.
 const REACH: f32 = 3.2;
 /// Soil a seed needs, as a part of a full pot.
 pub const SOIL_FOR_SEED: f32 = 0.55;
 /// How much of the can a tap fills in a second.
 const FILLS: f32 = 0.38;
+/// And how much of the first can is poured out in one.
+const EMPTIES: f32 = 0.085;
 /// Under this soil is dry, and a plant begins to hang.
 pub const DRY: f32 = 0.13;
 /// Over this it is a swamp.
@@ -562,6 +566,7 @@ impl Pot {
             Some(p) if p.health < 0.6 && self.wet > SWAMP => "TOO MUCH WATER",
             Some(p) if p.health < 0.6 => "SUFFERING",
             Some(_) if self.wet < DRY => "THIRSTY",
+            Some(_) if self.outgrown() => "WANTS TO BE PLANTED OUTSIDE",
             Some(p) if p.age > 0.03 && self.light < p.species.def().light.0 * 0.8 => "WANTS MORE LIGHT",
             Some(_) => "HAPPY",
         }
@@ -646,6 +651,11 @@ impl Play {
 
     pub fn hour(&self) -> f32 {
         self.time.fract() * 24.0
+    }
+
+    /// The same, with what was too little to be added yet: this goes on with every frame, also late in a game.
+    pub fn fine_hour(&self) -> f32 {
+        (self.time.fract() + self.owed).fract() * 24.0
     }
 
     pub fn eye(&self) -> Vec3 {
@@ -766,7 +776,10 @@ impl Play {
         self.dawns();
         self.catch(days, &mut told);
         let lights: Vec<(f32, f32)> = self.pots.iter().map(|p| (self.light_on(p), self.grow_light(p))).collect();
-        for (pot, (light, lamp)) in self.pots.iter_mut().zip(lights) {
+        // Those with their roots in water, and in whose: only as long as there is some.
+        let tanks: Vec<Option<usize>> = self.pots.iter().map(|p| if p.kind == PotKind::Cup { self.system_at(p.at).filter(|i| self.shelves[*i].tank > 0.0) } else { None }).collect();
+        let mut drunk = vec![0.0; self.shelves.len()];
+        for ((pot, (light, lamp)), tank) in self.pots.iter_mut().zip(lights).zip(tanks) {
             let def = pot.kind.def();
             let thirst = pot.plant.as_ref().filter(|p| !p.dead).map_or(0.4, |p| p.species.def().drinks * (0.45 + 0.55 * p.age));
             // Small pots dry sooner.
@@ -774,6 +787,11 @@ impl Play {
             let food = pot.fed.map(|f| f.food.def());
             pot.fed = pot.fed.and_then(|f| f.after(days));
             pot.wet = (pot.wet - days * 0.3 * thirst * (0.55 + light * 0.75) * small * def.breathes * pot.mix.dries() * food.map_or(1.0, |f| f.dries)).max(0.0);
+            if let Some(tank) = tank {
+                pot.wet = hydro::FLOATS;
+                drunk[tank] += days * hydro::DRINKS * thirst;
+            }
+            let has_room = pot.has_room();
             if pot.wet > 1.0 {
                 pot.wet -= (pot.wet - 1.0) * (days * 0.9 * (1.0 + 2.0 * pot.mix.airy())).min(1.0);
             }
@@ -804,8 +822,18 @@ impl Play {
             const BY_NIGHT: f32 = 0.12;
             // Under a grow light the day is as long as its timer says.
             let sun = if hour > 6.0 && hour < 18.2 { BY_DAY } else if Glow::ON.contains(&hour) { mix(BY_NIGHT, BY_DAY, lamp) } else { BY_NIGHT };
-            let grown = days / s.days * sun * mix_of.feeds() * food.map_or(1.0, |f| f.feeds) * (0.12 + 0.88 * fit) * smooth((wet - 0.04) / 0.14) * p.sick.map_or(1.0, Sick::slows) * if p.health > 0.4 { 1.0 } else { 0.3 };
-            p.age = (p.age + grown).min(1.0);
+            let grown = days / s.days * sun * mix_of.feeds() * food.map_or(1.0, |f| f.feeds) * (0.12 + 0.88 * fit) * smooth((wet - 0.04) / 0.14) * p.sick.map_or(1.0, Sick::slows) * if p.health > 0.4 { 1.0 } else { 0.3 } * if tank.is_some() { hydro::HURRIES } else { 1.0 };
+            // A pot is too small for a whole tree. (Those that were grown in one before that was so stay.)
+            let potted = p.species.is_tree() && !has_room;
+            let most = if potted { p.age.max(SAPLING) } else { 1.0 };
+            p.age = (p.age + grown).min(most);
+            if p.species.is_tree() && has_room && p.age < 1.0 {
+                p.told_grown = false;
+            }
+            if potted && p.age >= SAPLING && !p.told_grown {
+                p.told_grown = true;
+                told.push((Kind::Grown, format!("THE {} IN THE {place} IS A SAPLING: CARRY IT OUT AND PLANT IT IN THE YARD", s.name)));
+            }
             if p.age > 0.05 {
                 p.leggy += (((least - light) * 2.4).clamp(0.0, 1.0) - p.leggy) * (grown * 2.5).min(1.0);
             }
@@ -819,6 +847,7 @@ impl Play {
                 told.push((Kind::Grown, format!("THE {} IN THE {place} IS GROWN: {}", s.name, p.species.stage(1.0))));
             }
         }
+        self.drain(&drunk);
         for (kind, news) in told {
             // Nothing dies of thirst while time flies.
             if kind.urgent() {
@@ -897,8 +926,8 @@ impl Play {
             }
         }
         // Large pots on the floor are in the way as well.
-        for p in self.pots.iter().filter(|p| p.at.y < self.feet.y + STEP && p.at.y > self.feet.y - STEP && p.kind != PotKind::Ground && p.kind.def().radius > 0.12) {
-            let (from, least) = (Vec2::new(p.at.x, p.at.z), p.kind.def().radius + BODY - 0.06);
+        for p in self.pots.iter().filter(|p| p.at.y < self.feet.y + STEP && p.at.y > self.feet.y - STEP && (p.kind.girth() > 0.12 || p.kind == PotKind::Tree)) {
+            let (from, least) = (Vec2::new(p.at.x, p.at.z), p.kind.girth() + BODY - 0.06);
             let off = at - from;
             if off.length() < least {
                 at = from + off.normalize_or(Vec2::X) * least;
@@ -960,13 +989,20 @@ impl Play {
     /// Moves a pot off whatever it touches, if it can stand there at all.
     pub fn fits(&self, kind: PotKind, at: Vec3, house: &House) -> Result<Vec3, &'static str> {
         const CLEAR: f32 = 0.004;
+        /// From walls and fences a tree stays further away than from the boards of its bed.
+        const CROWN: f32 = 0.45;
+        const TRUNK: f32 = 0.1;
+        if kind == PotKind::Cup {
+            return self.cup_fits(at);
+        }
         let d = kind.def();
         let (r, high) = (d.radius + CLEAR, if kind.hangs() { PotKind::ROPE - 0.04 } else { d.height });
         let mut q = Vec2::new(at.x, at.z);
         let mut touches = true;
         for _ in 0..6 {
             touches = false;
-            for s in self.solids(house).filter(|s| !s.flat && s.lo.y < at.y + high && s.hi.y > at.y + 0.012) {
+            for (i, s) in self.solids(house).enumerate().filter(|(_, s)| !s.flat && s.lo.y < at.y + high && s.hi.y > at.y + 0.012) {
+                let r = if kind != PotKind::Tree { r } else if i < house.solids.len() { CROWN } else { TRUNK };
                 if let Some(free) = push_out(q, r, s.lo, s.hi) {
                     (q, touches) = (free, true);
                 }
@@ -983,14 +1019,12 @@ impl Play {
             return Err("KEEP THE DOORWAY CLEAR");
         }
         let at = Self::level(Vec3::new(q.x, at.y, q.y), house);
-        if kind == PotKind::Ground && !house.in_bed(at, BESIDE_STONES) {
-            return Err("SOW IN A BED OR IN A POT");
-        }
+        self.earth_fits(kind, at, house)?;
         for p in &self.pots {
             let o = p.kind.def();
             let near = Vec2::new(p.at.x, p.at.z).distance(q) < (o.radius + d.radius) * 0.97;
             if near && at.y < p.at.y + o.height && p.at.y < at.y + d.height {
-                return Err(if p.kind == PotKind::Ground { "TOO CLOSE TO ANOTHER PLANT" } else { "TOO CLOSE TO ANOTHER POT" });
+                return Err(if p.kind.rooted() { "TOO CLOSE TO ANOTHER PLANT" } else { "TOO CLOSE TO ANOTHER POT" });
             }
         }
         if !kind.hangs() && self.cast(house, at + Vec3::Y * 0.05, Vec3::NEG_Y, if at.y < -0.01 { 0.2 } else { 0.09 }).is_none() {
@@ -1031,8 +1065,9 @@ impl Play {
             // A little larger than it is, to be easy to point at.
             const EASY: f32 = 0.025;
             let d = p.kind.def();
-            let tall = p.plant.as_ref().map_or(0.0, |x| x.species.def().tall * x.age);
-            for (r, low, high) in [(d.radius + EASY, -EASY, d.height + if p.kind.hangs() { 0.1 } else { EASY }), (d.radius * 0.75, d.height, d.height + 0.02 + tall)] {
+            let tall = p.plant.as_ref().map_or(0.0, |x| x.species.def().tall * x.age * x.species.spreads(p.kind, x.age));
+            let crown = if p.kind == PotKind::Tree { 0.5 } else { 0.75 };
+            for (r, low, high) in [(d.radius + EASY, -EASY, d.height + if p.kind.hangs() { 0.1 } else { EASY }), (d.radius * crown, d.height, d.height + 0.02 + tall)] {
                 if let Some((far, _)) = enters(eye, way, best, p.at + Vec3::new(-r, low, -r), p.at + Vec3::new(r, high, r)) {
                     (best, found) = (far, Some(p.id));
                 }
@@ -1073,7 +1108,11 @@ impl Play {
         } else if self.carried.is_none() && self.tool == Tool::Shelves {
             self.put_up(w, house);
         } else if self.carried.is_none() && self.tool == Tool::Hands && self.aim_shelf.is_some() {
-            self.hint = "TAKE THE SHELF DOWN".into();
+            self.hint = match self.shelves.iter().find(|s| Some(s.id) == self.aim_shelf) {
+                Some(s) if s.kind.def().tank > 0.0 => format!("TAKE THE {} DOWN. ITS TANK IS {:.0}% FULL", s.kind.def().name, s.tank * 100.0),
+                Some(s) => format!("TAKE THE {} DOWN", s.kind.def().name),
+                None => "TAKE THE SHELF DOWN".into(),
+            };
             if w.used {
                 self.take_down(house);
             }
@@ -1159,6 +1198,9 @@ impl Play {
 
     /// A new pot, or the one that is carried.
     fn put_down(&mut self, w: &Wish, house: &House, light: &Light) {
+        if self.plant_out(w, house, light) {
+            return;
+        }
         let kind = self.carried.as_ref().map_or(PotKind::ALL[self.pot_kind], |c| c.pot.kind);
         if self.carried.is_none() && self.stock.count(Item::Pot(kind)) == 0 {
             self.hint = format!("NO {} LEFT: ORDER ONE ON THE COMPUTER", kind.def().name);
@@ -1210,7 +1252,7 @@ impl Play {
     /// Seeds go straight into the beds of the yard. False if none is looked at.
     fn sow_in_bed(&mut self, species: Species, w: &Wish, house: &House, light: &Light) -> bool {
         let kind = PotKind::Ground;
-        let Some(at) = self.cast(house, self.eye(), self.ahead(), REACH + 0.4).filter(|h| h.normal.y > 0.5).map(|h| Self::level(h.at, house)).filter(|at| house.in_bed(*at, 0.0)) else { return false };
+        let Some(at) = self.cast(house, self.eye(), self.ahead(), REACH + 0.4).filter(|h| h.normal.y > 0.5).map(|h| Self::level(h.at, house)).filter(|at| self.bedded(*at, 0.0, house)) else { return false };
         let at = if w.snap { self.in_row(kind, at, house) } else { at };
         let name = species.def().name;
         let seeds = self.stock.count(Item::Seeds(species));
@@ -1227,15 +1269,7 @@ impl Play {
             self.heard.push(Heard::Refuse);
             return true;
         };
-        let mut pot = self.fresh(kind, at);
-        let seed = pot.id.wrapping_mul(977) + (self.time * 1000.0) as u32 % 9973;
-        (pot.soil, pot.wet, pot.plant) = (1.0, FRESH_EARTH, Some(Plant::new(species, 0.0, seed)));
-        self.acts.push(Act::Put { id: pot.id, kind, at: rounded(at) });
-        self.acts.push(Act::Sow { id: pot.id, species, seed });
-        self.stock.take(Item::Seeds(species));
-        self.stand(pot, house, light);
-        self.does(Deed::Sow, at);
-        self.heard.push(Heard::Sow);
+        self.sow_at(kind, species, at, FRESH_EARTH, house, light);
         self.tell(format!("{name} SOWN. WATER IT TO WAKE IT UP"));
         true
     }
@@ -1259,6 +1293,9 @@ impl Play {
             }
             return;
         }
+        if self.tool == Tool::Water && self.fill_tank(w, can.def().pours, Some(can.def().holds), dt) {
+            return;
+        }
         let tap = self.at_tap(house).copied().filter(|_| self.tool == Tool::Water && self.aim.is_none());
         if let Some(tap) = tap {
             self.hint = if self.can >= 1.0 { "THE CAN IS FULL" } else { "HOLD TO FILL THE CAN" }.into();
@@ -1269,8 +1306,12 @@ impl Play {
             return;
         }
         let species = Species::ALL[self.seed_kind];
+        // (Beside a plant in a water system is as good as at the system itself.)
+        if self.tool == Tool::Seeds && self.aimed().is_some_and(|p| p.kind == PotKind::Cup) && self.sow_in_water(species, w, house, light) {
+            return;
+        }
         let Some(i) = self.pots.iter().position(|p| Some(p.id) == self.aim) else {
-            if self.tool == Tool::Seeds && self.sow_in_bed(species, w, house, light) {
+            if self.tool == Tool::Seeds && (self.sow_in_water(species, w, house, light) || self.sow_in_bed(species, w, house, light)) {
                 return;
             }
             self.hint = match self.tool {
@@ -1295,6 +1336,8 @@ impl Play {
         // The larger, the longer it takes.
         let size = 0.1 / pot.kind.def().radius;
         match self.tool {
+            Tool::Soil if pot.kind == PotKind::Cup => self.hint = "IT GROWS WITHOUT SOIL".into(),
+            Tool::Food if pot.kind == PotKind::Cup => self.hint = "FOOD IS IN THE WATER ALREADY".into(),
             Tool::Soil => {
                 let left = self.stock.litres(earth);
                 let missing = match pot.takes(earth) {
@@ -1342,7 +1385,7 @@ impl Play {
                     self.water.meter += pot.pour(by);
                     let (id, at) = (pot.id, pot.at);
                     self.acts.push(Act::Water { id, by });
-                    self.can = (self.can - dt * 0.085 * can.def().pours / can.def().holds).max(0.0);
+                    self.can = (self.can - dt * EMPTIES * can.def().pours / can.def().holds).max(0.0);
                     (self.pours, self.onto) = (Pours::Water, at);
                     // A wide rose reaches what stands around it. Nothing is drowned by that.
                     const LEVEL: f32 = 0.3;
@@ -1386,7 +1429,11 @@ impl Play {
                     }
                 }
             },
-            _ if pot.kind == PotKind::Ground => self.hint = "IT GROWS IN THE BED".into(),
+            _ if pot.kind.rooted() => self.hint = match pot.kind {
+                PotKind::Tree => "IT HAS TAKEN ROOT HERE",
+                PotKind::Cup => "ITS ROOTS ARE IN WATER",
+                _ => "IT GROWS IN THE BED",
+            }.into(),
             _ => {
                 self.hint = "PICK IT UP".into();
                 if w.used {
@@ -1444,7 +1491,7 @@ impl Play {
                 self.heard.push(Heard::Thud);
                 self.acts.push(Act::Remove { id: self.pots[i].id });
                 self.does(Deed::Clear, self.pots[i].at);
-                if self.pots[i].kind == PotKind::Ground {
+                if self.pots[i].kind.rooted() {
                     // The place goes with what grew there.
                     self.undo = Some(Undo::Pot(self.pots.remove(i)));
                     return self.tell("CLEARED AWAY");
@@ -1498,7 +1545,7 @@ impl Plant {
 
     pub(crate) fn new(species: Species, age: f32, seed: u32) -> Self {
         // (It has just been said that a new seed is dry.)
-        Self { species, age, health: 1.0, leggy: 0.0, seed, dead: false, sick: None, guard: None, told_dry: age == 0.0, told_grown: age >= 1.0 }
+        Self { species, age, health: 1.0, leggy: 0.0, seed, dead: false, sick: None, guard: None, told_dry: age == 0.0, told_grown: age >= 1.0 || species.is_tree() && age >= SAPLING }
     }
 }
 

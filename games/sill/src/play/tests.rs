@@ -712,3 +712,172 @@ fn whatever_grows_does_well_under_sprinklers() {
         assert!(!x.1.dead && x.0.wet > 0.0, "{:?} wet {}", x.1.species, x.0.wet);
     }
 }
+
+fn in_stock(p: &mut Play, kind: ShelfKind, many: u16) {
+    p.stock.add(Item::Shelf(kind), many);
+    p.shelf_kind = ShelfKind::ALL.iter().position(|k| *k == kind).expect("a kind");
+    p.tool = Tool::Shelves;
+}
+
+fn raised(span: crate::shelves::Span, rise: crate::shelves::Rise) -> ShelfKind {
+    ShelfKind::Bed(crate::shelves::Bed { make: crate::shelves::Make::Timber, span, rise })
+}
+
+/// Beds of all heights, put up side by side in the lawn, sown in, saved, and taken down.
+#[test]
+fn raised_beds_click_together_and_are_sown_in() {
+    use crate::{house::LOW, shelves::{Rise, Span}};
+    let (h, l) = world();
+    for rise in [Rise::Low, Rise::Knee, Rise::Hip, Rise::Waist] {
+        let mut p = Play::garden_house(h, l);
+        p.pots.clear();
+        p.shelves.clear();
+        p.rebuild();
+        let kind = raised(Span::Long, rise);
+        in_stock(&mut p, kind, 2);
+        p.feet = Vec3::new(6.5, LOW, 20.5);
+        for x in [5.6, 7.35] {
+            p.feet.x = x;
+            look_at(&mut p, Vec3::new(x, LOW, 18.6));
+            go(&mut p, HOLD, 1);
+            go(&mut p, Wish::default(), 1);
+        }
+        assert_eq!(p.shelves.len(), 2, "{rise:?}: {}", p.hint);
+        let (a, b) = (p.shelves[0].hull(), p.shelves[1].hull());
+        assert!((a.1.x - b.0.x).abs() < 0.002 && (a.0.z - b.0.z).abs() < 0.002, "flush: {a:?} {b:?}");
+        // Nobody walks through them.
+        p.feet = Vec3::new(5.6, LOW, 20.5);
+        look_at(&mut p, Vec3::new(5.6, LOW + 1.0, 18.0));
+        go(&mut p, Wish { walk: Vec2::Y, ..Default::default() }, 120);
+        assert!(p.feet.z > a.1.z + 0.1, "{rise:?} {}", p.feet);
+        // Sown straight into the soil, at its height.
+        let soil = p.shelves[0].soil().expect("soil").1.y;
+        p.feet.z = a.1.z + 0.4;
+        look_at(&mut p, Vec3::new(5.5, soil, (a.0.z + a.1.z) * 0.5));
+        go(&mut p, Wish { pick: Some(Pick { tool: Tool::Seeds, kind: Some(0) }), ..Default::default() }, 1);
+        go(&mut p, HOLD, 1);
+        assert_eq!(p.pots.len(), 1, "{rise:?}: {}", p.hint);
+        assert!(p.pots[0].kind == PotKind::Ground && (p.pots[0].at.y - soil).abs() < 0.01);
+        // It is in use now, and the same after a save.
+        let bed = p.shelves[0].clone();
+        assert!(p.in_use(&bed) && !p.in_use(&p.shelves[1]));
+        let q = Play::load(&p.save(), h, l).expect("a house");
+        assert_eq!((q.shelves.len(), q.pots.len()), (2, 1));
+        assert!(q.pots[0].at.distance(p.pots[0].at) < 0.01);
+    }
+}
+
+/// A tree stops growing in its pot, is carried out, and grows on in the lawn.
+#[test]
+fn a_sapling_has_to_go_outside() {
+    use crate::{house::LOW, plants::SAPLING};
+    let (h, l) = world();
+    let mut p = Play::garden_house(h, l);
+    p.pots.clear();
+    let days = |p: &mut Play, n: usize| for _ in 0..24 * n {
+        p.time += 1.0 / 24.0;
+        for x in &mut p.pots {
+            x.wet = 0.8;
+            x.light = 1.0;
+            if let Some(x) = &mut x.plant { x.health = 1.0; x.sick = None; }
+        }
+        p.grow(1.0 / 24.0);
+    };
+    let mut pot = Pot { soil: 1.0, wet: 0.8, ..p.fresh(PotKind::Blue, Vec3::new(6.0, LOW, 17.0)) };
+    pot.plant = Some(Plant::new(Species::Cherry, 0.3, 5));
+    let id = pot.id;
+    p.stand(pot, h, l);
+    days(&mut p, 20);
+    assert_eq!(p.pots[0].plant.as_ref().map(|x| x.age), Some(SAPLING));
+    assert_eq!(p.notices.list.iter().filter(|n| n.text.contains("SAPLING")).count(), 1, "said once");
+    let pots = p.stock.count(Item::Pot(PotKind::Blue));
+    // Not on the paving or indoors, but in the lawn.
+    p.feet = Vec3::new(6.0, LOW, 18.6);
+    look_at(&mut p, Vec3::new(6.0, LOW + 0.1, 17.0));
+    go(&mut p, with(Tool::Hands), 1);
+    go(&mut p, HOLD, 1);
+    go(&mut p, Wish::default(), 1);
+    assert!(p.carried.is_some(), "{}", p.hint);
+    look_at(&mut p, Vec3::new(5.0, LOW, 17.0));
+    go(&mut p, Wish::default(), 1);
+    assert!(p.ghost.is_some_and(|g| g.fits && g.kind == PotKind::Tree), "{}", p.hint);
+    go(&mut p, HOLD, 1);
+    assert!(p.carried.is_none() && p.pots[0].kind == PotKind::Tree && p.pots[0].id == id);
+    assert_eq!(p.stock.count(Item::Pot(PotKind::Blue)), pots + 1);
+    let mut p = Play::load(&p.save(), h, l).expect("a house");
+    days(&mut p, 20);
+    assert_eq!(p.pots[0].plant.as_ref().map(|x| x.age), Some(1.0));
+    assert_eq!(p.pots[0].plant.as_ref().map(|x| x.species.spreads(PotKind::Tree, x.age) > 2.0), Some(true));
+}
+
+/// A tank is filled, herbs are sown over it and grow faster than in soil, until it runs dry.
+#[test]
+fn water_systems_feed_their_plants() {
+    let (h, l) = world();
+    let mut p = Play::garden_house(h, l);
+    p.pots.clear();
+    for kind in [ShelfKind::WaterGarden, ShelfKind::WaterTub, ShelfKind::WaterTower, ShelfKind::Channels] {
+        let mut p = p_with(&mut p, kind, h, l);
+        let many = p.shelves[0].sites().count();
+        p.can = 1.0;
+        let at = p.shelves[0].sites().next().expect("a site");
+        look_at(&mut p, at);
+        go(&mut p, with(Tool::Water), 1);
+        for _ in 0..8 {
+            p.can = 1.0;
+            go(&mut p, HOLD, 600);
+        }
+        assert_eq!(p.shelves[0].tank, 1.0, "{kind:?} {}", p.hint);
+        // Every place in it can be sown, and no more than that; and no tree.
+        p.stock.add(Item::Seeds(Species::Lemon), 1);
+        go(&mut p, Wish { pick: Some(Pick { tool: Tool::Seeds, kind: Species::ALL.iter().position(|s| *s == Species::Lemon) }), ..Default::default() }, 1);
+        go(&mut p, HOLD, 1);
+        assert!(p.pots.is_empty(), "no trees in water");
+        p.stock.add(Item::Seeds(Species::Basil), 40);
+        go(&mut p, Wish { pick: Some(Pick { tool: Tool::Seeds, kind: Some(0) }), ..Default::default() }, 1);
+        for _ in 0..many + 3 {
+            go(&mut p, HOLD, 1);
+            go(&mut p, Wish::default(), 1);
+        }
+        assert_eq!(p.pots.len(), many, "{kind:?} {}", p.hint);
+        assert!(p.in_use(&p.shelves[0]));
+        let q = Play::load(&p.save(), h, l).expect("a house");
+        assert!(q.pots.len() == many && q.shelves[0].tank > 0.99, "{kind:?}");
+        for x in &mut p.pots {
+            x.light = 1.0;
+        }
+        let mut soil = Pot { soil: 1.0, wet: 0.8, ..p.fresh(PotKind::Blue, Vec3::new(1.0, 0.0, 1.0)) };
+        (soil.plant, soil.light) = (Some(Plant::new(Species::Basil, 0.0, 5)), 1.0);
+        p.pots.push(soil);
+        for _ in 0..24 * 2 {
+            p.time += 1.0 / 24.0;
+            p.pots.last_mut().expect("it").wet = 0.8;
+            p.grow(1.0 / 24.0);
+        }
+        let age = |i: usize| p.pots[i].plant.as_ref().map_or(0.0, |x| x.age);
+        assert!(age(0) > age(many) * 1.3, "{kind:?}: {} and {}", age(0), age(many));
+        assert!(p.shelves[0].tank < 1.0);
+        // Dry: that is said, and then they wilt.
+        for _ in 0..24 * 40 {
+            p.time += 1.0 / 24.0;
+            p.grow(1.0 / 24.0);
+        }
+        assert!(p.shelves[0].tank == 0.0 && p.pots[0].wet < DRY);
+        assert!(p.notices.list.iter().any(|n| n.text.contains("TANK")));
+    }
+}
+
+/// Somebody before a system that stands in the middle of the deck.
+fn p_with(p: &mut Play, kind: ShelfKind, h: &House, l: &Light) -> Play {
+    let mut p = Play::load(&p.save(), h, l).expect("a house");
+    p.pots.clear();
+    p.shelves.clear();
+    p.rebuild();
+    in_stock(&mut p, kind, 1);
+    p.feet = Vec3::new(3.6, 0.0, 12.9);
+    look_at(&mut p, Vec3::new(3.6, 0.0, 11.3));
+    go(&mut p, HOLD, 1);
+    go(&mut p, Wish::default(), 1);
+    assert_eq!(p.shelves.len(), 1, "{kind:?} {}", p.hint);
+    p
+}

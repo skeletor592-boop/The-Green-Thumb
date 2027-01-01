@@ -338,7 +338,7 @@ fn fitted(g: &mut Game, home: &Home) {
     p.pots.retain(|pot| !(pot.at.z > 3.9 && pot.at.z < 5.0 && pot.at.x > 0.6 && pot.at.x < 4.5));
     let put = [(ShelfKind::Rack, v(1.0, 0.0, 4.21)), (ShelfKind::LongWall, v(3.0, 1.2, 4.21)), (ShelfKind::LampStrip, v(3.0, 1.95, 4.21)), (ShelfKind::Stand, v(2.0, 0.0, 4.21))];
     for (i, (kind, at)) in put.into_iter().enumerate() {
-        p.shelves.push(Shelf { id: 800 + i as u32, kind, at, turn: 0 });
+        p.shelves.push(Shelf { id: 800 + i as u32, kind, at, turn: 0, tank: 0.0 });
     }
     p.rebuild();
     let pots = [(PotKind::White, v(2.6, 1.2, 4.37), Species::Basil), (PotKind::Blue, v(3.0, 1.2, 4.37), Species::Azalea), (PotKind::White, v(3.4, 1.2, 4.37), Species::Lavender), (PotKind::Terracotta, v(0.8, 0.52, 4.41), Species::Strawberry), (PotKind::Terracotta, v(1.2, 0.94, 4.41), Species::Jade), (PotKind::LargeTerracotta, v(2.0, 0.6, 4.42), Species::Hydrangea)];

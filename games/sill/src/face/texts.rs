@@ -47,7 +47,7 @@ pub fn say(says: Says, g: &Game) -> String {
             let key = match plant {
                 Some(x) if x.dead => Do::Remove,
                 Some(x) if x.age >= 1.0 && x.species.def().harvest.is_some() && !(p.tool == Tool::Care && pot.is_some_and(|pot| pot.takes_cure(Cure::ALL[p.cure_kind]).is_ok())) => Do::Harvest,
-                _ if pot.is_some() || p.thing.is_some() || p.aim_shelf.is_some() && p.tool == Tool::Hands || p.ghost.is_some_and(|x| x.fits) || p.shelf_ghost.is_some_and(|x| x.fits) => Do::Use,
+                _ if pot.is_some() || p.thing.is_some() || p.aim_shelf.is_some() && p.tool == Tool::Hands || p.tool == Tool::Water && p.aimed_system().is_some() || p.ghost.is_some_and(|x| x.fits) || p.shelf_ghost.is_some_and(|x| x.fits) => Do::Use,
                 _ => return p.hint.clone(),
             };
             format!("[{}]  {}", g.prompt(key), p.hint)
@@ -57,6 +57,7 @@ pub fn say(says: Says, g: &Game) -> String {
             let picking = if sick.can_pick() { format!(". OR PICK OFF SICK LEAVES: {}", g.prompt(Do::Harvest)) } else { String::new() };
             format!("{}: {}{picking}", sick.ail.def().name, sick.ail.def().fix)
         }
+        Says::Likes if p.carried.as_ref().is_some_and(|c| c.pot.outgrown()) => "TOO LARGE FOR A POT NOW: PLANT IT IN A BED OR IN THE LAWN".into(),
         Says::Likes if p.tool == Tool::Seeds && p.carried.is_none() => {
             let s = Species::ALL[p.seed_kind].def();
             format!("{}.  ABOUT {} DAYS", s.likes, s.days)
@@ -74,7 +75,8 @@ pub fn say(says: Says, g: &Game) -> String {
             None => x.mood().into(),
         }),
         Says::CardWater => pot.map_or(String::new(), |x| match &x.plant {
-            Some(p) if !p.dead && x.kind != PotKind::Ground => format!("{}, IN {}", damp(x.wet), x.mix.name()),
+            _ if x.kind == PotKind::Cup => p.aimed_system().map_or(String::new(), |s| format!("{}, TANK {:.0}% FULL", damp(x.wet), s.tank * 100.0)),
+            Some(p) if !p.dead && !x.kind.rooted() => format!("{}, IN {}", damp(x.wet), x.mix.name()),
             _ => damp(x.wet).into(),
         }),
         Says::CardLight => pot.map_or(String::new(), |x| {
@@ -158,7 +160,7 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::BagTitle => "BAG".into(),
         Says::BagMoney => format!("{}   ${}", say(Says::Clock, g), p.stock.money),
         Says::BagTab(i) => bag::TABS[i].map_or("ALL", |t| t.name()).into(),
-        Says::BagFind | Says::BagMany(_) | Says::BagMore | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout => g.bag.as_ref().map_or(String::new(), |b| of_bag(says, g, b)),
+        Says::BagFind | Says::BagMany(_) | Says::BagMore | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagSorts | Says::BagOrder(_) => g.bag.as_ref().map_or(String::new(), |b| of_bag(says, g, b)),
         _ => g.book.as_ref().map_or(String::new(), |b| of_book(says, g, b)),
     }
 }
@@ -181,6 +183,8 @@ fn of_bag(says: Says, g: &Game, b: &Bag) -> String {
             if b.search.on() && many <= seen { format!("{many} FOUND") } else if many <= seen { String::new() } else { format!("{} TO {} OF {many}", first + 1, (first + seen).min(many)) }
         }
         Says::BagName => about(0),
+        Says::BagSorts => format!("[{}]  SORT BY", if g.pad { g.family.label(GamepadButton::LeftTrigger2) } else { "R" }),
+        Says::BagOrder(by) => b.sort.says(by).into(),
         Says::BagSort => about(1),
         Says::BagLeft => about(2),
         Says::BagAbout => about(3),

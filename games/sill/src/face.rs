@@ -66,6 +66,9 @@ enum Says {
     BagMore,
     BagName,
     BagSort,
+    /// What its seeds can be in the order of.
+    BagSorts,
+    BagOrder(By),
     BagLeft,
     BagAbout,
     MenuTitle,
@@ -120,7 +123,7 @@ impl Says {
             Says::MenuTitle | Says::MenuRow(_) | Says::MenuValue(_) | Says::MenuArrow(_) | Says::MenuNote | Says::MenuListens => !g.paused,
             Says::BoardName(_) | Says::BoardKey(_) => !(g.paused && g.page.pictured()),
             Says::Pick(_) => g.drop.is_none(),
-            Says::BagTab(_) | Says::BagMany(_) | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagMore | Says::BagTitle | Says::BagMoney | Says::BagFind => g.bag.is_none(),
+            Says::BagTab(_) | Says::BagMany(_) | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagMore | Says::BagTitle | Says::BagMoney | Says::BagFind | Says::BagSorts | Says::BagOrder(_) => g.bag.is_none(),
             Says::BookFind | Says::BookTab(_) | Says::BookLine(_) | Says::BookPrice(_) | Says::BookWant(_) | Says::BookName | Says::BookUnder | Says::BookText => g.book.is_none(),
             _ => false,
         }
@@ -169,6 +172,10 @@ enum Shows {
     /// To take one out of the cart again.
     BookSteps(usize),
     BookSort,
+    /// A button that is only there where that order makes sense.
+    Order(By),
+    BagSorts,
+    BagOrder(By),
     Asks,
     Answer(asks::Which),
     /// Behind the rows of the main menu, whose pictures are to be seen beside it.
@@ -368,6 +375,9 @@ fn show(
             Shows::BookLine(i) => *i < lines,
             Shows::BookDoes => does,
             Shows::BookSteps(i) => game.reads().is_some_and(|b| b.lines(p, &game.cart).get(b.top + *i).is_some_and(|l| b.steps(*l, &game.cart).is_some())),
+            Shows::Order(by) => game.reads().is_some_and(|b| b.offers(*by)),
+            Shows::BagSorts => game.bag.is_some(),
+            Shows::BagOrder(by) => game.bag.as_ref().is_some_and(|b| b.offers(*by)),
             Shows::BookSort => game.reads().is_some_and(|b| b.sorts()),
             Shows::Card => pot.is_some() && game.hands_free(),
             Shows::Bar(plant_only) => pot.is_some_and(|x| if *plant_only { x.plant.as_ref().is_some_and(|p| !p.dead) } else { true }),

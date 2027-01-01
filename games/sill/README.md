@@ -1,7 +1,7 @@
 # The Green Thumb
 
 A log cabin in the mountains, and later a large house with a garden, seen in first person. Stand pots on any surface, hang them from the
-ceiling, fill them with one of several soils, sow one of fifty-one kinds of seed there or in the beds of the yard, water them, and watch them grow. What is grown can be sold on the
+ceiling, fill them with one of several soils, sow one of seventy-eight kinds of seed there or in the beds of the yard, water them, and watch them grow. What is grown can be sold on the
 computer in the workroom, which also orders seeds, pots, soil, shelves, hooks and grow lights. They come in
 a parcel to the front door.
 
@@ -24,7 +24,8 @@ cargo run --release -p sill
 | Faster time | T | D-pad down |
 | List of notifications | N | Menu: NOTIFICATIONS |
 | Sleep till morning, from 16:00 on | look at the bed in the bedroom, left click | the same with RT |
-| In the shop: put it in order by name, price or what you have | click on the buttons, or R | X |
+| In the shop: put it in order by type, name, price, what you have or days to grow | click on the buttons, or R | X |
+| In the bag: the same | click on the buttons, or R | LT |
 | Crouch, hurry | C, Shift | right stick, left stick |
 | Menu | Escape | Start |
 
@@ -48,13 +49,28 @@ The last forty can be read in a list. GRAPHICS SETTINGS says whether all of them
 
 **Ten boxes** at the bottom hold what you want at hand; an empty one is your bare hands. The key of the box you
 hold puts it away and leaves your hands free; once more takes it out again. What is written over the boxes goes away
-after a few seconds, and comes back when there is something new to say. The **bag** opens on what the pot before
+after a few seconds, and comes back when there is something new to say. The **bag** opens where you left it, the first time on what the pot before
 you needs. ALL has everything there is; the other pages also show what you are out of, faint and red, with NONE.
 
 **Soils** (`soils.rs`): potting soil suits everything, cactus mix dries quickly, rich compost makes plants grow
 faster, coconut coir stays damp. They do not mix with each other, but perlite can go into any of them, up to
 two fifths: it lets water through and air to the roots. **Cans** (`cans.rs`) differ in what they hold, how
 fast they pour and how wide; each keeps its own water, and one of a kind is enough for the house.
+
+**Trees** begin in a pot like everything else, but a pot only holds them until they are saplings (a little under
+half grown). Then they ask to go outside: carry one out, look at a bed or the lawn and put it down. It takes root,
+the pot goes back to the storage room, and the tree grows to more than twice the size. Trees that
+were fully grown in pots before this was so stay as they are.
+
+**Flower beds** (`shelves/beds.rs`) are on the computer under BEDS: of timber or stone, 0.8 m square or twice as long, and
+from a low frame up to waist level (0.25, 0.45, 0.7 and 0.95 m). Put up near one another they click together, flush
+and in line, so rows, corners and steps of different heights can be made of them. Seeds go straight into
+their soil, in the yard, on the deck or indoors; trees take root in them under the sky.
+
+**Hydroponics** (`shelves/hydro.rs`, `play/hydro.rs`) is under HYDRO: a counter garden with its own lamp, a tub,
+a tower and a rack of channels. Herbs, greens and small fruit are sown into the cups without soil or food. As long as there is
+water in the tank they never dry out and grow 1.6 times as fast. The tank is filled with a can, the hose or
+automatic watering, and it says so when it is nearly empty.
 
 The **yard** can be walked, and seeds go straight into the soil of its beds. Pots stand on the lawn too.
 
@@ -166,12 +182,12 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | | |
 |---|---|
 | **The rules, without a picture** | |
-| `play.rs` | walking, pots, soil, seeds, water, and how plants fare; `play/guests.rs`: what others do in the house; `play/keep.rs`: the house as text; `play/shelving.rs`, `play/trade.rs`: putting up shelves, and selling, ordering and parcels |
-| `shelves.rs`, `soils.rs`, `cans.rs`, `stock.rs` | the kinds of shelves, hooks and lights, of soil and of cans; what is owned, what it costs, and parcels |
+| `play.rs` | walking, pots, soil, seeds, water, and how plants fare; `play/guests.rs`: what others do in the house; `play/keep.rs`: the house as text; `play/shelving.rs`, `play/trade.rs`: putting up shelves, and selling, ordering and parcels; `play/garden.rs`, `play/hydro.rs`: what grows in the earth and in water |
+| `shelves.rs` (`shelves/beds.rs`, `shelves/hydro.rs`), `soils.rs`, `cans.rs`, `stock.rs` | the kinds of shelves, hooks, lights, raised beds and water systems, of soil and of cans; what is owned, what it costs, and parcels |
 | `foods.rs` | the kinds of fertilizer: what each does and for how long |
 | `ails.rs` | bugs and diseases, when they come, how they look, and the remedies |
 | `books.rs`, `plants/guide.rs` | what the computer, the storage list and the encyclopedia show |
-| `plants.rs`, `house.rs` (`house/site.rs`: which place is which; `house/cabin.rs`: the cabin and its mountains; `house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes; `plants/more.rs` and `plants/wild.rs` draw the later kinds), where, in what light, and how all of it is shaped |
+| `plants.rs` (`plants/wild.rs`, `plants/exotic.rs`: models), `house.rs` (`house/site.rs`: which place is which; `house/cabin.rs`: the cabin and its mountains; `house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes; `plants/more.rs` and `plants/wild.rs` draw the later kinds), where, in what light, and how all of it is shaped |
 | `coop.rs` | several people in one house; `coop/wire.rs`: what they say to one another, as bytes |
 | `asks.rs` | the box that asks before something is removed or the game is left (`face/asks.rs` draws it) |
 | `search.rs` | the field that the bag and the books are searched by |

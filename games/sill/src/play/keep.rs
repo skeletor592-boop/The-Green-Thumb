@@ -26,6 +26,9 @@ impl Play {
         // (Before the pots, which may stand on them.)
         for s in &self.shelves {
             out += &format!("shelf={},{},{},{},{}\n", s.kind.def().id, s.at.x, s.at.y, s.at.z, s.turn);
+            if s.tank > 0.0 {
+                out += &format!("tank={}\n", s.tank);
+            }
         }
         // What is carried goes back to where it was.
         let carried = self.carried.as_ref().map(|c| Pot { at: c.from, ..c.pot.clone() });
@@ -120,6 +123,10 @@ impl Play {
                     }
                     // The furniture may have been moved since.
                     pot.at = p.home_for(pot.kind, pot.at, house);
+                    if pot.kind == PotKind::Cup && p.fits(pot.kind, pot.at, house).is_err() {
+                        // (Its system is gone.)
+                        continue;
+                    }
                     p.stand(pot, house, light);
                 }
                 // (Of the pot before it, as is the next.)
@@ -155,12 +162,18 @@ impl Play {
                         pot.turn = turn.rem_euclid(std::f32::consts::TAU);
                     }
                 }
+                // (Of the shelf before it.)
+                ("tank", [full]) => {
+                    if let Some(s) = p.shelves.last_mut().filter(|s| s.kind.def().tank > 0.0) {
+                        s.tank = full.clamp(0.0, 1.0);
+                    }
+                }
                 ("shelf", _) => {
                     if let [id, place @ ..] = parts.as_slice()
                         && let (Some(kind), [Some(x), Some(y), Some(z), Some(turn)]) = (ShelfKind::by_id(id), [0, 1, 2, 3].map(|i| place.get(i).and_then(|s| number(s))))
                     {
                         p.next_id += 1;
-                        let shelf = Shelf { id: p.next_id, kind, at: Vec3::new(x, y, z), turn: turn as u8 % 4 };
+                        let shelf = Shelf { id: p.next_id, kind, at: Vec3::new(x, y, z), turn: turn as u8 % 4, tank: 0.0 };
                         // Where the house has changed since, it goes back to the storage room.
                         if !p.stand_shelf(shelf, house) {
                             p.stock.add(Item::Shelf(kind), 1);

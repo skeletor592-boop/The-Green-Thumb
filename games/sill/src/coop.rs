@@ -22,7 +22,7 @@ mod wire;
 pub use wire::rounded;
 
 /// Both sides must speak the same. Raise it whenever a message changes.
-pub const VERSION: u16 = 6;
+pub const VERSION: u16 = 7;
 /// With the host.
 pub const MOST_PEOPLE: usize = 4;
 /// Letters of a name.
@@ -35,6 +35,7 @@ pub const SEAT_SHIFT: u32 = 24;
 pub enum Act {
     Put { id: u32, kind: PotKind, at: Vec3 },
     Soil { id: u32, earth: Earth, by: f32 },
+    /// Into a pot, or into the tank of a water system.
     Water { id: u32, by: f32 },
     Sow { id: u32, species: Species, seed: u32 },
     /// Fertilizer.
@@ -45,6 +46,8 @@ pub enum Act {
     Prune { id: u32 },
     Lift { id: u32 },
     Down { id: u32, at: Vec3, turn: f32 },
+    /// A tree that is carried goes into the earth, and its pot back to the storage room.
+    Root { id: u32, at: Vec3 },
     Harvest { id: u32 },
     /// The plant, or the pot if there is none in it.
     Remove { id: u32 },
@@ -69,7 +72,7 @@ pub enum Act {
 impl Act {
     fn pot(&self) -> Option<u32> {
         match self {
-            Act::Put { id, .. } | Act::Soil { id, .. } | Act::Water { id, .. } | Act::Sow { id, .. } | Act::Feed { id, .. } | Act::Treat { id, .. } | Act::Prune { id } | Act::Lift { id } | Act::Down { id, .. } | Act::Harvest { id } | Act::Remove { id } | Act::Sell { id } | Act::RestorePlant(id, _) => Some(*id),
+            Act::Put { id, .. } | Act::Soil { id, .. } | Act::Water { id, .. } | Act::Sow { id, .. } | Act::Feed { id, .. } | Act::Treat { id, .. } | Act::Prune { id } | Act::Lift { id } | Act::Down { id, .. } | Act::Root { id, .. } | Act::Harvest { id } | Act::Remove { id } | Act::Sell { id } | Act::RestorePlant(id, _) => Some(*id),
             Act::RestorePot(pot) => Some(pot.id),
             _ => None,
         }
@@ -302,10 +305,11 @@ impl Visiting {
             match act {
                 Act::Lamp(..) => self.lamps_touched = next,
                 Act::PutUp(_) | Act::TakeDown { .. } => self.shelves_touched = next,
+                Act::Water { id, .. } if play.shelves.iter().any(|s| s.id == id) => self.shelves_touched = next,
                 Act::Buy(_) | Act::Open { .. } => self.parcels_touched = next,
                 _ => {}
             }
-            if matches!(act, Act::Lift { .. } | Act::Down { .. }) {
+            if matches!(act, Act::Lift { .. } | Act::Down { .. } | Act::Root { .. }) {
                 self.carried = next;
             }
             // A can held over a pot is one long pour, not sixty a second.

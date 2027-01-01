@@ -319,7 +319,7 @@ type Standing = (IVec3, i32, PotKind);
 pub fn drippers(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, places: Res<Places>, mut meshes: ResMut<Assets<Mesh>>, old: Query<Entity, With<Drippers>>, mut was: Local<Vec<Standing>>) {
     const FINE: f32 = 200.0;
     let p = &game.play;
-    let pots = || p.pots.iter().filter(|x| x.kind != PotKind::Ground && x.soil >= 0.1 && p.sprinklers(Site::at(x.at)) != Sprinklers::Missing);
+    let pots = || p.pots.iter().filter(|x| !x.kind.rooted() && x.soil >= 0.1 && p.sprinklers(Site::at(x.at)) != Sprinklers::Missing);
     let high = |x: &crate::play::Pot| x.kind.soil_height(x.soil);
     let now: Vec<Standing> = pots().map(|x| ((x.at * FINE).round().as_ivec3(), (high(x) * FINE) as i32, x.kind)).collect();
     if *was == now {

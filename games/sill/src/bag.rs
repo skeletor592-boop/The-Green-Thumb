@@ -2,7 +2,7 @@
 //! This is what lies where and what is chosen; `face/bag.rs` draws it.
 
 use crate::{
-    books::{Goods, describe, in_hand},
+    books::{By, Goods, Sort, describe, in_hand},
     play::{DRY, Pick, Play, SOIL_FOR_SEED, Tool},
     search::Search,
     stock::Item,
@@ -13,7 +13,7 @@ use oz_input::nav::UiNav;
 pub const ACROSS: usize = 8;
 pub const ROWS: usize = 5;
 /// The pages. The first has all that there is any of; the others also show what has run out.
-pub const TABS: [Option<Goods>; 10] = [None, Some(Goods::Seeds), Some(Goods::Pots), Some(Goods::Soils), Some(Goods::Foods), Some(Goods::Cures), Some(Goods::Cans), Some(Goods::Shelves), Some(Goods::Hooks), Some(Goods::Lights)];
+pub const TABS: [Option<Goods>; 12] = [None, Some(Goods::Seeds), Some(Goods::Pots), Some(Goods::Soils), Some(Goods::Foods), Some(Goods::Cures), Some(Goods::Cans), Some(Goods::Shelves), Some(Goods::Hooks), Some(Goods::Lights), Some(Goods::Beds), Some(Goods::Hydro)];
 
 /// What a box holds. None is the bare hands.
 pub type Held = Option<Item>;
@@ -24,6 +24,8 @@ pub enum Press {
     Tab(usize),
     /// The field that is searched by.
     Search,
+    /// Another order.
+    Sort(By),
     /// A box, counted from the first of the page.
     Thing(usize),
 }
@@ -43,13 +45,22 @@ pub struct Bag {
     pub at: usize,
     /// The first row that is seen.
     pub top: usize,
+    /// The order on every page. What has run out comes last all the same.
+    pub sort: Sort,
     /// While anything is looked for, all that fits is shown, from every page.
     pub search: Search,
 }
 
 impl Bag {
-    /// Opens on what the pot that is looked at needs, or else on everything.
-    pub fn open(p: &Play) -> Self {
+    /// Opens where it was left, without what was looked for. The first time it opens on what the pot that is looked
+    /// at needs, or else on everything.
+    pub fn open(p: &Play, left: Option<&Bag>) -> Self {
+        if let Some(left) = left {
+            let mut bag = left.clone();
+            bag.stop_searching();
+            bag.choose(bag.at.min(bag.things(p).len().saturating_sub(1)));
+            return bag;
+        }
         let needs = p.aimed().and_then(|pot| match &pot.plant {
             Some(plant) if !plant.dead && pot.wet < DRY * 2.0 => Some(Goods::Cans),
             None if pot.soil < SOIL_FOR_SEED => Some(Goods::Soils),
@@ -73,13 +84,13 @@ impl Bag {
     pub fn things(&self, p: &Play) -> Vec<Held> {
         let have = |i: &Item| p.stock.count(*i) > 0;
         if self.search.on() {
-            let (there, gone): (Vec<Item>, Vec<Item>) = TABS.into_iter().flatten().flat_map(sorted).filter(|i| i.fits(&self.search)).partition(have);
+            let (there, gone): (Vec<Item>, Vec<Item>) = self.sorted(TABS.into_iter().flatten().flat_map(Goods::all).filter(|i| i.fits(&self.search)), p).into_iter().partition(have);
             return there.into_iter().chain(gone).map(Some).collect();
         }
         match TABS[self.tab] {
-            None => std::iter::once(None).chain(TABS.into_iter().flatten().flat_map(|g| sorted(g).into_iter().filter(have).map(Some))).collect(),
+            None => std::iter::once(None).chain(TABS.into_iter().flatten().flat_map(|g| self.sorted(g.all().filter(have), p).into_iter().map(Some))).collect(),
             Some(goods) => {
-                let (there, gone): (Vec<Item>, Vec<Item>) = sorted(goods).into_iter().partition(have);
+                let (there, gone): (Vec<Item>, Vec<Item>) = self.sorted(goods.all(), p).into_iter().partition(have);
                 there.into_iter().chain(gone).map(Some).collect()
             }
         }
@@ -109,7 +120,29 @@ impl Bag {
 
     /// Opens a page at its beginning.
     pub fn go(&mut self, tab: usize) {
-        *self = Self { tab: tab % TABS.len(), ..Self::default() };
+        *self = Self { tab: tab % TABS.len(), sort: self.sort, ..Self::default() };
+    }
+
+    fn sorted(&self, items: impl Iterator<Item = Item>, p: &Play) -> Vec<Item> {
+        let mut all: Vec<Item> = items.collect();
+        self.sort.order(&mut all, p);
+        all
+    }
+
+    /// Whether there are seeds among what is shown.
+    fn seeds(&self) -> bool {
+        self.search.on() || matches!(TABS[self.tab], None | Some(Goods::Seeds))
+    }
+
+    /// Whether what is shown can be in the order of that.
+    pub fn offers(&self, by: By) -> bool {
+        by.suits(self.seeds())
+    }
+
+    /// Puts everything in another order: that of a button, or the next.
+    pub fn sort_by(&mut self, by: Option<By>) {
+        self.sort = by.map_or(self.sort.next(self.seeds()), |by| self.sort.pressed(by));
+        (self.at, self.top) = (0, 0);
     }
 
     /// Chooses a box, and keeps it in sight.
@@ -188,15 +221,6 @@ impl Bag {
         };
         [item.name(), sort, left, about]
     }
-}
-
-/// All of a sort. Seeds lie by what kind of plant they are.
-fn sorted(goods: Goods) -> Vec<Item> {
-    let mut all: Vec<Item> = goods.all().collect();
-    if goods == Goods::Seeds {
-        all.sort_by_key(|i| if let Item::Seeds(s) = i { (s.entry().chapter as usize, s.def().name) } else { (0, "") });
-    }
-    all
 }
 
 #[cfg(test)]
@@ -301,20 +325,64 @@ mod tests {
     }
 
     #[test]
+    fn seeds_can_be_put_in_order() {
+        let mut p = Play::bare();
+        p.stock = Stock::plenty();
+        let mut bag = Bag::default();
+        bag.go(1);
+        let seeds = |bag: &Bag, p: &Play| bag.things(p).into_iter().flatten().map(|i| if let Item::Seeds(s) = i { s } else { panic!("{i:?}") }).collect::<Vec<_>>();
+        assert!(seeds(&bag, &p).iter().map(|s| (s.entry().chapter as usize, s.def().name)).is_sorted());
+        bag.choose(30);
+        bag.sort_by(Some(By::Name));
+        assert!(bag.at == 0 && seeds(&bag, &p).iter().map(|s| s.def().name).is_sorted());
+        bag.sort_by(Some(By::Days));
+        assert!(seeds(&bag, &p).iter().map(|s| s.def().days).is_sorted());
+        bag.sort_by(Some(By::Days));
+        assert!(seeds(&bag, &p).iter().rev().map(|s| s.def().days).is_sorted());
+        bag.sort_by(Some(By::Price));
+        assert!(seeds(&bag, &p).iter().map(|s| s.def().seed_price).is_sorted());
+        // It stays so on the next page, and when the bag is opened again.
+        bag.go(2);
+        assert!(bag.things(&p).into_iter().flatten().map(Item::price).is_sorted() && !bag.offers(By::Days));
+        bag.choose(5);
+        bag.scroll(1, &p);
+        assert_eq!(Bag::open(&p, Some(&bag)), bag);
+        // What was looked for is forgotten, and the page is the same.
+        bag.search.find = "ROSE".into();
+        assert!(Bag::open(&p, Some(&bag)).tab == 2 && !Bag::open(&p, Some(&bag)).search.on());
+        // What has run out comes last, whatever the order.
+        p.stock = Stock::EMPTY;
+        p.stock.add(Item::Seeds(Species::Mango), 1);
+        bag.go(1);
+        assert_eq!(seeds(&bag, &p)[0], Species::Mango);
+        // A key goes through all of them, and only through those that make sense on a page.
+        for (tab, many) in [(1, 8), (2, 5)] {
+            bag.go(tab);
+            bag.sort = Sort::Name;
+            let mut met = Vec::new();
+            while !met.contains(&bag.sort) {
+                met.push(bag.sort);
+                bag.sort_by(None);
+            }
+            assert_eq!(met.len(), many);
+        }
+    }
+
+    #[test]
     fn it_opens_on_what_the_pot_needs() {
         let (house, light) = (&home().house, &home().light);
         let mut p = Play::garden_house(house, light);
         look_from(&mut p, Vec3::new(9.0, 0.0, 1.9), Vec3::new(9.0, 0.92, 3.2));
         p.step(&crate::play::Wish { pick: Some(Pick { tool: Tool::Hands, kind: None }), ..Default::default() }, house, light, 0.01);
         let id = p.aimed().expect("the empty pot").id;
-        assert_eq!(TABS[Bag::open(&p).tab], Some(Goods::Soils));
+        assert_eq!(TABS[Bag::open(&p, None).tab], Some(Goods::Soils));
         p.pots.iter_mut().find(|x| x.id == id).expect("it").soil = 1.0;
-        let bag = Bag::open(&p);
+        let bag = Bag::open(&p, None);
         assert_eq!((TABS[bag.tab], bag.held(&p)), (Some(Goods::Seeds), Some(Item::Seeds(Species::ALL[p.seed_kind]))));
         // Nothing is looked at: all there is, at what is in the hand.
         p.aim = None;
         p.take(Pick { tool: Tool::Water, kind: Some(0) });
-        let bag = Bag::open(&p);
+        let bag = Bag::open(&p, None);
         assert!(bag.tab == 0 && matches!(bag.held(&p), Some(Item::Can(_))));
     }
 }

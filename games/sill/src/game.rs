@@ -71,6 +71,8 @@ pub struct Game {
     pub answered: Option<Button>,
     /// The order that the shop was last in.
     sort: Sort,
+    /// The bag as it was when it was last open.
+    pub bag_left: Option<Bag>,
     /// What is about to be ordered.
     pub cart: List,
     /// Degrees that the eye sees just now, from the lower edge of the picture to the upper.
@@ -204,7 +206,8 @@ impl Game {
             click: None,
             asks: None,
             answered: None,
-            sort: Sort::default(),
+            sort: Sort::Name,
+            bag_left: None,
             cart: List::new(),
             seat: 0.0,
             view: Self::NARROW,

@@ -63,7 +63,7 @@ impl Play {
     pub fn removal(&self) -> Option<Asks> {
         if let Some(pot) = self.aimed() {
             let (name, text) = match &pot.plant {
-                Some(x) if pot.kind == PotKind::Ground => (x.species.def().name, "IT IS DUG OUT OF THE BED AND THROWN AWAY."),
+                Some(x) if pot.kind.rooted() => (x.species.def().name, if pot.kind == PotKind::Cup { "IT IS TAKEN OUT OF THE WATER AND THROWN AWAY." } else { "IT IS DUG OUT OF THE EARTH AND THROWN AWAY." }),
                 Some(x) => (x.species.def().name, "THE PLANT IS THROWN AWAY. THE POT AND ITS SOIL STAY."),
                 None if pot.soil > 0.0 => (pot.kind.def().name, "IT GOES BACK TO THE STORAGE ROOM. ITS SOIL IS LOST."),
                 None => (pot.kind.def().name, "IT GOES BACK TO THE STORAGE ROOM."),

@@ -77,6 +77,8 @@ pub enum Goods {
     Shelves,
     Hooks,
     Lights,
+    Beds,
+    Hydro,
 }
 
 impl Item {
@@ -104,6 +106,8 @@ impl Goods {
             Goods::Shelves => "SHELVES",
             Goods::Hooks => "HOOKS",
             Goods::Lights => "LIGHTS",
+            Goods::Beds => "BEDS",
+            Goods::Hydro => "HYDRO",
         }
     }
 
@@ -119,6 +123,8 @@ impl Goods {
                 Family::Shelves => Goods::Shelves,
                 Family::Hooks => Goods::Hooks,
                 Family::Lights => Goods::Lights,
+                Family::Beds => Goods::Beds,
+                Family::Hydro => Goods::Hydro,
             },
         }
     }
@@ -131,31 +137,46 @@ impl Goods {
 /// What the things in the shop can be put in order by.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum By {
+    /// What sort of plant it is.
+    Kind,
     Name,
     Price,
     Have,
+    /// How long it takes to grow.
+    Days,
 }
 
 impl By {
-    pub const ALL: [By; 3] = [By::Name, By::Price, By::Have];
+    pub const ALL: [By; 5] = [By::Kind, By::Name, By::Price, By::Have, By::Days];
+
+    /// Some orders only make sense for seeds.
+    pub fn suits(self, seeds: bool) -> bool {
+        seeds || !matches!(self, By::Kind | By::Days)
+    }
 }
 
 /// The order they are in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Sort {
+    /// Seeds by what sort of plant they are, and everything else as it is made.
     #[default]
+    Kind,
     Name,
     Cheapest,
     Dearest,
     Most,
     Fewest,
+    Fastest,
+    Slowest,
 }
 
 impl Sort {
-    const ALL: [Sort; 5] = [Sort::Name, Sort::Cheapest, Sort::Dearest, Sort::Most, Sort::Fewest];
+    const ALL: [Sort; 8] = [Sort::Kind, Sort::Name, Sort::Cheapest, Sort::Dearest, Sort::Most, Sort::Fewest, Sort::Fastest, Sort::Slowest];
 
     pub fn by(self) -> By {
         match self {
+            Sort::Kind => By::Kind,
+            Sort::Fastest | Sort::Slowest => By::Days,
             Sort::Name => By::Name,
             Sort::Cheapest | Sort::Dearest => By::Price,
             Sort::Most | Sort::Fewest => By::Have,
@@ -165,19 +186,26 @@ impl Sort {
     /// What a button says: the one that is in use, also which way round.
     pub fn says(self, by: By) -> &'static str {
         match (by, self) {
+            (By::Kind, _) => "TYPE",
+            (By::Days, Sort::Fastest) => "FASTEST FIRST",
+            (By::Days, Sort::Slowest) => "SLOWEST FIRST",
+            (By::Days, _) => "DAYS",
             (By::Name, _) => "A TO Z",
-            (By::Price, Sort::Cheapest) => "PRICE, LOW FIRST",
-            (By::Price, Sort::Dearest) => "PRICE, HIGH FIRST",
+            (By::Price, Sort::Cheapest) => "CHEAPEST FIRST",
+            (By::Price, Sort::Dearest) => "DEAREST FIRST",
             (By::Price, _) => "PRICE",
-            (By::Have, Sort::Most) => "ON HAND, MOST FIRST",
-            (By::Have, Sort::Fewest) => "ON HAND, FEWEST FIRST",
+            (By::Have, Sort::Most) => "MOST FIRST",
+            (By::Have, Sort::Fewest) => "FEWEST FIRST",
             (By::Have, _) => "ON HAND",
         }
     }
 
     /// After a button was pressed. The one that is in use turns the order round.
-    fn pressed(self, by: By) -> Self {
+    pub fn pressed(self, by: By) -> Self {
         match (by, self) {
+            (By::Kind, _) => Sort::Kind,
+            (By::Days, Sort::Fastest) => Sort::Slowest,
+            (By::Days, _) => Sort::Fastest,
             (By::Name, _) => Sort::Name,
             (By::Price, Sort::Cheapest) => Sort::Dearest,
             (By::Price, _) => Sort::Cheapest,
@@ -186,15 +214,24 @@ impl Sort {
         }
     }
 
-    /// The next of them all, for a key.
-    fn next(self) -> Self {
-        Self::ALL[(self as usize + 1) % Self::ALL.len()]
+    /// The next of them all that makes sense, for a key.
+    pub fn next(self, seeds: bool) -> Self {
+        let after = (1..=Self::ALL.len()).map(|n| Self::ALL[(self as usize + n) % Self::ALL.len()]);
+        after.into_iter().find(|s| s.by().suits(seeds)).unwrap_or(self)
     }
 
-    fn order(self, items: &mut [Item], p: &Play) {
+    pub fn order(self, items: &mut [Item], p: &Play) {
         // What is alike stays in the order of the names.
         items.sort_by_cached_key(|i| {
+            let seed = if let Item::Seeds(s) = i { Some(*s) } else { None };
+            let tenths = |s: Species| (s.def().days * 10.0) as i64;
+            if seed.is_none() && !self.by().suits(false) {
+                return (i64::MAX, String::new());
+            }
             let first = match self {
+                Sort::Kind => seed.map_or(0, |s| s.entry().chapter as i64),
+                Sort::Fastest => seed.map_or(0, tenths),
+                Sort::Slowest => -seed.map_or(0, tenths),
                 Sort::Name => 0,
                 Sort::Cheapest => i.price() as i64,
                 Sort::Dearest => -(i.price() as i64),
@@ -210,13 +247,13 @@ impl Book {
     pub fn tabs(self) -> &'static [Tab] {
         match self {
             Book::Computer => &[
-                Tab::Sell, Tab::Shop(Goods::Seeds), Tab::Shop(Goods::Pots), Tab::Shop(Goods::Soils), Tab::Shop(Goods::Foods), Tab::Shop(Goods::Cures), Tab::Shop(Goods::Cans), Tab::Shop(Goods::Shelves), Tab::Shop(Goods::Hooks), Tab::Shop(Goods::Lights), Tab::Homes, Tab::Cart,
+                Tab::Sell, Tab::Shop(Goods::Seeds), Tab::Shop(Goods::Pots), Tab::Shop(Goods::Soils), Tab::Shop(Goods::Foods), Tab::Shop(Goods::Cures), Tab::Shop(Goods::Cans), Tab::Shop(Goods::Shelves), Tab::Shop(Goods::Hooks), Tab::Shop(Goods::Lights), Tab::Shop(Goods::Beds), Tab::Shop(Goods::Hydro), Tab::Homes, Tab::Cart,
             ],
             Book::Storage => &[
-                Tab::Have(Goods::Seeds), Tab::Have(Goods::Pots), Tab::Have(Goods::Soils), Tab::Have(Goods::Foods), Tab::Have(Goods::Cures), Tab::Have(Goods::Cans), Tab::Have(Goods::Shelves), Tab::Have(Goods::Hooks), Tab::Have(Goods::Lights), Tab::Harvest, Tab::Parcels,
+                Tab::Have(Goods::Seeds), Tab::Have(Goods::Pots), Tab::Have(Goods::Soils), Tab::Have(Goods::Foods), Tab::Have(Goods::Cures), Tab::Have(Goods::Cans), Tab::Have(Goods::Shelves), Tab::Have(Goods::Hooks), Tab::Have(Goods::Lights), Tab::Have(Goods::Beds), Tab::Have(Goods::Hydro), Tab::Harvest, Tab::Parcels,
             ],
             Book::Guide => &[
-                Tab::Plants(Chapter::Trees), Tab::Plants(Chapter::Shrubs), Tab::Plants(Chapter::Herbs), Tab::Plants(Chapter::Climbers), Tab::Plants(Chapter::Grasses), Tab::Plants(Chapter::Succulents), Tab::Plants(Chapter::Bulbs), Tab::Plants(Chapter::Vegetables), Tab::Plants(Chapter::Flowers), Tab::Plants(Chapter::Ferns), Tab::Ails,
+                Tab::Plants(Chapter::Trees), Tab::Plants(Chapter::Shrubs), Tab::Plants(Chapter::Herbs), Tab::Plants(Chapter::Climbers), Tab::Plants(Chapter::Grasses), Tab::Plants(Chapter::Succulents), Tab::Plants(Chapter::Bulbs), Tab::Plants(Chapter::Vegetables), Tab::Plants(Chapter::Flowers), Tab::Plants(Chapter::Ferns), Tab::Plants(Chapter::Exotic), Tab::Ails,
             ],
             Book::Notices => &[Tab::News(Topic::All), Tab::News(Topic::Plants), Tab::News(Topic::Money), Tab::News(Topic::House)],
         }
@@ -342,7 +379,7 @@ fn wanted(cart: &List, item: Item) -> u8 {
 
 impl Reading {
     pub fn open(book: Book) -> Self {
-        Self { book, tab: 0, row: 0, top: 0, sort: Sort::default(), search: Search::default(), said: String::new() }
+        Self { book, tab: 0, row: 0, top: 0, sort: Sort::Name, search: Search::default(), said: String::new() }
     }
 
     /// The encyclopedia, at a plant.
@@ -510,7 +547,7 @@ impl Reading {
                     _ => "A LOT",
                 };
                 let light = if d.light.1 < 0.95 { format!("{} AND UP, NOT FULL SUN", bright(d.light.0)) } else { format!("{} AND UP", bright(d.light.0)) };
-                card(d.name, format!("{}.  FROM {}", e.latin, e.home), format!("{}\n\nLIGHT: {light}\nWATER: {water}\nGROWN IN: ABOUT {} DAYS\nHARVEST: {harvest}\nSEEDS ${}, GROWN PLANT ${}\n\n{}", e.about, d.days, d.seed_price, d.sells, e.tip), "")
+                card(d.name, format!("{}.  FROM {}", e.latin, e.home), format!("{}\n\nLIGHT: {light}\nWATER: {water}\nGROWN IN: ABOUT {} DAYS\nHARVEST: {harvest}\nSEEDS ${}, GROWN PLANT ${}\n\n{}", e.about, d.days, d.seed_price, d.sells, if s.is_tree() { format!("{} IN A POT IT STAYS A SAPLING: PLANT IT OUTSIDE.", e.tip) } else if s.likes_water() { format!("{} GROWS IN WATER SYSTEMS TOO.", e.tip) } else { e.tip.into() }), "")
             }
             Line::Ail(a) => {
                 let d = a.def();
@@ -613,9 +650,19 @@ impl Reading {
         if self.search.on() { self.book == Book::Computer } else { matches!(self.now(), Tab::Shop(_)) }
     }
 
+    /// Whether there are seeds among what can be put in order.
+    fn seeds(&self) -> bool {
+        self.search.on() || self.now() == Tab::Shop(Goods::Seeds)
+    }
+
+    /// Whether what is open can be in the order of that.
+    pub fn offers(&self, by: By) -> bool {
+        self.sorts() && by.suits(self.seeds())
+    }
+
     /// Puts the shop in another order: that of a button, or the next.
     pub fn sort_by(&mut self, by: Option<By>) {
-        self.sort = by.map_or(self.sort.next(), |by| self.sort.pressed(by));
+        self.sort = by.map_or(self.sort.next(self.seeds()), |by| self.sort.pressed(by));
         (self.row, self.top) = (0, 0);
         self.said.clear();
     }
@@ -739,6 +786,9 @@ pub fn describe(item: Item) -> (String, String) {
     match item {
         Item::Seeds(s) => {
             let d = s.def();
+            if s.is_tree() {
+                return (format!("{}. ${} ONCE GROWN", s.entry().chapter.whole_name(), d.sells), format!("LIKES {}. IN A POT IT GETS NO LARGER THAN A SAPLING: PLANT THAT OUTSIDE. GROWN IN ABOUT {} DAYS.", d.likes, d.days));
+            }
             (format!("{}. ${} ONCE GROWN", s.entry().chapter.whole_name(), d.sells), format!("LIKES {}. GROWN IN ABOUT {} DAYS, AND THEN WORTH ${}.", d.likes, d.days, d.sells))
         }
         Item::Pot(k) => (format!("{:.0} LITRES", k.litres()), format!("HOLDS {:.0} LITRES OF SOIL. {}", k.litres(), if k.hangs() { "HANGS FROM A HOOK." } else if k.def().radius > 0.12 { "LARGE POTS STAY DAMP FOR LONGER." } else { "FITS ON ANY SHELF." })),
@@ -749,7 +799,7 @@ pub fn describe(item: Item) -> (String, String) {
         Item::Food(f) => (format!("WORKS FOR {:.0} DAYS", f.def().days), format!("{} WORKS FOR {:.0} DAYS. ONE PACKAGE FEEDS ONE POT.", f.def().more, f.def().days)),
         Item::Shelf(k) => {
             let d = k.def();
-            let more = if d.family == Family::Lights { " ON A TIMER FROM 6 TO 22: PLANTS UNDER IT GROW AS IF THEY STOOD IN THE SUN." } else { "" };
+            let more = if d.tank > 0.0 { " SOW HERBS, GREENS OR SMALL FRUIT IN IT AND KEEP ITS TANK FULL: THEY GROW MUCH FASTER THAN IN SOIL." } else if d.family == Family::Beds { " STANDS IN THE YARD OR ON THE DECK. SOW STRAIGHT INTO ITS SOIL." } else if d.family == Family::Lights { " ON A TIMER FROM 6 TO 22: PLANTS UNDER IT GROW AS IF THEY STOOD IN THE SUN." } else { "" };
             (d.family.name().into(), format!("{}.{more}", d.about))
         }
     }
@@ -841,8 +891,15 @@ mod tests {
         r.sort_by(Some(By::Have));
         assert!(items(&r, &p).iter().map(|i| p.stock.count(*i)).is_sorted());
         // With one key all of them can be come to.
-        r.sort_by(None);
-        assert_eq!(r.sort, Sort::Name);
+        let mut met = Vec::new();
+        for _ in 0..Sort::ALL.len() {
+            r.sort_by(None);
+            met.push(r.sort);
+        }
+        assert!(Sort::ALL.iter().all(|s| met.contains(s)) && r.sort == Sort::Fewest);
+        // (Pots have no days to grow.)
+        r.go(2);
+        assert!(r.offers(By::Price) && !r.offers(By::Days) && !r.offers(By::Kind));
         assert!(r.sorts() && !Reading::open(Book::Storage).sorts());
     }
 

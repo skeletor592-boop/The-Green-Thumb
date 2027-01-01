@@ -1,11 +1,11 @@
-//! Putting up shelves, hooks and grow lights, and taking them down again.
+//! Putting up shelves, hooks, lights, raised beds and water systems, and taking them down again.
 
 use super::{Act, Deed, HIGH, Heard, Item, Play, REACH, ShelfGhost, Wish, snapped};
-use crate::{coop::rounded, house::House, plants::PotKind, shelves::{Family, Mount, Shelf, ShelfKind, front, turn_to}};
+use crate::{coop::rounded, house::{House, LOW, Site}, plants::PotKind, shelves::{Family, Mount, Shelf, ShelfKind, front, turn_to}};
 use glam::{Vec2, Vec3};
 
 /// Shelves there may be, so that weak machines keep up.
-pub(crate) const MOST_SHELVES: usize = 40;
+pub(crate) const MOST_SHELVES: usize = 90;
 /// Between a shelf and the wall behind it.
 const GAP: f32 = 0.004;
 /// What may touch without being in the way.
@@ -29,8 +29,15 @@ fn in_line(kind: ShelfKind, at: Vec3, turn: u8) -> Vec3 {
         // How far it is from its wall stays as it is.
         Mount::Wall | Mount::Floor if along => Vec3::new(x, snapped(at.y), at.z),
         Mount::Wall | Mount::Floor => Vec3::new(at.x, snapped(at.y), z),
+        Mount::Ground if along => Vec3::new(x, at.y, at.z),
+        Mount::Ground => Vec3::new(at.x, at.y, z),
         Mount::Ceiling => Vec3::new(x, at.y, z),
     }
+}
+
+/// How high the ground is that something stands on: the floor and the deck, or the yard.
+fn base(at: Vec3) -> f32 {
+    if House::indoors(at) { 0.0 } else { LOW }
 }
 
 impl Play {
@@ -79,9 +86,30 @@ impl Play {
         if !self.hooks().any(|h| hangs_from(at, h)) {
             self.next_id += 1;
             let kind = ShelfKind::CeilingHook;
-            let shelf = Shelf { id: self.next_id, kind, at: at + Vec3::new(0.0, PotKind::ROPE, -kind.def().size.z * 0.5), turn: 0 };
+            let shelf = Shelf { id: self.next_id, kind, at: at + Vec3::new(0.0, PotKind::ROPE, -kind.def().size.z * 0.5), turn: 0, tank: 0.0 };
             self.stand_shelf(shelf, house);
         }
+    }
+
+    /// Raised beds click together: flush with the side of one that is near, and in line with its end.
+    fn beside_others(&self, kind: ShelfKind, at: Vec3, turn: u8) -> Vec3 {
+        const PULLS: f32 = 0.35;
+        if kind.def().family != Family::Beds {
+            return at;
+        }
+        let (lo, hi) = kind.hull(at, turn);
+        let mut best = Vec3::ZERO;
+        let mut least = PULLS;
+        for (a, b) in self.shelves.iter().filter(|s| s.kind.def().family == Family::Beds && (s.at.y - at.y).abs() < 0.01).map(Shelf::hull) {
+            let ends = |lo: f32, hi: f32, a: f32, b: f32| if (a - lo).abs() < (b - hi).abs() { a - lo } else { b - hi };
+            let (along_x, along_z) = (ends(lo.x, hi.x, a.x, b.x), ends(lo.z, hi.z, a.z, b.z));
+            for by in [Vec3::new(b.x - lo.x, 0.0, along_z), Vec3::new(a.x - hi.x, 0.0, along_z), Vec3::new(along_x, 0.0, b.z - lo.z), Vec3::new(along_x, 0.0, a.z - hi.z)] {
+                if by.length() < least {
+                    (best, least) = (by, by.length());
+                }
+            }
+        }
+        at + best
     }
 
     /// Where a shelf would go if it were put where the player looks, and how it would be turned.
@@ -106,20 +134,22 @@ impl Play {
         let deep = kind.def().size.z;
         if hit.normal.y.abs() < LEVEL {
             // At the foot of the wall.
-            return Ok(((hit.at + hit.normal * GAP).with_y(0.0), turn_to(hit.normal)));
+            let y = if mount == Mount::Ground { base(hit.at + hit.normal * 0.1) } else { 0.0 };
+            return Ok(((hit.at + hit.normal * GAP).with_y(y), turn_to(hit.normal)));
         }
-        if hit.at.y < -0.05 {
+        let y = if mount == Mount::Ground { base(hit.at) } else { 0.0 };
+        if hit.at.y < -0.05 && mount == Mount::Floor {
             return Err("IT STANDS INSIDE OR ON THE DECK");
         }
         if hit.normal.y < 0.0 || hit.at.y > 0.05 {
-            return Err("IT STANDS ON THE FLOOR");
+            return Err(if mount == Mount::Floor { "IT STANDS ON THE FLOOR" } else { "LOOK AT THE GROUND BESIDE IT" });
         }
         let turn = turn_to((self.eye() - hit.at).with_y(0.0));
-        let back = hit.at.with_y(0.0) - front(turn) * deep * 0.5;
+        let back = hit.at.with_y(y) - front(turn) * deep * 0.5;
         // Near a wall, right against it.
         const NEAR: f32 = 0.35;
         let wall = self.cast(house, hit.at.with_y(0.3), -front(turn), deep * 0.5 + NEAR).filter(|h| h.normal.dot(front(turn)) > LEVEL);
-        Ok((wall.map_or(back, |h| (h.at + h.normal * GAP).with_y(0.0)), turn))
+        Ok((wall.map_or(back, |h| (h.at + h.normal * GAP).with_y(y)), turn))
     }
 
     /// Moves a shelf off whatever it touches, if it can go there at all.
@@ -144,7 +174,7 @@ impl Play {
             return Err("NO ROOM HERE");
         }
         let hull = kind.hull(to, turn);
-        if mount != Mount::Floor {
+        if matches!(mount, Mount::Wall | Mount::Ceiling) {
             // Something to hang it on, from end to end.
             let (off, on) = if mount == Mount::Wall { (out * 0.05 - Vec3::Y * 0.02, -out) } else { (out * kind.def().size.z * 0.5 - Vec3::Y * 0.05, Vec3::Y) };
             let half = (kind.def().size.x * 0.5 - 0.03).max(0.0);
@@ -174,8 +204,14 @@ impl Play {
                 return Err("A POT IS IN THE WAY");
             }
         }
+        // In the yard: all of it, and not beyond the fence.
+        if mount == Mount::Ground && to.y < -0.01 {
+            let flat = |p: Vec3| Vec2::new(p.x, p.z);
+            let out = |c: Vec3| House::indoors(c) || Site::at(to).within(flat(c), 0.0).distance(flat(c)) > TOUCH;
+            return if [hull.0, hull.1, hull.0.with_x(hull.1.x), hull.0.with_z(hull.1.z)].into_iter().any(out) { Err("NO ROOM HERE") } else { Ok(to) };
+        }
         // On a floor, not beyond its edge.
-        if mount == Mount::Floor && [hull.0, hull.1].iter().any(|c| crate::house::cast(&house.solids, c.with_y(0.05), Vec3::NEG_Y, 0.1).is_none()) {
+        if matches!(mount, Mount::Floor | Mount::Ground) && [hull.0, hull.1].iter().any(|c| crate::house::cast(&house.solids, c.with_y(0.05), Vec3::NEG_Y, 0.1).is_none()) {
             return Err("IT STANDS ON THE FLOOR");
         }
         Ok(to)
@@ -190,7 +226,7 @@ impl Play {
         } else if self.shelves.len() >= MOST_SHELVES {
             Err("THERE IS NO MORE ROOM FOR SUCH THINGS".into())
         } else {
-            self.shelf_spot(kind, house).map(|(at, turn)| (if w.snap { in_line(kind, at, turn) } else { at }, turn)).map_err(String::from).and_then(|(at, turn)| {
+            self.shelf_spot(kind, house).map(|(at, turn)| (if w.snap { in_line(kind, at, turn) } else { at }, turn)).map(|(at, turn)| (self.beside_others(kind, at, turn), turn)).map_err(String::from).and_then(|(at, turn)| {
                 let fits = self.shelf_fits(kind, at, turn, house);
                 self.shelf_ghost = Some(ShelfGhost { kind, at: fits.unwrap_or(at), turn, fits: fits.is_ok() });
                 fits.map(|at| (rounded(at), turn)).map_err(String::from)
@@ -205,7 +241,7 @@ impl Play {
         }
         let Ok((at, turn)) = fits else { return self.heard.push(Heard::Refuse) };
         self.next_id += 1;
-        let shelf = Shelf { id: self.next_id, kind, at, turn };
+        let shelf = Shelf { id: self.next_id, kind, at, turn, tank: 0.0 };
         self.stock.take(Item::Shelf(kind));
         self.shelves.push(shelf.clone());
         self.rebuild();
@@ -215,7 +251,7 @@ impl Play {
     }
 
     /// Puts one up for good, where it can be: from a save, or from somebody else.
-    pub(super) fn stand_shelf(&mut self, shelf: Shelf, house: &House) -> bool {
+    pub(crate) fn stand_shelf(&mut self, shelf: Shelf, house: &House) -> bool {
         const NEAR: f32 = 0.05;
         let Shelf { kind, at, turn, .. } = shelf;
         if self.shelves.len() >= MOST_SHELVES || !at.is_finite() || self.shelves.iter().any(|s| s.id == shelf.id) || !self.shelf_fits(kind, at, turn, house).is_ok_and(|to| to.distance(at) < NEAR) {
@@ -228,14 +264,14 @@ impl Play {
 
     pub(super) fn put_up_as(&mut self, shelf: Shelf, house: &House) {
         let item = Item::Shelf(shelf.kind);
-        if self.stock.count(item) > 0 && self.stand_shelf(shelf, house) {
+        if self.stock.count(item) > 0 && self.stand_shelf(Shelf { tank: 0.0, ..shelf }, house) {
             self.stock.take(item);
         }
     }
 
-    /// Whether anything stands on a shelf.
+    /// Whether anything stands on a shelf, hangs from it or grows in it.
     pub(crate) fn in_use(&self, shelf: &Shelf) -> bool {
-        shelf.hooks().any(|h| self.pots.iter().any(|p| p.kind.hangs() && hangs_from(p.at, h))) || self.pots.iter().filter(|p| !p.kind.hangs()).any(|p| {
+        self.pots.iter().any(|p| p.kind == PotKind::Cup && shelf.sites().any(|s| s.distance(p.at) < TOUCH * 10.0)) || shelf.hooks().any(|h| self.pots.iter().any(|p| p.kind.hangs() && hangs_from(p.at, h))) || self.pots.iter().filter(|p| !p.kind.hangs()).any(|p| {
             let under = |s: crate::house::Solid| (p.at.y - s.hi.y).abs() < 0.03 && p.at.x > s.lo.x && p.at.x < s.hi.x && p.at.z > s.lo.z && p.at.z < s.hi.z;
             shelf.solids().any(under)
         })
@@ -257,7 +293,8 @@ impl Play {
         let Some(id) = self.aim_shelf.take() else { return };
         let Some(shelf) = self.take_down_one(id, house) else {
             self.heard.push(Heard::Refuse);
-            return self.tell("TAKE THE POTS OFF IT FIRST");
+            let grows = self.shelves.iter().any(|s| s.id == id && matches!(s.kind.def().family, Family::Beds | Family::Hydro));
+            return self.tell(if grows { "CLEAR AWAY WHAT GROWS IN IT FIRST" } else { "TAKE THE POTS OFF IT FIRST" });
         };
         self.acts.push(Act::TakeDown { id });
         self.heard.push(Heard::Lift);

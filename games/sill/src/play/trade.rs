@@ -4,7 +4,7 @@ use super::{Act, Deed, Heard, List, Parcel, Play, REACH, Thing, Wish};
 use crate::{
     notices::Kind,
     house::{House, Site, Solid, enters},
-    plants::{PotKind, Species},
+    plants::Species,
     stock::{CLEARED, DELIVERY, DOORSTEP_HOLDS, MOST_ORDERED, MOST_PARCELS, cost},
 };
 use glam::Vec3;
@@ -129,7 +129,7 @@ impl Play {
         let species = pot.plant.take()?.species;
         self.stock.earn(dollars);
         // Out of a bed it takes its place along.
-        self.pots.retain(|p| p.id != id || p.kind != PotKind::Ground);
+        self.pots.retain(|p| p.id != id || !p.kind.rooted());
         Some((species, dollars))
     }
 

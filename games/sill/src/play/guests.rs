@@ -58,8 +58,8 @@ impl Play {
         let part = |x: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
         match act {
             Act::Put { id, kind, at } => {
-                if id >> SEAT_SHIFT == seat as u32 && !taken(self, id) && self.pots.len() < MOST_POTS && let Some(at) = self.fits(kind, at, house).ok().filter(|to| to.distance(at) < NEAR) && self.stock.take(Item::Pot(kind)) {
-                    let (soil, wet) = if kind == PotKind::Ground { (1.0, FRESH_EARTH) } else { (0.0, 0.0) };
+                if id >> SEAT_SHIFT == seat as u32 && !taken(self, id) && kind != PotKind::Tree && self.pots.len() < MOST_POTS && let Some(at) = self.fits(kind, at, house).ok().filter(|to| to.distance(at) < NEAR) && self.stock.take(Item::Pot(kind)) {
+                    let (soil, wet) = if kind.rooted() { (1.0, FRESH_EARTH) } else { (0.0, 0.0) };
                     self.stand(Pot { id, kind, at, turn: 0.0, soil, mix: Mix::default(), wet, plant: None, fed: None, light: 0.0, toward: Vec3::Z }, house, light);
                 }
             }
@@ -74,15 +74,17 @@ impl Play {
             Act::Water { id, by } => {
                 if let Some(p) = self.pots.iter_mut().find(|p| p.id == id) {
                     self.water.meter += p.pour(part(by));
+                } else {
+                    self.pour_in(id, part(by));
                 }
             }
             Act::Sow { id, species, seed } => {
                 // (Soil is told in round numbers.)
-                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.plant.is_none() && p.soil > SOIL_FOR_SEED - 0.02) && self.stock.take(Item::Seeds(species)) {
+                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.plant.is_none() && p.soil > SOIL_FOR_SEED - 0.02 && (p.kind != PotKind::Cup || species.likes_water())) && self.stock.take(Item::Seeds(species)) {
                     p.plant = Some(Plant::new(species, 0.0, seed));
                 } else {
                     // A place in a bed is only there for its plant.
-                    self.pots.retain(|p| p.id != id || p.kind != PotKind::Ground || p.plant.is_some());
+                    self.pots.retain(|p| p.id != id || !p.kind.rooted() || p.plant.is_some());
                 }
             }
             Act::Feed { id, food } => {
@@ -101,7 +103,7 @@ impl Play {
                 }
             }
             Act::Lift { id } => {
-                if let Some(i) = there(self, id).filter(|i| self.held_by(seat).is_none() && self.pots[*i].kind != PotKind::Ground) {
+                if let Some(i) = there(self, id).filter(|i| self.held_by(seat).is_none() && !self.pots[*i].kind.rooted()) {
                     let pot = self.pots.remove(i);
                     self.lifted.push((seat, pot.clone(), pot.at));
                 }
@@ -114,6 +116,18 @@ impl Play {
                     self.stand(pot, house, light);
                 }
             }
+            Act::Root { id, at } => {
+                if let Some(i) = self.lifted.iter().position(|l| l.0 == seat && l.1.id == id) {
+                    let (_, mut pot, from) = self.lifted.remove(i);
+                    match self.fits(PotKind::Tree, at, house).ok().filter(|to| to.distance(at) < NEAR && pot.outgrown()) {
+                        Some(at) => self.root(pot, at, house, light),
+                        None => {
+                            pot.at = self.home_for(pot.kind, from, house);
+                            self.stand(pot, house, light);
+                        }
+                    }
+                }
+            }
             Act::Harvest { id } => {
                 if let Some((p, picks)) = self.pots.iter_mut().find(|p| p.id == id).and_then(|p| { let picks = p.picks(); Some((p.plant.as_mut()?, picks)) }) && let Some((_, back)) = p.ripe() {
                     (p.age, p.told_grown) = (back, false);
@@ -122,7 +136,7 @@ impl Play {
                 }
             }
             Act::Remove { id } => {
-                if let Some(i) = there(self, id) && (self.pots[i].kind == PotKind::Ground || self.pots[i].plant.take().is_none()) {
+                if let Some(i) = there(self, id) && (self.pots[i].kind.rooted() || self.pots[i].plant.take().is_none()) {
                     let pot = self.pots.remove(i);
                     self.stock.add(Item::Pot(pot.kind), 1);
                 }

@@ -58,12 +58,12 @@ const PLANTS: &[Rows] = {
         Rows(c(0.455, 0.6, 2.5), c(0.455, 0.6, 4.4), &[(Blue, SnakePlant), (White, Hydrangea), (Sage, Rosemary), (Sunny, Tulip), (White, Azalea)]),
         Rows(c(0.65, 0.8, 5.5), c(2.25, 0.8, 5.5), &[(Terracotta, Tomato), (White, Lavender), (Terracotta, Strawberry), (Copper, Daisy)]),
         Rows(c(2.85, 0.74, 3.55), c(3.35, 0.74, 3.55), &[(Bowl, Echeveria), (White, Amaryllis)]),
-        Rows(c(1.8, 0.9, 0.42), c(2.6, 0.9, 0.42), &[(Terracotta, Basil), (Sage, Mint), (Terracotta, Chives)]),
+        Rows(c(1.8, 0.9, 0.42), c(2.6, 0.9, 0.42), &[(Terracotta, Basil), (Sage, Species::Mint), (Terracotta, Chives)]),
         alone(c(0.95, 2.04, 4.85), &[(Hanging, Pothos)]),
         alone(c(2.3, 2.04, 5.1), &[(DarkHanging, Ivy)]),
         Rows(c(0.9, 0.7, 6.68), c(1.8, 0.7, 6.68), &[(Terracotta, Chili), (White, Rosemary)]),
         Rows(c(6.7, 0.45, 6.46), c(8.0, 0.45, 6.46), &[(Terracotta, Lavender), (Copper, Daisy), (Sage, Azalea)]),
-        Rows(c(5.1, LOW + 0.03, 9.15), c(8.7, LOW + 0.03, 9.15), &[(Ground, Rose), (Ground, Hydrangea), (Ground, Lavender), (Ground, Sunflower), (Ground, Rose), (Ground, Lavender), (Ground, Hydrangea)]),
+        Rows(c(5.1, LOW + 0.03, 9.15), c(8.7, LOW + 0.03, 9.15), &[(Ground, Species::Rose), (Ground, Hydrangea), (Ground, Lavender), (Ground, Sunflower), (Ground, Species::Rose), (Ground, Lavender), (Ground, Hydrangea)]),
         Rows(c(5.3, LOW + 0.03, 9.5), c(8.5, LOW + 0.03, 9.5), &[(Ground, Tulip), (Ground, Daisy), (Ground, Daffodil), (Ground, Tulip), (Ground, Daisy), (Ground, Daffodil)]),
         Rows(c(0.2, LOW + 0.03, 9.3), c(1.7, LOW + 0.03, 9.3), &[(Ground, FountainGrass), (Ground, Lavender), (Ground, Sunflower)]),
         // The living room of the house: the cabinet under the window, tables, corners, and over the bookcase.
@@ -94,7 +94,7 @@ const PLANTS: &[Rows] = {
         alone(v(11.4, 2.04, 0.9), &[(DarkHanging, CreepingJenny)]),
         Rows(v(8.45, 0.86, 3.2), v(9.1, 0.86, 3.2), &[(Terracotta, Lavender), (Copper, Daisy)]),
         // The kitchen: the table, the worktop under the window, and beside the door.
-        Rows(v(9.4, 0.75, 6.6), v(10.9, 0.75, 6.8), &[(Copper, Mint), (Blue, Tulip), (White, Azalea), (Bowl, Echeveria)]),
+        Rows(v(9.4, 0.75, 6.6), v(10.9, 0.75, 6.8), &[(Copper, Species::Mint), (Blue, Tulip), (White, Azalea), (Bowl, Echeveria)]),
         Rows(v(7.4, 0.9, 9.565), v(8.7, 0.9, 9.565), &[(Terracotta, Basil), (Sage, Rosemary), (Sunny, Parsley)]),
         Rows(v(9.95, 0.9, 9.6), v(11.6, 0.9, 9.6), &[(White, Hyacinth), (Copper, Chives), (Sunny, Daffodil), (Terracotta, Chili)]),
         alone(v(12.4, 0.0, 8.7), &[(Barrel, Apple)]),
@@ -111,7 +111,7 @@ const PLANTS: &[Rows] = {
         alone(v(4.3, 0.0, 0.5), &[(Tall, Bamboo)]),
         // The deck, and the beds before it.
         Rows(v(0.5, 0.0, 12.9), v(4.9, 0.0, 12.9), &[(LargeTerracotta, Olive), (Stone, Boxwood), (LargeTerracotta, FountainGrass), (Barrel, Maple), (LargeTerracotta, Rosemary), (Stone, Pine)]),
-        Rows(v(0.6, LOW + 0.03, 14.15), v(5.2, LOW + 0.03, 14.15), &[(Ground, Hydrangea), (Ground, Sunflower), (Ground, Lavender), (Ground, Rose), (Ground, Lavender), (Ground, Blueberry), (Ground, Sunflower), (Ground, FountainGrass)]),
+        Rows(v(0.6, LOW + 0.03, 14.15), v(5.2, LOW + 0.03, 14.15), &[(Ground, Hydrangea), (Ground, Sunflower), (Ground, Lavender), (Ground, Species::Rose), (Ground, Lavender), (Ground, Blueberry), (Ground, Sunflower), (Ground, FountainGrass)]),
         Rows(v(0.9, LOW + 0.03, 14.55), v(4.9, LOW + 0.03, 14.55), &[(Ground, Tulip), (Ground, Daffodil), (Ground, BlueFescue), (Ground, Tulip), (Ground, Daisy), (Ground, BlueFescue), (Ground, Daffodil), (Ground, Daisy)]),
     ]
 };

@@ -253,11 +253,15 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         Transform::default(),
     ));
 
-    for kind in PotKind::ALL.into_iter().chain([PotKind::Ground]) {
+    for kind in PotKind::ALL.into_iter().chain(PotKind::ROOTED) {
         let root = commands.spawn((GhostOf(kind), Transform::default(), Visibility::Hidden)).id();
         // In a bed, a ring where the seed would go.
-        let ring = || Pile::from([(Look::Soil, { let mut s = Shape::default(); s.lathe(Vec3::ZERO, &[(0.08, 0.004), (0.08, 0.03), (0.105, 0.03), (0.105, 0.004)], Vec3::ONE, 32); s })]);
-        outline(&mut commands, &mut meshes, &kit, root, if kind == PotKind::Ground { ring() } else { plants::pot(kind) });
+        let ring = || {
+            let (wide, mut s) = (if kind == PotKind::Tree { kind.def().radius } else { 0.105 }, Shape::default());
+            s.lathe(Vec3::ZERO, &[(wide - 0.025, 0.004), (wide - 0.025, 0.03), (wide, 0.03), (wide, 0.004)], Vec3::ONE, 48);
+            Pile::from([(Look::Soil, s)])
+        };
+        outline(&mut commands, &mut meshes, &kit, root, if kind.in_earth() { ring() } else { plants::pot(kind) });
     }
 
     // The eye, and what the hand before it holds.
@@ -387,8 +391,19 @@ fn tools() -> Vec<(InHand, Pile)> {
     out
 }
 
+/// The hour that the sun is shown at, on its way to what the clock says. Its shadows glide: when a clock is put right
+/// a little, as with every word from the host, they must not jump. A longer way, as after sleep, is gone at once.
+fn sun_goes(shown: Option<f32>, clock: f32, dt: f32) -> f32 {
+    const LEAP: f32 = 0.5;
+    const CATCHES_UP: f32 = 3.0;
+    let Some(shown) = shown else { return clock };
+    let behind = (clock - shown + 12.0).rem_euclid(24.0) - 12.0;
+    if behind.abs() > LEAP { clock } else { (shown + behind * (1.0 - (-CATCHES_UP * dt).exp())).rem_euclid(24.0) }
+}
+
 /// Sun, sky and lamps, by the clock.
 fn day(
+    time: Res<Time<Real>>,
     game: Res<Game>,
     kit: Res<Kit>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -398,7 +413,7 @@ fn day(
     mut lamps: Query<(&LampOf, &mut Visibility), Without<Place>>,
     mut places: Query<(&Place, &mut Visibility)>,
     mut eyes: Query<(&mut EnvironmentMapLight, &mut DistanceFog), With<Eye>>,
-    mut last: Local<Option<(f32, Site)>>,
+    (mut last, mut shown_at): (Local<Option<(f32, Site)>>, Local<Option<f32>>),
 ) {
     let site = game.play.site();
     for (place, mut shown) in &mut places {
@@ -407,9 +422,24 @@ fn day(
     for (lamp, mut shown) in &mut lamps {
         shown.set_if_neq(visible(game.play.lamps.contains(&lamp.0)));
     }
-    // The sun moves so slowly that not every frame has to know.
+    // The sun goes on with every frame: in steps, however small, one sees its shadows twitch.
+    let hour = sun_goes(*shown_at, game.play.fine_hour(), time.delta_secs());
+    if *shown_at != Some(hour) {
+        *shown_at = Some(hour);
+        let sky = Sky::at(hour);
+        let strong = sky.sunlight.max_element();
+        let colour = sky.sunlight / strong.max(1e-4);
+        for (mut light, mut at) in &mut sun {
+            light.color = Color::linear_rgb(colour.x, colour.y, colour.z);
+            light.illuminance = SUN_LUX * strong / 6.2;
+            *at = Transform::default().looking_to(-sky.sun, Vec3::Y);
+        }
+        for mut at in &mut disc {
+            at.translation = site.middle() + sky.sun * DOME * 0.95;
+        }
+    }
+    // The colours of the sky change so slowly that not every frame has to know.
     const OFTEN: f32 = 0.01;
-    let hour = game.play.hour();
     if last.is_some_and(|(l, there)| (l - hour).abs() < OFTEN && there == site) {
         return;
     }
@@ -417,11 +447,6 @@ fn day(
     let sky = Sky::at(hour);
     let strong = sky.sunlight.max_element();
     let colour = sky.sunlight / strong.max(1e-4);
-    for (mut light, mut at) in &mut sun {
-        light.color = Color::linear_rgb(colour.x, colour.y, colour.z);
-        light.illuminance = SUN_LUX * strong / 6.2;
-        *at = Transform::default().looking_to(-sky.sun, Vec3::Y);
-    }
     for mut at in &mut disc {
         at.translation = site.middle() + sky.sun * DOME * 0.95;
     }
@@ -505,7 +530,7 @@ fn pots(
     }
     let p = &game.play;
     // What is carried shows where it would stand, or before the player.
-    let mine = p.carried.as_ref().map(|c| Pot { at: p.ghost.filter(|g| g.fits).map_or(p.eye() + p.ahead() * 0.75 - Vec3::Y * 0.35, |g| g.at), ..c.pot.clone() });
+    let mine = p.carried.as_ref().map(|c| Pot { at: p.ghost.filter(|g| g.fits && g.kind == c.pot.kind).map_or(p.eye() + p.ahead() * 0.75 - Vec3::Y * 0.35, |g| g.at), ..c.pot.clone() });
     // And what others carry is before them.
     let theirs = p.others.iter().filter_map(|o| Some(Pot { at: folk.0.get(&o.seat)?.before(), ..o.holds.clone()? }));
     let held: Vec<Pot> = mine.into_iter().chain(theirs).collect();
@@ -567,10 +592,12 @@ fn pots(
             commands.entity(old).despawn();
         }
         if let Some(x) = &pot.plant {
+            /// What grows at the foot of a tree keeps close to it, as if it were still in a pot.
+            const TRUNK: f32 = 0.12;
             let high = pot.kind.soil_height(pot.soil);
             let about = Quat::from_rotation_y(d.turn);
             let ground = |q: Vec3| crate::house::cast(&home.house.solids, d.at + about * q + Vec3::Y * 0.02, Vec3::NEG_Y, 3.0).map_or(-3.0, |h| h.at.y - d.at.y);
-            let mut pile = plants::plant(&State { species: x.species, age: x.age, seed: x.seed, wilt: pot.wilt(), leggy: x.leggy, dead: x.dead, soil: high, rim: pot.kind.def().height, wide: pot.kind.inside(high), toward: about.inverse() * pot.toward, ground: &ground });
+            let mut pile = plants::plant(&State { species: x.species, age: x.age, seed: x.seed, wilt: pot.wilt(), leggy: x.leggy, dead: x.dead, soil: high, rim: pot.kind.def().height, wide: if pot.kind == PotKind::Tree { TRUNK } else { pot.kind.inside(high) }, spread: x.species.spreads(pot.kind, x.age), toward: about.inverse() * pot.toward, ground: &ground });
             ails::mark(&mut pile, x.sick, x.guard, x.seed, high, pot.kind.inside(high));
             let swarm = x.sick.filter(|s| s.ail == Ail::Gnats).map_or(0, |s| (ails::GNATS as f32 * s.much).ceil() as usize);
             d.plant = Some(dress(&mut commands, &mut meshes, &kit, light, d.at, d.turn, d.root, pile));
@@ -604,7 +631,7 @@ fn gnats(time: Res<Time>, game: Res<Game>, mut all: Query<(&Gnat, &mut Transform
 
 fn ghosts(game: Res<Game>, kit: Res<Kit>, mut all: Query<(&GhostOf, &mut Transform, &mut Visibility, &Children)>, mut looks: Query<&mut MeshMaterial3d<StandardMaterial>>) {
     // What is carried is shown itself.
-    let ghost = game.play.ghost.filter(|g| game.hands_free() && !(g.fits && game.play.carried.is_some()));
+    let ghost = game.play.ghost.filter(|g| game.hands_free() && !(g.fits && game.play.carried.as_ref().is_some_and(|c| c.pot.kind == g.kind)));
     for (of, mut at, mut shown, parts) in &mut all {
         let Some(g) = ghost.filter(|g| g.kind == of.0) else {
             shown.set_if_neq(Visibility::Hidden);
@@ -891,4 +918,40 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, (picture, widen, day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, people::people, pots, ghosts, stores::ghost, hand, things::show, pour, spray::pull, (spray::mist, water::hoses, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
         .add_systems(Update, (ready::dismiss, gnats, packets::print))
         .add_systems(Update, (keep_smooth, oz_engine::small::keep_pace.run_if(|game: Res<Game>| !game.paused)).chain());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sun_glides() {
+        const FRAME: f32 = 1.0 / 60.0;
+        // An hour a minute, and a clock that is put right by two minutes now and then.
+        let step = FRAME / 60.0;
+        let (mut shown, mut clock) = (Some(9.0), 9.0);
+        for frame in 1..3000 {
+            clock += step + if frame % 300 == 0 { 2.0 / 60.0 } else { 0.0 };
+            let next = sun_goes(shown, clock, FRAME);
+            let moved = next - shown.unwrap_or_default();
+            assert!(moved > 0.0 && moved < step * 9.0, "{frame}: {moved}");
+            shown = Some(next);
+        }
+        // Not the long way round at midnight, and at once after a night's sleep.
+        assert!(sun_goes(Some(23.95), 0.05, FRAME) > 23.95);
+        assert_eq!(sun_goes(Some(22.0), 7.0, FRAME), 7.0);
+    }
+
+    /// Late in a long game a frame is less than the clock can tell apart.
+    #[test]
+    fn the_hour_goes_on_with_every_frame() {
+        let home = crate::testing::home();
+        let mut p = crate::play::Play::garden_house(&home.house, &home.light);
+        p.time = 1000.4;
+        for _ in 0..200 {
+            let before = p.fine_hour();
+            p.step(&crate::play::Wish::default(), &home.house, &home.light, 1.0 / 60.0);
+            assert!((p.fine_hour() - before - 1.0 / 3600.0).abs() < 1e-4, "{} {before}", p.fine_hour());
+        }
+    }
 }

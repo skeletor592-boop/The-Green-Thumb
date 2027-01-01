@@ -327,9 +327,13 @@ fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
     const APART: f32 = 0.012;
     const UNDER: [usize; 3] = [1, 0, 4];
     let (mut row, mut x) = (0, wide.0.x + SIDE_OF);
-    for kind in PotKind::ALL {
+    for kind in PotKind::ALL.into_iter().filter(|k| s.count(Item::Pot(*k)) > 0) {
         let d = kind.def();
-        if x + d.radius * 2.0 > wide.1.x - SIDE_OF && row + 1 < UNDER.len() {
+        if x + d.radius * 2.0 > wide.1.x - SIDE_OF {
+            if row + 1 == UNDER.len() {
+                // (The rest is behind them.)
+                continue;
+            }
             (row, x) = (row + 1, wide.0.x + SIDE_OF);
         }
         let at = v(x + d.radius, board(wide, 4, UNDER[row]), (wide.0.z + wide.1.z) * 0.5);
@@ -364,12 +368,13 @@ fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
         }
     }
     // Shelves and lights, flat in their boxes, on the two upper boards of the other rack.
-    for (i, kind) in ShelfKind::ALL.into_iter().enumerate() {
+    const FLAT: usize = 14;
+    for (i, kind) in ShelfKind::ALL.into_iter().filter(|k| s.count(Item::Shelf(*k)) > 0).take(FLAT).enumerate() {
         let (col, row) = (i % 7, i / 7);
         let z = side.0.z + 0.17 + col as f32 * 0.277;
         for n in 0..s.count(Item::Shelf(kind)).min(FLAT_PACKS) {
             let y = board(side, 3, 1 + row) + n as f32 * 0.055;
-            let stripe = match kind.def().family { Family::Shelves => 0x6e4a30, Family::Hooks => 0x4a4c4e, Family::Lights => 0xc46aa8 };
+            let stripe = match kind.def().family { Family::Shelves => 0x6e4a30, Family::Hooks => 0x4a4c4e, Family::Lights => 0xc46aa8, Family::Beds => 0x5f8a44, Family::Hydro => 0x3f8fa8 };
             paint.block(v(side.0.x + 0.04, y, z - 0.115), v(side.1.x - 0.03, y + 0.05, z + 0.115), hex(CARDBOARD), 0.003, false);
             paint.block(v(side.0.x + 0.038, y + 0.012, z - 0.07), v(side.0.x + 0.042, y + 0.038, z + 0.07), hex(stripe), 0.0, false);
         }

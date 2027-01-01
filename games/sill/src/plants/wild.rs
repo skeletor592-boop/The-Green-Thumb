@@ -7,24 +7,24 @@ use glam::Vec3;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// The place round something: `a` radians about, so far out.
-fn round(a: f32, out: f32) -> Vec3 {
+pub(super) fn round(a: f32, out: f32) -> Vec3 {
     Vec3::new(a.cos() * out, 0.0, a.sin() * out)
 }
 
 /// How the leaves along a branch look.
 #[derive(Clone, Copy)]
-struct Leafy {
+pub(super) struct Leafy {
     /// How many to a branch, and how far along it they begin.
-    many: usize,
-    from: f32,
-    long: f32,
+    pub(super) many: usize,
+    pub(super) from: f32,
+    pub(super) long: f32,
     /// Half its width, as a part of its length.
-    wide: f32,
-    outline: fn(f32) -> f32,
-    droop: f32,
-    pieces: usize,
-    young: u32,
-    old: u32,
+    pub(super) wide: f32,
+    pub(super) outline: fn(f32) -> f32,
+    pub(super) droop: f32,
+    pub(super) pieces: usize,
+    pub(super) young: u32,
+    pub(super) old: u32,
 }
 
 /// How a tuft of grass grows.
@@ -48,7 +48,7 @@ impl Grower<'_> {
     }
 
     /// Leaves all round a branch, the one numbered `k`.
-    fn dress(&mut self, line: &[Vec3], yaw: f32, k: usize, l: Leafy) {
+    pub(super) fn dress(&mut self, line: &[Vec3], yaw: f32, k: usize, l: Leafy) {
         let thin = self.thin();
         for j in 0..l.many {
             let t = l.from + (1.0 - l.from) * (j as f32 + 0.5) / l.many as f32;
@@ -61,7 +61,7 @@ impl Grower<'_> {
     }
 
     /// An open flower of a few petals about a small middle, facing `up`.
-    fn blossom(&mut self, at: Vec3, up: Vec3, open: f32, long: f32, petals: usize, colour: u32, middle: u32) {
+    pub(super) fn blossom(&mut self, at: Vec3, up: Vec3, open: f32, long: f32, petals: usize, colour: u32, middle: u32) {
         let (colour, middle, w) = (self.flower(hex(colour)), self.flower(hex(middle)), self.s.wilt);
         self.petals.stand = Stand::along(at, up);
         for m in 0..petals {
@@ -430,7 +430,7 @@ impl Grower<'_> {
     }
 
     /// A stem that winds itself up a cane. Gives the stem, and which way round it goes at each place.
-    fn climber(&mut self, high: f32, windings: f32, stout: f32, colour: Vec3) -> Vec<Vec3> {
+    pub(super) fn climber(&mut self, high: f32, windings: f32, stout: f32, colour: Vec3) -> Vec<Vec3> {
         const STEPS: usize = 64;
         let up = high * self.since(0.04, 0.86) + 0.02 * self.since(0.012, 0.05) + 0.001;
         let cane = self.since(0.22, 0.1);

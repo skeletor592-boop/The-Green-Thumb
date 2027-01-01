@@ -1,7 +1,8 @@
-//! Pots, soil and the plants. (The later twelve of them are in `plants/more.rs`.)
+//! Pots, soil and the plants. (The later ones are in `plants/more.rs`, `plants/wild.rs` and `plants/exotic.rs`.)
 //! A plant is grown in code from its age: every leaf, stem and
 //! flower has a birthday, so nothing pops up from one moment to the next.
 
+mod exotic;
 mod guide;
 mod more;
 mod wild;
@@ -35,8 +36,27 @@ pub enum PotKind {
     Barrel,
     Sunny,
     DarkHanging,
+    Coral,
+    Mint,
+    Rose,
+    Lilac,
+    Emerald,
+    Midnight,
+    Cream,
+    Turquoise,
+    Lacquer,
+    WideBowl,
+    Zinc,
+    Giant,
+    CoralHanging,
+    SnowHanging,
+    SkyHanging,
     /// No pot at all: a place in a bed of the yard, where something grows in the ground.
     Ground,
+    /// A tree that was planted out of its pot, with a ring of bare earth around it.
+    Tree,
+    /// A net cup in a hydroponic system: no soil, and its roots hang in water.
+    Cup,
 }
 
 /// All there is to know of a kind of pot.
@@ -54,17 +74,22 @@ pub struct PotDef {
 
 impl PotKind {
     /// All that can be bought.
-    pub const ALL: [PotKind; 14] = [PotKind::Terracotta, PotKind::LargeTerracotta, PotKind::White, PotKind::Blue, PotKind::Stone, PotKind::Hanging, PotKind::Seedling, PotKind::Bowl, PotKind::Copper, PotKind::Sage, PotKind::Tall, PotKind::Barrel, PotKind::Sunny, PotKind::DarkHanging];
+    pub const ALL: [PotKind; 29] = [PotKind::Terracotta, PotKind::LargeTerracotta, PotKind::White, PotKind::Blue, PotKind::Stone, PotKind::Hanging, PotKind::Seedling, PotKind::Bowl, PotKind::Copper, PotKind::Sage, PotKind::Tall, PotKind::Barrel, PotKind::Sunny, PotKind::DarkHanging,
+        PotKind::Coral, PotKind::Mint, PotKind::Rose, PotKind::Lilac, PotKind::Emerald, PotKind::Midnight, PotKind::Cream, PotKind::Turquoise, PotKind::Lacquer, PotKind::WideBowl, PotKind::Zinc, PotKind::Giant, PotKind::CoralHanging, PotKind::SnowHanging, PotKind::SkyHanging,
+    ];
+    /// Places that something grows in without a pot. They are neither bought nor carried.
+    pub const ROOTED: [PotKind; 3] = [PotKind::Ground, PotKind::Tree, PotKind::Cup];
 
     /// How saves and messages write it. Never change one.
     pub fn number(self) -> u8 {
-        const GROUND: u8 = 100;
-        Self::ALL.iter().position(|k| *k == self).map_or(GROUND, |i| i as u8)
+        const ROOTED: u8 = 100;
+        let at = |all: &[Self]| all.iter().position(|k| *k == self).map(|i| i as u8);
+        at(&Self::ALL).or_else(|| at(&Self::ROOTED).map(|i| ROOTED + i)).unwrap_or(0)
     }
 
     /// The kind with that number.
     pub fn numbered(n: u8) -> Option<Self> {
-        Self::ALL.into_iter().chain([PotKind::Ground]).find(|k| k.number() == n)
+        Self::ALL.into_iter().chain(Self::ROOTED).find(|k| k.number() == n)
     }
 
     pub fn def(self) -> &'static PotDef {
@@ -83,8 +108,25 @@ impl PotKind {
             PotKind::Barrel => &PotDef { name: "HALF BARREL", radius: 0.24, height: 0.31, colour: 0x8a5a34, look: Look::Wood, saucer: false, breathes: 0.9, profile: &[(0.0, 0.0), (0.185, 0.0), (0.192, 0.006), (0.206, 0.06), (0.211, 0.062), (0.216, 0.092), (0.212, 0.095), (0.226, 0.205), (0.231, 0.207), (0.234, 0.237), (0.229, 0.24), (0.236, 0.304), (0.233, 0.31), (0.215, 0.31), (0.21, 0.304), (0.17, 0.03), (0.0, 0.03)] },
             PotKind::Sunny => &PotDef { name: "SUNNY YELLOW", radius: 0.1, height: 0.16, colour: 0xe0a92e, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.07, 0.0), (0.077, 0.006), (0.1, 0.148), (0.099, 0.157), (0.095, 0.16), (0.09, 0.16), (0.087, 0.155), (0.067, 0.012), (0.0, 0.012)] },
             PotKind::DarkHanging => &PotDef { name: "DARK HANGING POT", radius: 0.13, height: 0.13, colour: 0x2f4a48, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.05, 0.002), (0.09, 0.02), (0.118, 0.06), (0.13, 0.118), (0.13, 0.128), (0.125, 0.131), (0.119, 0.127), (0.108, 0.062), (0.08, 0.028), (0.0, 0.018)] },
+            PotKind::Coral => &PotDef { name: "CORAL THUMB POT", radius: 0.05, height: 0.075, colour: 0xe8705a, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.0310, 0.0), (0.0330, 0.0015), (0.0470, 0.0712), (0.0470, 0.0739), (0.0455, 0.0750), (0.0430, 0.0750), (0.0415, 0.0731), (0.0300, 0.0053), (0.0, 0.0053)] },
+            PotKind::Mint => &PotDef { name: "MINT CUP", radius: 0.075, height: 0.12, colour: 0x9fd4b8, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.0698, 0.0), (0.0727, 0.0024), (0.0750, 0.0072), (0.0750, 0.1152), (0.0739, 0.1188), (0.0720, 0.1200), (0.0675, 0.1200), (0.0660, 0.1176), (0.0653, 0.0084), (0.0, 0.0084)] },
+            PotKind::Rose => &PotDef { name: "ROSE CYLINDER", radius: 0.09, height: 0.15, colour: 0xd89aa4, look: Look::Glaze, saucer: true, breathes: 1.0, profile: &[(0.0, 0.0), (0.0837, 0.0), (0.0873, 0.0030), (0.0900, 0.0090), (0.0900, 0.1440), (0.0886, 0.1485), (0.0864, 0.1500), (0.0810, 0.1500), (0.0792, 0.1470), (0.0783, 0.0105), (0.0, 0.0105)] },
+            PotKind::Lilac => &PotDef { name: "LILAC GLAZED", radius: 0.1, height: 0.17, colour: 0x9a86c4, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.0550, 0.0), (0.0600, 0.0051), (0.0860, 0.0425), (0.1000, 0.0850), (0.0980, 0.1224), (0.0860, 0.1564), (0.0900, 0.1641), (0.0880, 0.1700), (0.0800, 0.1700), (0.0770, 0.1641), (0.0770, 0.1564), (0.0880, 0.1190), (0.0900, 0.0850), (0.0760, 0.0442), (0.0500, 0.0136), (0.0, 0.0136)] },
+            PotKind::Emerald => &PotDef { name: "EMERALD GLAZED", radius: 0.115, height: 0.195, colour: 0x1f6a4c, look: Look::Glaze, saucer: true, breathes: 1.0, profile: &[(0.0, 0.0), (0.0633, 0.0), (0.0690, 0.0059), (0.0989, 0.0488), (0.1150, 0.0975), (0.1127, 0.1404), (0.0989, 0.1794), (0.1035, 0.1882), (0.1012, 0.1950), (0.0920, 0.1950), (0.0886, 0.1882), (0.0886, 0.1794), (0.1012, 0.1365), (0.1035, 0.0975), (0.0874, 0.0507), (0.0575, 0.0156), (0.0, 0.0156)] },
+            PotKind::Midnight => &PotDef { name: "MIDNIGHT POT", radius: 0.125, height: 0.21, colour: 0x35405e, look: Look::Glaze, saucer: false, breathes: 0.95, profile: &[(0.0, 0.0), (0.0775, 0.0), (0.0825, 0.0042), (0.1175, 0.1995), (0.1175, 0.2068), (0.1138, 0.2100), (0.1075, 0.2100), (0.1037, 0.2047), (0.0750, 0.0147), (0.0, 0.0147)] },
+            PotKind::Cream => &PotDef { name: "CREAM CYLINDER", radius: 0.14, height: 0.27, colour: 0xe8dcc0, look: Look::Glaze, saucer: false, breathes: 0.95, profile: &[(0.0, 0.0), (0.1302, 0.0), (0.1358, 0.0054), (0.1400, 0.0162), (0.1400, 0.2592), (0.1379, 0.2673), (0.1344, 0.2700), (0.1260, 0.2700), (0.1232, 0.2646), (0.1218, 0.0189), (0.0, 0.0189)] },
+            PotKind::Turquoise => &PotDef { name: "TURQUOISE JAR", radius: 0.165, height: 0.26, colour: 0x2a9aa0, look: Look::Glaze, saucer: false, breathes: 0.95, profile: &[(0.0, 0.0), (0.0908, 0.0), (0.0990, 0.0078), (0.1419, 0.0650), (0.1650, 0.1300), (0.1617, 0.1872), (0.1419, 0.2392), (0.1485, 0.2509), (0.1452, 0.2600), (0.1320, 0.2600), (0.1270, 0.2509), (0.1270, 0.2392), (0.1452, 0.1820), (0.1485, 0.1300), (0.1254, 0.0676), (0.0825, 0.0208), (0.0, 0.0208)] },
+            PotKind::Lacquer => &PotDef { name: "RED LACQUER JAR", radius: 0.19, height: 0.33, colour: 0xa82420, look: Look::Glaze, saucer: false, breathes: 0.9, profile: &[(0.0, 0.0), (0.1045, 0.0), (0.1140, 0.0099), (0.1634, 0.0825), (0.1900, 0.1650), (0.1862, 0.2376), (0.1634, 0.3036), (0.1710, 0.3185), (0.1672, 0.3300), (0.1520, 0.3300), (0.1463, 0.3185), (0.1463, 0.3036), (0.1672, 0.2310), (0.1710, 0.1650), (0.1444, 0.0858), (0.0950, 0.0264), (0.0, 0.0264)] },
+            PotKind::WideBowl => &PotDef { name: "CONCRETE BOWL", radius: 0.21, height: 0.16, colour: 0xa8a49c, look: Look::Stone, saucer: false, breathes: 1.25, profile: &[(0.0, 0.0), (0.1092, 0.0), (0.1197, 0.0080), (0.1785, 0.0544), (0.2068, 0.1152), (0.2100, 0.1520), (0.2047, 0.1600), (0.1932, 0.1600), (0.1890, 0.1520), (0.1858, 0.1184), (0.1617, 0.0672), (0.1050, 0.0192), (0.0, 0.0192)] },
+            PotKind::Zinc => &PotDef { name: "ZINC TUB", radius: 0.28, height: 0.27, colour: 0x9aa4a8, look: Look::Metal, saucer: false, breathes: 0.9, profile: &[(0.0, 0.0), (0.2520, 0.0), (0.2576, 0.0054), (0.2632, 0.0810), (0.2688, 0.0864), (0.2688, 0.0972), (0.2646, 0.1026), (0.2716, 0.2511), (0.2800, 0.2565), (0.2800, 0.2673), (0.2744, 0.2700), (0.2660, 0.2700), (0.2604, 0.2619), (0.2464, 0.0162), (0.0, 0.0162)] },
+            PotKind::Giant => &PotDef { name: "GIANT TERRACOTTA", radius: 0.27, height: 0.46, colour: 0xb06440, look: Look::Terracotta, saucer: true, breathes: 1.1, profile: &[(0.0, 0.0), (0.1674, 0.0), (0.1769, 0.0101), (0.2308, 0.3496), (0.2565, 0.3519), (0.2700, 0.3680), (0.2700, 0.4485), (0.2606, 0.4600), (0.2457, 0.4600), (0.2390, 0.4485), (0.2295, 0.3496), (0.1674, 0.0345), (0.0, 0.0345)] },
+            PotKind::CoralHanging => &PotDef { name: "CORAL HANGING POT", radius: 0.13, height: 0.13, colour: 0xe07a5e, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.05, 0.002), (0.09, 0.02), (0.118, 0.06), (0.13, 0.118), (0.13, 0.128), (0.125, 0.131), (0.119, 0.127), (0.108, 0.062), (0.08, 0.028), (0.0, 0.018)] },
+            PotKind::SnowHanging => &PotDef { name: "WHITE HANGING POT", radius: 0.13, height: 0.13, colour: 0xf2f0ea, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.05, 0.002), (0.09, 0.02), (0.118, 0.06), (0.13, 0.118), (0.13, 0.128), (0.125, 0.131), (0.119, 0.127), (0.108, 0.062), (0.08, 0.028), (0.0, 0.018)] },
+            PotKind::SkyHanging => &PotDef { name: "SKY HANGING POT", radius: 0.13, height: 0.13, colour: 0x5f94b8, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.05, 0.002), (0.09, 0.02), (0.118, 0.06), (0.13, 0.118), (0.13, 0.128), (0.125, 0.131), (0.119, 0.127), (0.108, 0.062), (0.08, 0.028), (0.0, 0.018)] },
             // (The earth of a bed keeps its water longer.)
             PotKind::Ground => &PotDef { name: "BED", radius: 0.15, height: 0.03, colour: 0x4a3427, look: Look::Soil, saucer: false, breathes: 0.6, profile: &[] },
+            PotKind::Tree => &PotDef { name: "TREE", radius: 0.42, height: 0.04, colour: 0x4a3427, look: Look::Soil, saucer: false, breathes: 0.6, profile: &[] },
+            PotKind::Cup => &PotDef { name: "NET CUP", radius: 0.036, height: 0.045, colour: 0x2c3032, look: Look::Paint, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.024, 0.0), (0.033, 0.042), (0.037, 0.043), (0.037, 0.046), (0.031, 0.046), (0.03, 0.04), (0.022, 0.004), (0.0, 0.004)] },
             PotKind::Hanging => &PotDef { name: "HANGING POT", radius: 0.13, height: 0.13, colour: 0xcfc4b0, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.05, 0.002), (0.09, 0.02), (0.118, 0.06), (0.13, 0.118), (0.13, 0.128), (0.125, 0.131), (0.119, 0.127), (0.108, 0.062), (0.08, 0.028), (0.0, 0.018)] },
         }
     }
@@ -109,7 +151,22 @@ impl PotKind {
             PotKind::Barrel => 20,
             PotKind::Sunny => 6,
             PotKind::DarkHanging => 9,
-            PotKind::Ground => 0,
+            PotKind::Coral => 2,
+            PotKind::Mint => 4,
+            PotKind::Rose => 5,
+            PotKind::Lilac => 6,
+            PotKind::Emerald => 8,
+            PotKind::Midnight => 9,
+            PotKind::Cream => 12,
+            PotKind::Turquoise => 15,
+            PotKind::Lacquer => 18,
+            PotKind::WideBowl => 14,
+            PotKind::Zinc => 22,
+            PotKind::Giant => 28,
+            PotKind::CoralHanging => 9,
+            PotKind::SnowHanging => 9,
+            PotKind::SkyHanging => 10,
+            PotKind::Ground | PotKind::Tree | PotKind::Cup => 0,
         }
     }
 
@@ -123,7 +180,27 @@ impl PotKind {
     }
 
     pub fn hangs(self) -> bool {
-        matches!(self, PotKind::Hanging | PotKind::DarkHanging)
+        matches!(self, PotKind::Hanging | PotKind::DarkHanging | PotKind::CoralHanging | PotKind::SnowHanging | PotKind::SkyHanging)
+    }
+
+    /// Something grows there without a pot: it cannot be carried about, and the place goes with the plant.
+    pub fn rooted(self) -> bool {
+        Self::ROOTED.contains(&self)
+    }
+
+    /// In the earth of the yard or of a bed, where there is room for roots.
+    pub fn in_earth(self) -> bool {
+        matches!(self, PotKind::Ground | PotKind::Tree)
+    }
+
+    /// How much of it is in the way of whoever walks by, as a radius.
+    pub fn girth(self) -> f32 {
+        const TRUNK: f32 = 0.06;
+        match self {
+            PotKind::Ground | PotKind::Cup => 0.0,
+            PotKind::Tree => TRUNK,
+            pot => pot.def().radius,
+        }
     }
 
     /// How high the soil stands when the pot is so full, 0 to 1.
@@ -146,7 +223,7 @@ pub fn pot(kind: PotKind) -> Pile {
     const SIDES: usize = 44;
     let d = kind.def();
     let mut pile = Pile::new();
-    if kind == PotKind::Ground {
+    if kind.in_earth() {
         return pile;
     }
     let body = pile.entry(d.look).or_default();
@@ -177,7 +254,7 @@ pub fn soil(kind: PotKind, full: f32, wet: f32, mix_of: Mix, seed: u32) -> Shape
     let height = |x: f32, z: f32| {
         let q = x.hypot(z) / wide;
         // In a bed it is a small heap that runs out into the earth around it.
-        let high = if kind == PotKind::Ground { high * (1.0 - q * q) + 0.001 } else { high };
+        let high = if kind.in_earth() { high * (1.0 - q * q) + 0.001 } else { high };
         high + (1.0 - q * q) * 0.006 + ((x * 190.0 + bend).sin() * (z * 170.0 + bend * 2.0).sin() + (x * 410.0).sin() * (z * 380.0 + bend).sin()) * 0.0016 * (1.0 - q * 0.4)
     };
     let mut s = Shape::default();
@@ -265,7 +342,37 @@ pub enum Species {
     Amaryllis,
     Potato,
     Caladium,
+    PitcherPlant,
+    VenusFlytrap,
+    BatFlower,
+    Anthurium,
+    MothOrchid,
+    BirdOfParadise,
+    PassionFlower,
+    StaghornFern,
+    DragonFruit,
+    LivingStones,
+    Calathea,
+    Alocasia,
+    Bromeliad,
+    KingProtea,
+    Coffee,
+    Fig,
+    Cherry,
+    Avocado,
+    Mango,
+    Magnolia,
+    Kale,
+    Chard,
+    Cilantro,
+    Eggplant,
+    Cucumber,
+    Marigold,
+    Poppy,
 }
+
+/// How old a tree is when its pot gets too small for it. It grows no further until it is planted outside.
+pub const SAPLING: f32 = 0.45;
 
 /// What a plant wants, and what it gives.
 pub struct SpeciesDef {
@@ -292,7 +399,7 @@ pub struct SpeciesDef {
 
 impl Species {
     /// (Their order goes over the wire. New ones go last.)
-    pub const ALL: [Species; 51] = [
+    pub const ALL: [Species; 78] = [
         Species::Basil, Species::Tomato, Species::Sunflower, Species::Lavender, Species::Monstera, Species::SnakePlant, Species::Aloe, Species::Pothos,
         Species::Mint, Species::Lettuce, Species::Carrot, Species::Strawberry, Species::Chili, Species::Daisy, Species::Tulip, Species::Rose,
         Species::Fern, Species::SpiderPlant, Species::Cactus, Species::Lemon,
@@ -300,6 +407,10 @@ impl Species {
         Species::Azalea, Species::Rosemary, Species::Parsley, Species::Chives, Species::Thyme, Species::Ivy, Species::MorningGlory, Species::Jasmine,
         Species::CreepingJenny, Species::Lemongrass, Species::BlueFescue, Species::FountainGrass, Species::Papyrus, Species::Bamboo, Species::Echeveria, Species::Jade,
         Species::PricklyPear, Species::StringOfPearls, Species::Daffodil, Species::Hyacinth, Species::Amaryllis, Species::Potato, Species::Caladium,
+        Species::PitcherPlant, Species::VenusFlytrap, Species::BatFlower, Species::Anthurium, Species::MothOrchid, Species::BirdOfParadise, Species::PassionFlower, Species::StaghornFern,
+        Species::DragonFruit, Species::LivingStones, Species::Calathea, Species::Alocasia, Species::Bromeliad, Species::KingProtea, Species::Coffee, Species::Fig,
+        Species::Cherry, Species::Avocado, Species::Mango, Species::Magnolia, Species::Kale, Species::Chard, Species::Cilantro, Species::Eggplant,
+        Species::Cucumber, Species::Marigold, Species::Poppy,
     ];
 
     pub fn def(self) -> &'static SpeciesDef {
@@ -355,11 +466,58 @@ impl Species {
             Species::Amaryllis => &SpeciesDef { id: "amaryllis", name: "AMARYLLIS", days: 8.0, light: (0.45, 1.0), drinks: 0.8, likes: "BRIGHT LIGHT, SOME WATER", harvest: None, tall: 0.45, packet: 0xc81e28, seed_price: 7, sells: 35, harvest_sells: 0 },
             Species::Potato => &SpeciesDef { id: "potato", name: "POTATO", days: 7.0, light: (0.5, 1.0), drinks: 1.2, likes: "BRIGHT LIGHT, DAMP SOIL", harvest: Some(("POTATOES", 0.12)), tall: 0.32, packet: 0xb88a50, seed_price: 2, sells: 20, harvest_sells: 13 },
             Species::Caladium => &SpeciesDef { id: "caladium", name: "CALADIUM", days: 7.0, light: (0.2, 0.75), drinks: 1.25, likes: "LOW LIGHT WILL DO, DAMP SOIL", harvest: None, tall: 0.25, packet: 0xe08a9c, seed_price: 5, sells: 26, harvest_sells: 0 },
+            Species::PitcherPlant => &SpeciesDef { id: "pitcher", name: "PITCHER PLANT", days: 11.0, light: (0.4, 0.85), drinks: 1.5, likes: "BRIGHT LIGHT, ALWAYS DAMP", harvest: None, tall: 0.25, packet: 0xa8433a, seed_price: 15, sells: 78, harvest_sells: 0 },
+            Species::VenusFlytrap => &SpeciesDef { id: "flytrap", name: "VENUS FLYTRAP", days: 9.0, light: (0.55, 1.0), drinks: 1.55, likes: "FULL SUN, ALWAYS WET", harvest: None, tall: 0.13, packet: 0xc8304a, seed_price: 10, sells: 52, harvest_sells: 0 },
+            Species::BatFlower => &SpeciesDef { id: "bat", name: "BLACK BAT FLOWER", days: 11.0, light: (0.2, 0.65), drinks: 1.15, likes: "LOW LIGHT WILL DO, SOME WATER", harvest: None, tall: 0.36, packet: 0x3a2238, seed_price: 16, sells: 84, harvest_sells: 0 },
+            Species::Anthurium => &SpeciesDef { id: "anthurium", name: "ANTHURIUM", days: 9.0, light: (0.35, 0.85), drinks: 0.95, likes: "MEDIUM LIGHT, SOME WATER", harvest: Some(("ANTHURIUMS", 0.66)), tall: 0.3, packet: 0xd81e2c, seed_price: 9, sells: 46, harvest_sells: 15 },
+            Species::MothOrchid => &SpeciesDef { id: "orchid", name: "MOTH ORCHID", days: 12.0, light: (0.3, 0.75), drinks: 0.6, likes: "MEDIUM LIGHT, LET IT DRY OUT", harvest: None, tall: 0.4, packet: 0xe088c0, seed_price: 16, sells: 86, harvest_sells: 0 },
+            Species::BirdOfParadise => &SpeciesDef { id: "paradise", name: "BIRD OF PARADISE", days: 13.0, light: (0.55, 1.0), drinks: 1.1, likes: "FULL SUN, SOME WATER", harvest: Some(("PARADISE FLOWERS", 0.68)), tall: 0.66, packet: 0xf28a16, seed_price: 15, sells: 80, harvest_sells: 21 },
+            Species::PassionFlower => &SpeciesDef { id: "passion", name: "PASSION FLOWER", days: 10.0, light: (0.55, 1.0), drinks: 1.25, likes: "FULL SUN, DAMP SOIL", harvest: Some(("PASSION FRUIT", 0.7)), tall: 0.72, packet: 0x5a4ac8, seed_price: 11, sells: 56, harvest_sells: 18 },
+            Species::StaghornFern => &SpeciesDef { id: "staghorn", name: "STAGHORN FERN", days: 10.0, light: (0.25, 0.75), drinks: 1.1, likes: "LOW LIGHT WILL DO, SOME WATER", harvest: None, tall: 0.28, packet: 0x6f9f5a, seed_price: 10, sells: 52, harvest_sells: 0 },
+            Species::DragonFruit => &SpeciesDef { id: "dragon", name: "DRAGON FRUIT", days: 13.0, light: (0.6, 1.0), drinks: 0.45, likes: "FULL SUN, LITTLE WATER", harvest: Some(("DRAGON FRUIT", 0.72)), tall: 0.48, packet: 0xe02a74, seed_price: 14, sells: 72, harvest_sells: 22 },
+            Species::LivingStones => &SpeciesDef { id: "lithops", name: "LIVING STONES", days: 12.0, light: (0.55, 1.0), drinks: 0.25, likes: "FULL SUN, HARDLY ANY WATER", harvest: None, tall: 0.06, packet: 0x8f7a60, seed_price: 10, sells: 54, harvest_sells: 0 },
+            Species::Calathea => &SpeciesDef { id: "calathea", name: "CALATHEA", days: 9.0, light: (0.18, 0.65), drinks: 1.3, likes: "LOW LIGHT WILL DO, DAMP SOIL", harvest: None, tall: 0.3, packet: 0x2f6a3c, seed_price: 9, sells: 46, harvest_sells: 0 },
+            Species::Alocasia => &SpeciesDef { id: "alocasia", name: "ALOCASIA", days: 10.0, light: (0.35, 0.8), drinks: 1.15, likes: "MEDIUM LIGHT, DAMP SOIL", harvest: None, tall: 0.42, packet: 0x1d3f2e, seed_price: 11, sells: 58, harvest_sells: 0 },
+            Species::Bromeliad => &SpeciesDef { id: "bromeliad", name: "BROMELIAD", days: 10.0, light: (0.3, 0.85), drinks: 0.8, likes: "MEDIUM LIGHT, SOME WATER", harvest: None, tall: 0.3, packet: 0xe4283a, seed_price: 9, sells: 48, harvest_sells: 0 },
+            Species::KingProtea => &SpeciesDef { id: "protea", name: "KING PROTEA", days: 13.0, light: (0.6, 1.0), drinks: 0.6, likes: "FULL SUN, LET IT DRY OUT", harvest: Some(("PROTEAS", 0.66)), tall: 0.42, packet: 0xd8486e, seed_price: 15, sells: 78, harvest_sells: 24 },
+            Species::Coffee => &SpeciesDef { id: "coffee", name: "COFFEE PLANT", days: 12.0, light: (0.35, 0.85), drinks: 1.15, likes: "MEDIUM LIGHT, DAMP SOIL", harvest: Some(("COFFEE CHERRIES", 0.7)), tall: 0.52, packet: 0xa02a24, seed_price: 11, sells: 58, harvest_sells: 17 },
+            Species::Fig => &SpeciesDef { id: "fig", name: "FIG TREE", days: 13.0, light: (0.6, 1.0), drinks: 0.75, likes: "FULL SUN, LET IT DRY OUT", harvest: Some(("FIGS", 0.72)), tall: 0.76, packet: 0x5a3552, seed_price: 14, sells: 74, harvest_sells: 20 },
+            Species::Cherry => &SpeciesDef { id: "cherry", name: "CHERRY TREE", days: 14.0, light: (0.55, 1.0), drinks: 1.1, likes: "FULL SUN, SOME WATER", harvest: Some(("CHERRIES", 0.5)), tall: 0.8, packet: 0xf0a8be, seed_price: 16, sells: 84, harvest_sells: 21 },
+            Species::Avocado => &SpeciesDef { id: "avocado", name: "AVOCADO TREE", days: 14.0, light: (0.55, 1.0), drinks: 1.2, likes: "FULL SUN, DAMP SOIL", harvest: Some(("AVOCADOS", 0.72)), tall: 0.78, packet: 0x4a6a2c, seed_price: 15, sells: 80, harvest_sells: 22 },
+            Species::Mango => &SpeciesDef { id: "mango", name: "MANGO TREE", days: 15.0, light: (0.6, 1.0), drinks: 1.1, likes: "FULL SUN, SOME WATER", harvest: Some(("MANGOS", 0.72)), tall: 0.78, packet: 0xe8862a, seed_price: 17, sells: 90, harvest_sells: 24 },
+            Species::Magnolia => &SpeciesDef { id: "magnolia", name: "MAGNOLIA", days: 14.0, light: (0.4, 0.95), drinks: 1.05, likes: "MEDIUM LIGHT, SOME WATER", harvest: None, tall: 0.78, packet: 0xd878a4, seed_price: 15, sells: 82, harvest_sells: 0 },
+            Species::Kale => &SpeciesDef { id: "kale", name: "KALE", days: 5.0, light: (0.4, 1.0), drinks: 1.2, likes: "MEDIUM LIGHT, DAMP SOIL", harvest: Some(("KALE", 0.4)), tall: 0.24, packet: 0x3f6f54, seed_price: 2, sells: 14, harvest_sells: 7 },
+            Species::Chard => &SpeciesDef { id: "chard", name: "RAINBOW CHARD", days: 5.0, light: (0.4, 1.0), drinks: 1.25, likes: "MEDIUM LIGHT, DAMP SOIL", harvest: Some(("CHARD", 0.42)), tall: 0.27, packet: 0xe8a028, seed_price: 2, sells: 15, harvest_sells: 7 },
+            Species::Cilantro => &SpeciesDef { id: "cilantro", name: "CILANTRO", days: 4.0, light: (0.4, 0.95), drinks: 1.2, likes: "MEDIUM LIGHT, DAMP SOIL", harvest: Some(("CILANTRO", 0.45)), tall: 0.24, packet: 0x6fb040, seed_price: 2, sells: 12, harvest_sells: 5 },
+            Species::Eggplant => &SpeciesDef { id: "eggplant", name: "EGGPLANT", days: 8.0, light: (0.6, 1.0), drinks: 1.3, likes: "FULL SUN, LOTS OF WATER", harvest: Some(("EGGPLANTS", 0.7)), tall: 0.46, packet: 0x4a2456, seed_price: 4, sells: 27, harvest_sells: 10 },
+            Species::Cucumber => &SpeciesDef { id: "cucumber", name: "CUCUMBER", days: 7.0, light: (0.55, 1.0), drinks: 1.55, likes: "FULL SUN, LOTS OF WATER", harvest: Some(("CUCUMBERS", 0.68)), tall: 0.7, packet: 0x3f7a30, seed_price: 3, sells: 22, harvest_sells: 8 },
+            Species::Marigold => &SpeciesDef { id: "marigold", name: "MARIGOLD", days: 5.0, light: (0.5, 1.0), drinks: 0.95, likes: "BRIGHT LIGHT, SOME WATER", harvest: Some(("MARIGOLDS", 0.6)), tall: 0.28, packet: 0xf28a14, seed_price: 2, sells: 16, harvest_sells: 6 },
+            Species::Poppy => &SpeciesDef { id: "poppy", name: "POPPY", days: 5.0, light: (0.5, 1.0), drinks: 0.85, likes: "BRIGHT LIGHT, SOME WATER", harvest: None, tall: 0.36, packet: 0xe02a1c, seed_price: 2, sells: 15, harvest_sells: 0 },
         }
     }
 
     pub fn by_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|s| s.def().id == id)
+    }
+
+    /// Whether it is a tree that is too large for a pot once it is a [sapling](SAPLING). (A parlor palm stays small.)
+    pub fn is_tree(self) -> bool {
+        self != Species::Palm && self.entry().chapter == Chapter::Trees
+    }
+
+    /// Whether it does well with its roots in water instead of soil: herbs, greens and some small fruit.
+    pub fn likes_water(self) -> bool {
+        match self {
+            Species::Carrot | Species::Thyme | Species::Rosemary => false,
+            Species::Strawberry | Species::Chili | Species::Lemongrass | Species::Papyrus | Species::Marigold | Species::Caladium => true,
+            other => matches!(other.entry().chapter, Chapter::Herbs | Chapter::Vegetables),
+        }
+    }
+
+    /// How many times larger than in a pot it is out in the open ground, at an age.
+    pub fn spreads(self, kind: PotKind, age: f32) -> f32 {
+        const GROWN: f32 = 2.7;
+        if kind.in_earth() && self.is_tree() { mix(1.0, GROWN, smooth((age - SAPLING) / (1.0 - SAPLING))) } else { 1.0 }
     }
 
     /// Whether it grows over the rim and down, rather than up.
@@ -373,6 +531,7 @@ impl Species {
             (_, a) if a < 0.012 => "SEED, JUST SOWN",
             (_, a) if a < 0.05 => "SPROUTING",
             (_, a) if a < 0.15 => "SEEDLING",
+            (tree, a) if tree.is_tree() && (SAPLING..0.62).contains(&a) => "SAPLING",
             (_, a) if a < 0.5 => "YOUNG PLANT",
             (Species::Tomato | Species::Strawberry | Species::Chili | Species::Lemon | Species::Olive | Species::Apple | Species::Blueberry | Species::PricklyPear, a) if a >= 1.0 => "RIPE FRUIT",
             (Species::Tomato | Species::Strawberry | Species::Chili | Species::Lemon | Species::Olive | Species::Apple | Species::Blueberry | Species::PricklyPear, a) if a > 0.8 => "FRUIT RIPENING",
@@ -384,6 +543,11 @@ impl Species {
             (Species::Sunflower, a) if a > 0.76 => "OPENING",
             (Species::Sunflower, a) if a > 0.56 => "IN BUD",
             (Species::Lavender, a) if a > 0.64 => "FLOWERING",
+            (Species::PassionFlower | Species::DragonFruit | Species::Coffee | Species::Fig | Species::Cherry | Species::Avocado | Species::Mango | Species::Eggplant | Species::Cucumber, a) if a >= 1.0 => "RIPE FRUIT",
+            (Species::PassionFlower | Species::DragonFruit | Species::Coffee | Species::Fig | Species::Cherry | Species::Avocado | Species::Mango | Species::Eggplant | Species::Cucumber, a) if a > 0.86 => "FRUIT RIPENING",
+            (Species::Kale | Species::Chard | Species::Cilantro, a) if a >= 1.0 => "READY TO PICK",
+            (Species::BatFlower | Species::Anthurium | Species::MothOrchid | Species::BirdOfParadise | Species::LivingStones | Species::Bromeliad | Species::KingProtea | Species::Magnolia | Species::Marigold | Species::Poppy, a) if a >= 1.0 => "IN FULL BLOOM",
+            (Species::BatFlower | Species::Anthurium | Species::MothOrchid | Species::BirdOfParadise | Species::PassionFlower | Species::KingProtea | Species::Cherry | Species::Magnolia | Species::Marigold | Species::Poppy | Species::Eggplant | Species::Cucumber, a) if a > 0.74 => "FLOWERING",
             (_, a) if a >= 1.0 => "FULLY GROWN",
             _ => "GROWING WELL",
         }
@@ -408,6 +572,8 @@ pub struct State<'a> {
     pub toward: Vec3,
     /// How high whatever is under a point stands, for what trails over the rim.
     pub ground: &'a dyn Fn(Vec3) -> f32,
+    /// How many times its usual size it is, as trees in the open ground are.
+    pub spread: f32,
 }
 
 mod cuts {
@@ -898,13 +1064,13 @@ pub fn sample(species: Species) -> Pile {
     let kind = PotKind::Terracotta;
     let high = kind.soil_height(1.0);
     let ground = |_: Vec3| -1.0;
-    plant(&State { species, age: 1.0, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: high, rim: kind.def().height, wide: kind.inside(high), toward: Vec3::Z, ground: &ground })
+    plant(&State { species, age: 1.0, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: high, rim: kind.def().height, wide: kind.inside(high), toward: Vec3::Z, ground: &ground, spread: 1.0 })
 }
 
 /// The plant about the foot of its pot.
 pub fn plant(s: &State) -> Pile {
     let mut g = Grower { s, leaves: Shape::default(), stems: Shape::default(), petals: Shape::default(), fruit: Shape::default(), dice: Dice::new(s.seed.wrapping_mul(7919).wrapping_add(13)) };
-    if !matches!(s.species, Species::SnakePlant | Species::Aloe | Species::Cactus | Species::Echeveria | Species::PricklyPear) && !matches!(s.species.entry().chapter, Chapter::Bulbs | Chapter::Grasses) {
+    if !matches!(s.species, Species::SnakePlant | Species::Aloe | Species::Cactus | Species::Echeveria | Species::PricklyPear | Species::LivingStones) && !matches!(s.species.entry().chapter, Chapter::Bulbs | Chapter::Grasses) {
         g.sprout();
     }
     match s.species {
@@ -959,13 +1125,40 @@ pub fn plant(s: &State) -> Pile {
         Species::Amaryllis => g.amaryllis(),
         Species::Potato => g.potato(),
         Species::Caladium => g.caladium(),
+        Species::PitcherPlant => g.pitcher_plant(),
+        Species::VenusFlytrap => g.venus_flytrap(),
+        Species::BatFlower => g.bat_flower(),
+        Species::Anthurium => g.anthurium(),
+        Species::MothOrchid => g.moth_orchid(),
+        Species::BirdOfParadise => g.bird_of_paradise(),
+        Species::PassionFlower => g.passion_flower(),
+        Species::StaghornFern => g.staghorn_fern(),
+        Species::DragonFruit => g.dragon_fruit(),
+        Species::LivingStones => g.living_stones(),
+        Species::Calathea => g.calathea(),
+        Species::Alocasia => g.alocasia(),
+        Species::Bromeliad => g.bromeliad(),
+        Species::KingProtea => g.king_protea(),
+        Species::Coffee => g.coffee(),
+        Species::Fig => g.fig(),
+        Species::Cherry => g.cherry(),
+        Species::Avocado => g.avocado(),
+        Species::Mango => g.mango(),
+        Species::Magnolia => g.magnolia(),
+        Species::Kale => g.kale(),
+        Species::Chard => g.chard(),
+        Species::Cilantro => g.cilantro(),
+        Species::Eggplant => g.eggplant(),
+        Species::Cucumber => g.cucumber(),
+        Species::Marigold => g.marigold(),
+        Species::Poppy => g.poppy(),
     }
     // Everything leans to the light; fat leaves hardly.
     let give = match s.species {
         trailing if trailing.trails() => 0.0,
         // What winds up a cane stays at it.
-        Species::MorningGlory | Species::Jasmine => 0.0,
-        Species::Echeveria | Species::PricklyPear | Species::Jade | Species::Boxwood | Species::Bamboo | Species::Pine => 0.05,
+        Species::MorningGlory | Species::Jasmine | Species::PassionFlower | Species::Cucumber | Species::DragonFruit => 0.0,
+        Species::Echeveria | Species::PricklyPear | Species::Jade | Species::Boxwood | Species::Bamboo | Species::Pine | Species::LivingStones | Species::VenusFlytrap | Species::Bromeliad | Species::Kale => 0.05,
         Species::SnakePlant | Species::Aloe | Species::Cactus | Species::Carrot | Species::Lettuce => 0.05,
         _ => 0.2,
     } * (0.4 + s.leggy * 1.4) * g.since(0.03, 0.4);
@@ -976,6 +1169,7 @@ pub fn plant(s: &State) -> Pile {
             let lean = give * up * up / (up + 0.25);
             p[0] += s.toward.x * lean;
             p[2] += s.toward.z * lean;
+            *p = [p[0] * s.spread, s.soil + (p[1] - s.soil) * s.spread, p[2] * s.spread];
         }
         if !shape.is_empty() {
             pile.insert(look, shape);
@@ -989,7 +1183,7 @@ mod tests {
     use super::*;
 
     fn state(species: Species, age: f32) -> State<'static> {
-        State { species, age, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: 0.13, rim: 0.15, wide: 0.08, toward: Vec3::X, ground: &|_| 0.0 }
+        State { species, age, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: 0.13, rim: 0.15, wide: 0.08, toward: Vec3::X, ground: &|_| 0.0, spread: 1.0 }
     }
 
     #[test]

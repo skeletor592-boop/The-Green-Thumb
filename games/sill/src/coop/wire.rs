@@ -103,7 +103,7 @@ impl Pen {
         self
     }
     fn shelf(&mut self, s: &Shelf) -> &mut Self {
-        self.u32(s.id).u8(place(&ShelfKind::ALL, &s.kind)).at(s.at).u8(s.turn)
+        self.u32(s.id).u8(place(&ShelfKind::ALL, &s.kind)).at(s.at).u8(s.turn).share(s.tank, 1.0)
     }
     fn parcel(&mut self, p: &Parcel) -> &mut Self {
         const NOT_YET: u8 = 255;
@@ -227,7 +227,7 @@ impl Reader<'_> {
         (0..self.u8()?).map(|_| Some((self.item()?, self.u8()?))).collect()
     }
     fn shelf(&mut self) -> Option<Shelf> {
-        Some(Shelf { id: self.u32()?, kind: self.one(&ShelfKind::ALL)?, at: self.at()?, turn: self.u8()? % 4 })
+        Some(Shelf { id: self.u32()?, kind: self.one(&ShelfKind::ALL)?, at: self.at()?, turn: self.u8()? % 4, tank: self.share(1.0)? })
     }
     fn parcel(&mut self) -> Option<Parcel> {
         let (id, due, slot) = (self.u32()?, self.f32()?, Some(self.u8()?).filter(|s| (*s as usize) < DOORSTEP_HOLDS));
@@ -287,6 +287,7 @@ impl Reader<'_> {
             20 => Act::BuyHouse,
             21 => Act::BuySprinklers(self.one(&Site::ALL)?),
             22 => Act::Sprinklers(self.one(&Site::ALL)?, self.yes()?),
+            23 => Act::Root { id: self.u32()?, at: self.at()? },
             _ => return None,
         })
     }
@@ -308,6 +309,7 @@ impl Says {
                         Act::Sow { id, species, seed } => p.u8(3).u32(*id).u8(place(&Species::ALL, species)).u32(*seed),
                         Act::Lift { id } => p.u8(4).u32(*id),
                         Act::Down { id, at, turn } => p.u8(5).u32(*id).at(*at).share(*turn, TAU),
+                        Act::Root { id, at } => p.u8(23).u32(*id).at(*at),
                         Act::Harvest { id } => p.u8(6).u32(*id),
                         Act::Remove { id } => p.u8(7).u32(*id),
                         Act::RestorePot(pot) => p.u8(8).pot(pot),

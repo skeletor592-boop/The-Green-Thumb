@@ -3,6 +3,7 @@
 
 use super::{CLAY, CREAM, LEAF, QUIET, Says, Shows, TROUGH, field, bar::Pictures, words};
 use crate::{
+    books::By,
     bag::{ACROSS, Press, ROWS, TABS},
     game::Game,
 };
@@ -19,7 +20,7 @@ const PAD: f32 = 12.0;
 const HEAD: f32 = 92.0;
 const TOP: f32 = 24.0;
 /// The line under the boxes that says how many there are.
-const MORE: f32 = 24.0;
+const MORE: f32 = 32.0;
 const LIST: Vec2 = Vec2::new(ACROSS as f32 * (BOX + GAP) - GAP + PAD * 2.0, ROWS as f32 * (BOX + GAP) - GAP + PAD * 2.0 + MORE);
 const SIDE: f32 = 312.0;
 const WIDE: f32 = LIST.x + PLATE_GAP + SIDE;
@@ -61,8 +62,8 @@ pub fn build(commands: &mut Commands) {
             c.spawn(Node { column_gap: px(6.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
                 words(c, Says::BookLast, 14.0, QUIET);
                 for i in 0..TABS.len() {
-                    let tab = Node { padding: UiRect::axes(px(12.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() };
-                    c.spawn((Presses(Press::Tab(i)), Interaction::None, FocusPolicy::Block, tab, BackgroundColor(Color::NONE))).with_children(|c| words(c, Says::BagTab(i), 16.0, CREAM));
+                    let tab = Node { padding: UiRect::axes(px(8.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() };
+                    c.spawn((Presses(Press::Tab(i)), Interaction::None, FocusPolicy::Block, tab, BackgroundColor(Color::NONE))).with_children(|c| words(c, Says::BagTab(i), 15.0, CREAM));
                 }
                 words(c, Says::BookNext, 14.0, QUIET);
             });
@@ -77,7 +78,17 @@ pub fn build(commands: &mut Commands) {
                     c.spawn(Node { position_type: PositionType::Absolute, right: px(3.0), bottom: px(0.0), ..default() }).with_children(|c| words(c, Says::BagMany(i), 13.0, CREAM));
                 });
             }
-            c.spawn(Node { position_type: PositionType::Absolute, left: px(PAD), bottom: px(7.0), ..default() }).with_children(|c| words(c, Says::BagMore, 13.0, QUIET));
+            let line = Node { position_type: PositionType::Absolute, left: px(PAD), right: px(PAD), bottom: px(7.0), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() };
+            c.spawn(line).with_children(|c| {
+                c.spawn((Shows::BagSorts, Node { column_gap: px(5.0), align_items: AlignItems::Center, ..default() })).with_children(|c| {
+                    words(c, Says::BagSorts, 13.0, QUIET);
+                    for by in By::ALL {
+                        let node = Node { padding: UiRect::axes(px(9.0), px(4.0)), border_radius: BorderRadius::all(px(6.0)), ..default() };
+                        c.spawn((Shows::BagOrder(by), Presses(Press::Sort(by)), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BagOrder(by), 13.0, CREAM));
+                    }
+                });
+                words(c, Says::BagMore, 13.0, QUIET);
+            });
         });
         c.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(6.0), padding: UiRect::axes(px(16.0), px(PAD)), ..plate(body, SIDE, LIST.y, LIST.x + PLATE_GAP) }, BackgroundColor(PAPER))).with_children(|c| {
             c.spawn(Node { width: Val::Percent(100.0), height: px(LARGE), justify_content: JustifyContent::Center, ..default() }).with_children(|c| { c.spawn((Picture::Large, ImageNode::default(), picture(LARGE))); });
@@ -129,6 +140,8 @@ pub fn light(
         let want = match what {
             Press::Search => if bag.search.typing || bag.search.on() { CLAY } else if on { CREAM.with_alpha(0.34) } else { TROUGH },
             Press::Tab(i) if *i == bag.tab && !bag.search.on() => CLAY,
+            Press::Sort(by) if *by == bag.sort.by() => CLAY,
+            Press::Sort(_) => if on { CREAM.with_alpha(0.34) } else { TROUGH },
             Press::Tab(_) => if on { TROUGH } else { Color::NONE },
             Press::Thing(i) if out(first + i) => OUT,
             Press::Thing(i) if first + i == bag.at => CREAM.with_alpha(0.34),

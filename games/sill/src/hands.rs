@@ -159,6 +159,7 @@ pub fn read(
         }
         match game.pressed.take() {
             Some(Press::Tab(i)) => bag.go(i),
+            Some(Press::Sort(by)) => bag.sort_by(Some(by)),
             Some(Press::Search) => bag.search.typing = true,
             Some(Press::Thing(i)) => {
                 bag.choose(i);
@@ -166,6 +167,10 @@ pub fn read(
             }
             None => {}
         }
+        if !types && (keys.just_pressed(KeyCode::KeyR) || pushed(GamepadButton::LeftTrigger2)) {
+            bag.sort_by(None);
+        }
+        game.bag_left = Some(bag.clone());
         // The key that opened it closes it too, unless it is one that turns to another page.
         if hit(Do::Choose) && !nav.tab_prev && !nav.tab_next && !nav.alt && !types {
             outcome = Outcome::Closes;
@@ -177,7 +182,7 @@ pub fn read(
         } else if let Outcome::Takes(pick) = outcome {
             wish.pick = Some(pick);
         }
-        if (bag.at, bag.tab, bag.top, bag.search.typing) != (was.at, was.tab, was.top, was.search.typing) {
+        if (bag.at, bag.tab, bag.top, bag.search.typing, bag.sort) != (was.at, was.tab, was.top, was.search.typing, was.sort) {
             game.play.heard_from_afar.push(Heard::Choose);
         }
         game.bag = (outcome == Outcome::Stays).then(|| bag.clone());
@@ -228,7 +233,7 @@ pub fn read(
         if game.play.carried.is_some() {
             game.play.tell("PUT THE POT DOWN FIRST");
         } else {
-            game.bag = Some(Bag::open(&game.play));
+            game.bag = Some(Bag::open(&game.play, game.bag_left.as_ref()));
             game.play.heard_from_afar.push(Heard::Choose);
             w = Wish::default();
         }

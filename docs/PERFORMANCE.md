@@ -94,6 +94,10 @@ a frame took 2150 ms in lavapipe, and 725 ms with `TurnsPlugin`, just after they
 shown again takes a new place in the picture all shadows share: `turns` has to draw them all then,
 and again a little later, for the first time the shaders may not have been ready. Its grow lights throw none: six spots without a shadow are cheap.
 
+**A sun that moves has to move with every frame.** Turning it only every so often saves nothing, for its shadows are drawn
+anew in each frame anyway, and one sees them twitch. What does cost is changing a material: the sky's colours
+may well follow in steps (`day` in `games/sill/src/scene.rs`).
+
 **Shaders are made the first time something needs them**, and the picture stops meanwhile. A game started by
 itself inserts `oz_shell::LoadsFirst`: its loading screen stays until all are made. While `Curtain::closed`,
 have a crumb of every material before the eye, each with and without a shadow, and a lamp that throws one

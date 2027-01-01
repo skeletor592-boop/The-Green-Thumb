@@ -285,3 +285,45 @@ fn guests_come_to_whichever_house_the_host_is_in() {
         assert!(play.owns(Site::House) && play.stock.money == 0);
     }
 }
+
+/// A friend plants the host's sapling in the lawn, and fills and sows a water system.
+#[test]
+fn a_guest_plants_a_tree_and_sows_in_water() {
+    use crate::{house::LOW, plants::{PotKind, SAPLING}, play::{Plant, Pot}, shelves::{Shelf, ShelfKind}};
+    let mut t = Table::new(2);
+    let mut pot = Pot { soil: 1.0, wet: 0.8, ..t.host.fresh(PotKind::Blue, Vec3::new(6.0, LOW, 17.0)) };
+    pot.plant = Some(Plant::new(Species::Fig, SAPLING, 5));
+    let id = pot.id;
+    t.host.stand(pot, t.house, t.light);
+    t.host.stock.add(Item::Shelf(ShelfKind::WaterTub), 1);
+    t.host.stock.add(Item::Seeds(Species::Basil), 3);
+    assert!(t.host.stand_shelf(Shelf { id: 900, kind: ShelfKind::WaterTub, at: Vec3::new(3.6, 0.0, 11.0), turn: 0, tank: 0.0 }, t.house));
+    t.wait(30);
+    let me = |t: &mut Table, feet: Vec3, at: Vec3| look_from(&mut t.guests[0].1, feet, at);
+    me(&mut t, Vec3::new(6.0, LOW, 18.6), Vec3::new(6.0, LOW + 0.1, 17.0));
+    t.does(0, with(Tool::Hands), 1);
+    t.does(0, hold(), 1);
+    t.wait(30);
+    me(&mut t, Vec3::new(6.0, LOW, 18.6), Vec3::new(5.0, LOW, 17.0));
+    t.does(0, Wish::default(), 1);
+    t.does(0, hold(), 1);
+    t.wait(40);
+    t.same();
+    let tree = t.host.pots.iter().find(|p| p.id == id).expect("the tree");
+    assert!(tree.kind == PotKind::Tree && tree.at.distance(Vec3::new(5.0, LOW, 17.0)) < 0.2, "{tree:?}");
+    // The tank, and a seed over it.
+    let tub = |p: &Play| p.shelves.iter().find(|s| s.id == 900).expect("the tub").clone();
+    let hole = tub(&t.host).sites().next().expect("a hole");
+    me(&mut t, Vec3::new(3.6, 0.0, 12.6), hole);
+    t.guests[0].1.can = 1.0;
+    t.does(0, with(Tool::Water), 1);
+    t.does(0, hold(), 120);
+    t.does(0, Wish { pick: Some(Pick { tool: Tool::Seeds, kind: Some(0) }), ..Default::default() }, 1);
+    t.does(0, hold(), 1);
+    t.wait(40);
+    t.same();
+    let full = tub(&t.host).tank;
+    assert!(full > 0.02 && t.guests.iter().all(|g| (tub(&g.1).tank - full).abs() < 0.01), "{full}");
+    assert_eq!(t.host.pots.iter().filter(|p| p.kind == PotKind::Cup && p.plant.is_some()).count(), 1);
+    assert_eq!(t.host.stock.count(Item::Seeds(Species::Basil)), t.guests[1].1.stock.count(Item::Seeds(Species::Basil)));
+}

@@ -169,7 +169,7 @@ impl Stock {
     /// How many there are; of soil, bags that are at least begun.
     pub fn count(&self, item: Item) -> u32 {
         match item {
-            Item::Pot(PotKind::Ground) => 0,
+            Item::Pot(k) if k.rooted() => 0,
             Item::Seeds(s) => self.seeds[place(&Species::ALL, &s)] as u32,
             Item::Pot(k) => self.pots[place(&PotKind::ALL, &k)] as u32,
             Item::Shelf(k) => self.shelves[place(&ShelfKind::ALL, &k)] as u32,
@@ -198,7 +198,7 @@ impl Stock {
 
     pub fn add(&mut self, item: Item, n: u16) {
         // (Ground is not kept in a storage room, and there is always enough of it.)
-        if item == Item::Pot(PotKind::Ground) {
+        if matches!(item, Item::Pot(k) if k.rooted()) {
             return;
         }
         match self.cell(item) {
@@ -212,7 +212,7 @@ impl Stock {
 
     /// Takes one out. False if there is none.
     pub fn take(&mut self, item: Item) -> bool {
-        if item == Item::Pot(PotKind::Ground) {
+        if matches!(item, Item::Pot(k) if k.rooted()) {
             return true;
         }
         match self.cell(item) {

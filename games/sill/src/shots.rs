@@ -13,7 +13,7 @@ use crate::{
     bag::Bag,
     coop::Person,
     game::{Click, Game, Home},
-    house::{CABIN, LOW, Room, Site},
+    house::{CABIN, HIGH, LOW, Room, Site},
     menu::{Page, Row, Why},
     notices::Kind,
     plants::{PotKind, Species},
@@ -93,8 +93,8 @@ const SCENES: &[Scene] = &[
     ("c_desk", |g| at_cabin(g, 13.0, v(8.0, 1.6, 3.8), v(6.0, 0.9, 5.7)), false),
     ("c_porch", |g| at_cabin(g, 9.0, v(8.6, 1.6, 8.0), v(1.0, 0.9, 6.6)), false),
     ("c_begin", |_| {}, false),
-    ("c_homes", |g| reads(g, Book::Computer, 10, 1), false),
-    ("c_homes_rich", |g| { reads(g, Book::Computer, 10, 0); g.play.arrive(Site::Cabin); g.play.owns_house = false; g.play.stock.money = 1300; if let Some(b) = &mut g.book { b.choose(1) } }, false),
+    ("c_homes", |g| reads(g, Book::Computer, 12, 1), false),
+    ("c_homes_rich", |g| { reads(g, Book::Computer, 12, 0); g.play.arrive(Site::Cabin); g.play.owns_house = false; g.play.stock.money = 1300; if let Some(b) = &mut g.book { b.choose(1) } }, false),
     ("menu", |g| g.paused = true, false),
     ("title_new", |g| g.begun = false, false),
     ("title_named", |g| { g.begun = true; g.play.name = "GRANDMAS GARDENS".into(); g.play.harvests = 1234; g.play.time = 128.4; }, false),
@@ -112,6 +112,27 @@ const SCENES: &[Scene] = &[
     ("new_herbs", |g| lined_up(g, &Species::ALL[28..]), false),
     ("new_grasses", |g| lined_up(g, &Species::ALL[36..]), false),
     ("new_bulbs", |g| lined_up(g, &Species::ALL[44..]), false),
+    ("new_exotic1", |g| lined_up(g, &Species::ALL[51..]), false),
+    ("new_exotic2", |g| lined_up(g, &Species::ALL[59..]), false),
+    ("new_exotic3", |g| lined_up(g, &Species::ALL[67..]), false),
+    ("new_exotic4", |g| lined_up(g, &Species::ALL[70..]), false),
+    ("new_pots", new_pots, false),
+    ("new_shelves", |g| put_up(g, &ShelfKind::ALL[13..21]), false),
+    ("new_hooks", |g| put_up(g, &ShelfKind::ALL[21..26]), false),
+    ("new_lights", |g| put_up(g, &ShelfKind::ALL[26..32]), false),
+    ("new_hydro", |g| put_up(g, &ShelfKind::ALL[32..36]), false),
+    ("raised", raised_beds, false),
+    ("orchard", orchard, false),
+    ("sun_glides1", |g| sunny(g, 0.0), false),
+    ("sun_glides2", |g| sunny(g, 0.005), false),
+    ("sun_glides3", |g| sunny(g, 0.01), false),
+    ("sow_raised", |g| { raised_beds(g); g.play.lens = None; has(g, Tool::Seeds, 0.5); look_from(&mut g.play, v(5.4, LOW, 19.1), v(5.0, 0.0, 18.0)) }, false),
+    ("bag_days", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 1, 12); if let Some(b) = &mut g.bag { b.sort_by(Some(By::Days)) } }, false),
+    ("bag_beds", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 10, 12) }, false),
+    ("shop_beds", |g| reads(g, Book::Computer, 10, 1), false),
+    ("shop_hydro", |g| reads(g, Book::Computer, 11, 1), false),
+    ("shop_seeds", |g| reads(g, Book::Computer, 1, 3), false),
+    ("guide_exotic", |g| reads(g, Book::Guide, 10, 3), false),
     ("graphics", |g| (g.paused, g.page, g.drop) = (true, Page::Graphics, Some((Row::Resolution, 0))), false),
     ("sound", |g| (g.paused, g.page) = (true, Page::Sound), false),
     ("controls", |g| (g.paused, g.page, g.row) = (true, Page::Controls, 7), false),
@@ -152,7 +173,7 @@ const SCENES: &[Scene] = &[
     ("sell", |g| { grown_house(g); reads(g, Book::Computer, 0, 1) }, false),
     ("shop", |g| { g.cart = vec![(Item::Seeds(Species::ALL[2]), 3)]; reads(g, Book::Computer, 1, 2) }, false),
     ("shop_lights", |g| reads(g, Book::Computer, 9, 1), false),
-    ("cart", |g| { g.cart = vec![(Item::Seeds(Species::Tomato), 3), (Item::Soil(Earth::Potting), 1)]; reads(g, Book::Computer, 11, 0) }, false),
+    ("cart", |g| { g.cart = vec![(Item::Seeds(Species::Tomato), 3), (Item::Soil(Earth::Potting), 1)]; reads(g, Book::Computer, 13, 0) }, false),
     ("shop_search", |g| { reads(g, Book::Computer, 2, 0); looks_for(g, "TREE", true) }, false),
     ("shop_nothing", |g| { reads(g, Book::Computer, 2, 0); g.pad = true; looks_for(g, "XYZ", true) }, false),
     ("guide_search", |g| { reads(g, Book::Guide, 5, 0); looks_for(g, "MI", false) }, false),
@@ -175,8 +196,8 @@ const SCENES: &[Scene] = &[
     ("sprinklers_cabin", |g| { sprinkles(g); at_cabin(g, 6.8, v(5.0, 2.2, 13.0), v(4.5, 0.3, 5.0)) }, false),
     ("shop_water", |g| reads(g, Book::Computer, 6, 1), false),
     ("shop_water_have", |g| { sprinkles(g); reads(g, Book::Computer, 6, 0) }, false),
-    ("cart_order", |g| { g.cart = vec![(Item::Seeds(Species::Basil), 2), (Item::Pot(PotKind::Terracotta), 1)]; reads(g, Book::Computer, 11, 1) }, false),
-    ("cart_empty", |g| reads(g, Book::Computer, 11, 0), false),
+    ("cart_order", |g| { g.cart = vec![(Item::Seeds(Species::Basil), 2), (Item::Pot(PotKind::Terracotta), 1)]; reads(g, Book::Computer, 13, 1) }, false),
+    ("cart_empty", |g| reads(g, Book::Computer, 13, 0), false),
     ("sound_devices", |g| { g.speakers = vec!["Speakers (Realtek(R) Audio)".into(), "Headset (USB Audio)".into(), "LG TV (NVIDIA High Definition Audio)".into()]; g.shared.speaker = "Headset (USB Audio)".into(); (g.paused, g.page, g.row) = (true, Page::Sound, 5); g.drop = Some((Row::Speaker, 2)) }, false),
     ("toasts", |g| { has(g, Tool::Hands, 0.0); happens(g) }, false),
     ("notices", |g| { happens(g); reads(g, Book::Notices, 0, 2) }, false),
@@ -261,7 +282,7 @@ fn fitted(g: &mut Game, hour: f32) {
         (ShelfKind::Stand, v(2.0, 0.0, 4.21), 0), (ShelfKind::Rail, v(1.6, 2.7, 6.2), 0), (ShelfKind::WallHook, v(4.0, 1.9, 4.21), 0),
     ];
     for (i, (kind, at, turn)) in put.into_iter().enumerate() {
-        g.play.shelves.push(Shelf { id: 800 + i as u32, kind, at, turn });
+        g.play.shelves.push(Shelf { id: 800 + i as u32, kind, at, turn, tank: 0.0 });
     }
     g.play.rebuild();
     let pots = [(PotKind::White, v(2.6, 1.2, 4.37)), (PotKind::Blue, v(3.0, 1.2, 4.37)), (PotKind::White, v(3.4, 1.2, 4.37)), (PotKind::Terracotta, v(0.8, 0.52, 4.41)), (PotKind::Terracotta, v(1.2, 0.94, 4.41)), (PotKind::LargeTerracotta, v(2.0, 0.6, 4.42)), (PotKind::Hanging, v(1.2, 2.04, 6.225)), (PotKind::Hanging, v(2.0, 2.04, 6.225))];
@@ -432,4 +453,101 @@ pub fn direct(mut commands: Commands, home: Res<Home>, curtain: Res<Curtain>, mu
     if since == SETTLES - 4 {
         commands.spawn(Screenshot::primary_window()).observe(oz_engine::capture::save_ppm(format!("{folder}/{name}.png")));
     }
+}
+
+/// The pots that came last, side by side on the deck, and the hanging ones over them.
+fn new_pots(g: &mut Game) {
+    has(g, Tool::Hands, 0.0);
+    g.play.pots.clear();
+    let mut x = 1.3;
+    for (i, kind) in PotKind::ALL[14..].iter().copied().enumerate() {
+        let (r, hangs) = (kind.def().radius, kind.hangs());
+        let at = if hangs { v(1.6 + (i - 12) as f32 * 0.8, 1.2, 11.2) } else { v(x + r, 0.0, 11.4) };
+        x += if hangs { 0.0 } else { r * 2.0 + 0.06 };
+        let mut pot = g.play.fresh(kind, at);
+        (pot.soil, pot.wet, pot.light) = (1.0, 0.5, 1.0);
+        g.play.pots.push(pot);
+    }
+    from_outside(g, v(3.2, 1.7, 14.2), v(3.2, 0.45, 11.2));
+}
+
+/// Things that are put up, each before the living room's north wall or under its ceiling, with something in
+/// what has places for plants.
+fn put_up(g: &mut Game, kinds: &[ShelfKind]) {
+    use crate::shelves::Mount;
+    has(g, Tool::Hands, 0.0);
+    g.play.pots.clear();
+    g.play.time = 2.0 + 13.0 / 24.0;
+    let (mut low, mut high) = (0.5, 0.5);
+    for (i, kind) in kinds.iter().copied().enumerate() {
+        let (d, wide) = (kind.def(), kind.def().size.x);
+        let on_floor = matches!(d.mount, Mount::Floor | Mount::Ground);
+        let x = if on_floor { &mut low } else { &mut high };
+        let at = v(*x + wide * 0.5, if on_floor { 0.0 } else if d.mount == Mount::Wall { 2.3 } else { HIGH }, if d.mount == Mount::Ceiling { 5.0 } else { 4.21 });
+        *x += wide + 0.15;
+        g.play.shelves.push(Shelf { id: 800 + i as u32, kind, at, turn: 0, tank: 1.0 });
+    }
+    g.play.rebuild();
+    let sites: Vec<(PotKind, Vec3)> = g.play.shelves.iter().flat_map(|s| s.sites().map(|at| (PotKind::Cup, at)).chain(s.hooks().map(|at| (PotKind::Hanging, at - Vec3::Y * PotKind::ROPE)))).collect();
+    const GREENS: [Species; 8] = [Species::Basil, Species::Lettuce, Species::Chard, Species::Strawberry, Species::Kale, Species::Mint, Species::Cilantro, Species::Parsley];
+    for (i, (kind, at)) in sites.into_iter().enumerate() {
+        let mut pot = g.play.fresh(kind, at);
+        (pot.soil, pot.wet, pot.plant) = (1.0, 0.8, Some(Plant::new(if kind == PotKind::Cup { GREENS[i % GREENS.len()] } else { Species::Pothos }, 0.95, i as u32 + 3)));
+        g.play.pots.push(pot);
+    }
+    from_outside(g, v(2.6, 1.6, 8.0), v(2.5, 1.25, 4.2));
+}
+
+/// Raised beds of every height in the lawn, click by click, in full growth.
+fn raised_beds(g: &mut Game) {
+    use crate::shelves::{Bed, Make, Rise, Span};
+    has(g, Tool::Hands, 0.0);
+    g.play.pots.clear();
+    g.play.time = 2.0 + 15.0 / 24.0;
+    let mut n = 0;
+    for (row, make) in [Make::Timber, Make::Stone].into_iter().enumerate() {
+        let mut x = 3.4;
+        for (rise, span) in [(Rise::Low, Span::Long), (Rise::Knee, Span::Square), (Rise::Hip, Span::Long), (Rise::Waist, Span::Square)] {
+            let kind = ShelfKind::Bed(Bed { make, span, rise });
+            let wide = kind.def().size.x;
+            let shelf = Shelf { id: 800 + n, kind, at: v(x + wide * 0.5, LOW, 17.6 + row as f32 * 2.3), turn: 0, tank: 0.0 };
+            x += wide;
+            let (lo, hi) = shelf.soil().unwrap_or_default();
+            g.play.shelves.push(shelf);
+            const KINDS: [Species; 8] = [Species::Marigold, Species::Poppy, Species::Kale, Species::Tomato, Species::Chard, Species::Lavender, Species::Eggplant, Species::Tulip];
+            for i in 0..(wide * 5.0) as u32 {
+                n += 1;
+                let (along, across) = (((i / 2) as f32 + 0.5) / (wide * 2.5), if i % 2 == 0 { 0.28 } else { 0.72 });
+                let mut pot = g.play.fresh(PotKind::Ground, v(lo.x + (hi.x - lo.x) * along, hi.y, lo.z + (hi.z - lo.z) * across));
+                (pot.soil, pot.wet, pot.light, pot.plant) = (1.0, 0.6, 1.0, Some(Plant::new(KINDS[(n / 4) as usize % KINDS.len()], 1.0, n)));
+                g.play.pots.push(pot);
+            }
+        }
+    }
+    g.play.rebuild();
+    from_outside(g, v(3.0, 1.9, 23.0), v(6.0, 0.2, 18.0));
+}
+
+/// Trees that were planted out, from a sapling in its pot to a whole one.
+fn orchard(g: &mut Game) {
+    has(g, Tool::Hands, 0.0);
+    g.play.pots.clear();
+    g.play.time = 2.0 + 15.0 / 24.0;
+    let trees = [(Species::Cherry, 0.7), (Species::Mango, 1.0), (Species::Magnolia, 1.0), (Species::Fig, 1.0), (Species::Avocado, 1.0), (Species::Apple, 1.0)];
+    for (i, (species, age)) in trees.into_iter().enumerate() {
+        let mut pot = g.play.fresh(PotKind::Tree, v(3.5 + i as f32 * 1.5, LOW, 18.0 + (i % 2) as f32 * 1.2));
+        (pot.soil, pot.wet, pot.light, pot.plant) = (1.0, 0.6, 1.0, Some(Plant::new(species, age, i as u32 + 3)));
+        g.play.pots.push(pot);
+    }
+    let mut pot = g.play.fresh(PotKind::Blue, v(4.5, LOW, 20.6));
+    (pot.soil, pot.wet, pot.light, pot.plant) = (1.0, 0.6, 1.0, Some(Plant::new(Species::Cherry, crate::plants::SAPLING, 9)));
+    g.play.pots.push(pot);
+    from_outside(g, v(3.0, 1.5, 24.0), v(6.6, 0.7, 18.5));
+}
+
+/// The deck's floor with the railing's shadow on it, so many hours after nine.
+fn sunny(g: &mut Game, later: f32) {
+    has(g, Tool::Hands, 0.0);
+    g.play.time = 2.0 + (9.0 + later) / 24.0;
+    from_outside(g, v(3.2, 1.6, 10.6), v(3.2, 0.0, 12.4));
 }

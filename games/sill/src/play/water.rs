@@ -5,6 +5,7 @@ use crate::{
     cans::CanKind,
     house::{House, LOW, Site},
     notices::Kind,
+    plants::PotKind,
 };
 use glam::{Vec2, Vec3};
 
@@ -91,6 +92,9 @@ impl Play {
             }
             return;
         }
+        if self.fill_tank(w, CanKind::Hose.def().pours, None, dt) {
+            return;
+        }
         let (eye, way) = (self.eye(), self.ahead());
         let lands = self.aimed().map(|p| p.at).or_else(|| self.cast(house, eye, way, SPRAYS).map(|h| h.at)).unwrap_or_else(|| (eye + way * SPRAYS).with_y(LOW));
         self.hint = match self.aimed() {
@@ -105,7 +109,7 @@ impl Play {
         const LEVEL: f32 = 0.9;
         let flat = |p: Vec3| Vec2::new(p.x, p.z);
         let (aim, site) = (self.aim, self.site());
-        for p in self.pots.iter_mut().filter(|p| p.soil >= 0.1 && !site.covers(p.at) && flat(p.at).distance(flat(lands)) < WIDE && (p.at.y - lands.y).abs() < LEVEL && (aim == Some(p.id) || p.wet < PLENTY)) {
+        for p in self.pots.iter_mut().filter(|p| p.soil >= 0.1 && p.kind != PotKind::Cup && !site.covers(p.at) && flat(p.at).distance(flat(lands)) < WIDE && (p.at.y - lands.y).abs() < LEVEL && (aim == Some(p.id) || p.wet < PLENTY)) {
             let by = dt * p.drinks_in() * CanKind::Hose.def().pours;
             self.water.meter += p.pour(by);
             self.acts.push(Act::Water { id: p.id, by });
@@ -153,7 +157,11 @@ impl Play {
             if self.sprinklers(site) != Sprinklers::On {
                 continue;
             }
-            for p in self.pots.iter_mut().filter(|p| p.soil >= 0.1 && Site::at(p.at) == site) {
+            let tanks: Vec<u32> = self.shelves.iter().filter(|s| s.kind.def().tank > 0.0 && Site::at(s.at) == site).map(|s| s.id).collect();
+            for id in tanks {
+                self.pour_in(id, 1.0);
+            }
+            for p in self.pots.iter_mut().filter(|p| p.soil >= 0.1 && p.kind != PotKind::Cup && Site::at(p.at) == site) {
                 let Some(plant) = p.plant.as_ref().filter(|x| !x.dead) else { continue };
                 let tough = plant.species.def().drinks < TOUGH;
                 let to = if !tough { LEAVES } else if p.wet < TOUGH_WAITS { LEAVES_TOUGH } else { continue };
