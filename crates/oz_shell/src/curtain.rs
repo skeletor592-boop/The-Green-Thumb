@@ -107,7 +107,8 @@ impl Plugin for ShellPlugin {
             .add_systems(Startup, (letter, hang))
             .add_systems(Last, (draw, exit).chain().before(bevy::window::ExitSystems));
         #[cfg(windows)]
-        app.add_systems(Update, crate::icon::put_on);
+        // (Before anything is made, which takes a while, and once more when it is.)
+        app.add_systems(PreStartup, crate::icon::put_on).add_systems(Update, crate::icon::put_on);
         #[cfg(feature = "audio")]
         app.add_systems(Last, hush.after(draw)).add_plugins(crate::speaker::plugin);
         let shaders = Shaders::default();
