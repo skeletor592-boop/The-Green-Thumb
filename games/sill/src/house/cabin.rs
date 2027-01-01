@@ -180,8 +180,6 @@ impl House {
         }
         self.table(0.45, 5.18, 2.45, 5.84, 0.8, PINE, 0.045, 0.06);
         self.put(v(0.5, 0.22, 5.24), v(2.4, 0.25, 5.8), PINE, Look::Wood, Is::Slight);
-        // Shelves for more of them, between the kitchen and the way to the bed.
-        self.shelves(4.52, 0.16, 4.88, 1.7, 1.55, 3, PINE);
 
         // A rug before the stove with a chair on it, and a table to eat at.
         self.put(v(0.9, 0.0, 1.55), v(2.6, 0.013, 3.0), 0xffffff, Look::Rug, Is::Flat);
@@ -216,7 +214,8 @@ impl House {
         const FLOOR: f32 = 0.67;
         const SHEET: f32 = 0.006;
         let [w, n, e, s] = [2.9_f32, 0.24, 3.5, 0.65];
-        let (from, to, front) = (1.55, 4.4, 0.7);
+        // From the hearth as far as the wall of the bedroom.
+        let (from, to, front) = (1.55, 4.87, 0.7);
         for (lo, hi) in [
             (v(from, 0.1, 0.12), v(w, 0.86, front)),
             (v(e, 0.1, 0.12), v(to, 0.86, front)),
@@ -239,24 +238,22 @@ impl House {
         let spout = middle + Vec3::Y;
         self.tap(v(middle.x, 0.9, 0.17), spout, 1.062, 0.012);
         self.taps.push(Tap { lo: v(w - 0.05, FLOOR, 0.12), hi: v(e + 0.05, 1.08, front), spout, stand: middle + Vec3::Y * (FLOOR + SHEET), turn: -FRAC_PI_2, hose: None });
-        for i in 0..5 {
-            let x = from + 0.01 + i as f32 * 0.566;
-            self.put(v(x, 0.13, front - 0.002), v(x + 0.556, 0.835, front + 0.018), GREEN, Look::Paint, Is::Slight);
+        const DOORS: usize = 6;
+        let each = (to - from - 0.02) / DOORS as f32;
+        for i in 0..DOORS {
+            let x = from + 0.01 + i as f32 * each;
+            self.put(v(x, 0.13, front - 0.002), v(x + each - 0.01, 0.835, front + 0.018), GREEN, Look::Paint, Is::Slight);
             self.put(v(x + 0.2, 0.75, front + 0.02), v(x + 0.356, 0.762, front + 0.032), BRASS, Look::Metal, Is::Air);
         }
-        // A board on the wall with mugs, to the west of the window.
+        // A board on the wall for small pots, to the west of the window.
         self.put(v(1.6, 1.5, 0.12), v(2.35, 1.53, 0.32), OAK, Look::Wood, Is::Solid);
-        for i in 0..4 {
-            self.of(Look::Glaze).lathe(v(1.72 + i as f32 * 0.16, 1.53, 0.22), &[(0.0, 0.0), (0.03, 0.0), (0.037, 0.01), (0.04, 0.09), (0.036, 0.09), (0.033, 0.015), (0.0, 0.012)], hex(if i % 2 == 1 { LINEN } else { PLAID }), 20);
-        }
     }
 
     fn nook(&mut self) {
-        let mut bed = Self::empty();
-        bed.bed(PLAID);
-        self.join(bed, v(5.2, 0.0, 0.0));
-        self.table(6.25, 0.3, 6.62, 0.72, 0.5, WALNUT, 0.03, 0.035);
-        self.put(v(6.0, 0.0, 1.3), v(8.8, 0.012, 2.85), 0xffffff, Look::Rug, Is::Flat);
+        // For one, in the corner: there is room to walk, and for plants under the window.
+        self.bed([7.82, 8.86], 2.2, 1, PLAID);
+        self.table(7.36, 0.3, 7.73, 0.72, 0.5, WALNUT, 0.03, 0.035);
+        self.put(v(5.9, 0.0, 1.2), v(7.6, 0.012, 2.5), 0xffffff, Look::Rug, Is::Flat);
         self.stool(5.5, 0.5, 0.5, 0.2, PINE);
         self.picture(v(7.6, 1.65, 2.9), PI, 0.7, 0.5, 0xb08a4a, 0x3f5a48);
     }
@@ -308,7 +305,7 @@ impl House {
         self.stool(8.4, 7.9, 0.42, 0.2, PINE);
     }
 
-    /// What is around it: a meadow with beds and a fence, woods, a lake, and the mountains.
+    /// What is around it: a meadow with a fence, woods, a lake, and the mountains.
     fn meadow(&mut self) {
         let mut y = Yard::plain(77);
         let [w, n, e, s] = Site::Cabin.fence();
@@ -362,10 +359,6 @@ impl House {
             logs.stand = Stand::HERE;
             y.solids.push((v(x - 0.19, LOW, z - long * 0.5), v(x + 0.19, LOW + 0.4, z + long * 0.5)));
         }
-        // Beds before the porch, along the east wall, and a plot for vegetables.
-        for (a, b, half) in [((-0.1, 9.3), (2.0, 9.3), 0.5), ((4.8, 9.3), (9.0, 9.3), 0.5), ((9.85, 0.4), (9.85, 5.6), 0.45), ((11.2, 8.6), (11.2, 14.6), 0.6), ((13.6, 8.6), (13.6, 14.6), 0.6), ((-5.4, 1.0), (-5.4, 13.0), 0.7)] {
-            y.bed(&[Vec2::from(a), Vec2::from(a).lerp(Vec2::from(b), 0.5), Vec2::from(b)], half);
-        }
         // Firewood, piled up against the west wall, and a block to split it on.
         for row in 0..6 {
             for i in 0..11 {
@@ -374,13 +367,13 @@ impl House {
                 logs.stand = Stand::along(v(-0.78, y_, z), Vec3::X);
                 logs.lathe(Vec3::ZERO, &[(0.0, -0.003), (0.078, 0.0)], hex(LOG_ENDS) * (0.8 + dice.roll() * 0.3), 9);
                 logs.lathe(Vec3::ZERO, &[(0.078, 0.0), (0.078, 0.5)], hex(0x6d543d), 9);
+                logs.lathe(Vec3::Y * 0.5, &[(0.078, 0.0), (0.0, 0.003)], hex(LOG_ENDS) * 0.9, 9);
                 logs.stand = Stand::HERE;
             }
         }
         y.solids.push((v(-0.8, LOW, 1.9), v(-0.26, LOW + 0.9, 3.95)));
         // Pines: a few within the fence, and woods around it.
         for (i, (x, z, tall)) in [(-4.6, -3.6, 9.5), (13.4, -3.2, 10.5), (13.9, 4.2, 7.5), (-3.2, 15.2, 6.5)].into_iter().enumerate() {
-            y.ring(Vec2::new(x, z), 0.8);
             pine(&mut y.pile, v(x, LOW, z), tall, 40 + i as u32, 13);
             y.solids.push((v(x - 0.18, LOW, z - 0.18), v(x + 0.18, tall, z + 0.18)));
         }

@@ -147,14 +147,14 @@ impl Stock {
         for (species, n) in [(Species::Basil, 3), (Species::Tomato, 2), (Species::Sunflower, 2), (Species::Lavender, 2), (Species::Lettuce, 2), (Species::Daisy, 1), (Species::Pothos, 1)] {
             s.unpack(Item::Seeds(species), n);
         }
-        for (kind, n) in [(PotKind::Terracotta, 4), (PotKind::LargeTerracotta, 1), (PotKind::White, 2), (PotKind::Blue, 1), (PotKind::Stone, 1), (PotKind::Hanging, 1)] {
+        for (kind, n) in [(PotKind::Terracotta, 4), (PotKind::LargeTerracotta, 1), (PotKind::White, 2), (PotKind::Blue, 1), (PotKind::Stone, 1), (PotKind::Hanging, 1), (PotKind::WallTerracotta, 1)] {
             s.unpack(Item::Pot(kind), n);
         }
         s.unpack(Item::Food(Food::Plain), 2);
         s.unpack(Item::Cure(Cure::Soap), 1);
+        s.unpack(Item::Shelf(ShelfKind::WallHook), 1);
         s.unpack(Item::Shelf(ShelfKind::SmallWall), 1);
         s.unpack(Item::Shelf(ShelfKind::Stand), 1);
-        s.unpack(Item::Shelf(ShelfKind::WallHook), 1);
         s
     }
 
@@ -304,7 +304,7 @@ mod tests {
                 assert!(s.take(item) && s.take(item) && !s.take(item));
             }
         }
-        assert!(Item::all().count() < 256, "one byte says which");
+        assert!(Item::all().count() < u16::MAX as usize, "two bytes say which");
     }
 
     #[test]

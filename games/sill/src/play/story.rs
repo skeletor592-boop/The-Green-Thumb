@@ -8,7 +8,6 @@ use crate::{
     house::{Site, fittings::Fitting},
     notices::Kind,
     plants::{PotKind, Species},
-    shelves::ShelfKind,
     soils::Earth,
     stock::{Item, MOST_MONEY},
 };
@@ -118,7 +117,7 @@ enum Needs {
     Kinds(u32),
     /// Trees out in the yard.
     Trees(u32),
-    House,
+    Home(Site),
     /// Healthy plants at the house with the garden, all grown up.
     Garden(u32),
 }
@@ -142,7 +141,7 @@ const fn goal(says: &'static str, needs: Needs, dollars: u32, gives: &'static [(
     Goal { says, needs, dollars, gives }
 }
 
-pub static STORY: [Chapter; 7] = [
+pub static STORY: [Chapter; 8] = [
     Chapter {
         title: "THE COLD STOVE",
         letter: "DEAR NEIGHBOR,\n\nTHE CABIN WAS WREN'S. EVERYBODY IN THE VALLEY KNEW WREN AS THE GREEN THUMB, FOR NOTHING EVER DIED UNDER THOSE HANDS. NOW IT IS YOURS, AND IT HAS BEEN COLD AND EMPTY FOR TOO LONG.\n\nLIGHT THE STOVE FIRST. THEN PUT SOMETHING INTO THE EARTH. THE REST COMES BY ITSELF.\n\nIDA, FROM ACROSS THE LAKE",
@@ -159,7 +158,7 @@ pub static STORY: [Chapter; 7] = [
             goal("HARVEST YOUR PLANTS", Needs::Harvests(3), 20, &[]),
             goal("EARN MONEY ON THE COMPUTER", Needs::Earned(60), 20, &[(Item::Seeds(Species::Strawberry), 2)]),
             goal("ORDER SOMETHING AND OPEN THE PARCEL", Needs::Opened(1), 20, &[(Item::Soil(Earth::Potting), 1)]),
-            goal("PUT UP SHELVES OR HOOKS", Needs::Shelves(2), 20, &[(Item::Shelf(ShelfKind::WallHook), 2)]),
+            goal("PUT UP SHELVES OR HOOKS", Needs::Shelves(2), 20, &[(Item::Shelf(crate::shelves::ShelfKind::WallHook), 2)]),
         ],
     },
     Chapter {
@@ -181,11 +180,20 @@ pub static STORY: [Chapter; 7] = [
         ],
     },
     Chapter {
+        title: "A GARDEN ON THE ROOF",
+        letter: "WHAT AN EVENING! TOMAS SANG. I AM SORRY ABOUT THAT.\n\nMY NIECE ROSA HAS AN APARTMENT IN THE CITY, RIGHT UNDER THE SKY, AND IS MOVING OUT. WREN SPENT THE WINTERS THERE AND PLANTED THE ROOF. NOW NOTHING GROWS UP THERE BUT DUST.\n\nIT IS FOR SALE ON YOUR COMPUTER, UNDER HOUSES. THE CITY COULD DO WITH SOME GREEN.\n\nIDA",
+        goals: &[
+            goal("EARN MONEY FOR THE APARTMENT", Needs::Earned(250), 100, &[]),
+            goal("BUY THE APARTMENT IN THE CITY", Needs::Home(Site::Apartment), 50, &[(Item::Soil(Earth::Potting), 2)]),
+            goal("LIGHT THE FIRE ON THE ROOF", Needs::On(Fitting::FireBowl), 30, &[(Item::Pot(PotKind::WallTerracotta), 2)]),
+        ],
+    },
+    Chapter {
         title: "THE HOUSE IN THE VALLEY",
-        letter: "WHAT AN EVENING! TOMAS SANG. I AM SORRY ABOUT THAT.\n\nTHERE IS SOMETHING I DID NOT TELL YOU BY THE FIRE. WREN HAD A HOUSE DOWN IN THE VALLEY ONCE, WITH THE FINEST GARDEN FOR MILES, AND HAD TO SELL IT. IT STANDS EMPTY. IT IS FOR SALE ON YOUR COMPUTER, UNDER HOUSES.\n\nI THINK WREN WOULD LIKE TO SEE THE FOUNTAIN RUN AGAIN.\n\nIDA",
+        letter: "ROSA CAN SEE YOUR ROOF FROM HER NEW WINDOW. IT IS THE ONLY GREEN ONE, SHE SAYS.\n\nTHERE IS SOMETHING I DID NOT TELL YOU BY THE FIRE. WREN HAD A HOUSE DOWN IN THE VALLEY ONCE, WITH THE FINEST GARDEN FOR MILES, AND HAD TO SELL IT. IT STANDS EMPTY. IT IS FOR SALE ON YOUR COMPUTER, UNDER HOUSES.\n\nI THINK WREN WOULD LIKE TO SEE THE FOUNTAIN RUN AGAIN.\n\nIDA",
         goals: &[
             goal("EARN MONEY FOR WREN'S HOUSE", Needs::Earned(400), 150, &[]),
-            goal("BUY THE HOUSE WITH THE GARDEN", Needs::House, 50, &[(Item::Soil(Earth::Potting), 3)]),
+            goal("BUY THE HOUSE WITH THE GARDEN", Needs::Home(Site::House), 50, &[(Item::Soil(Earth::Potting), 3)]),
         ],
     },
     Chapter {
@@ -237,6 +245,15 @@ impl Tale {
         }
     }
 
+    /// For saves from before there was the chapter about the apartment: whoever was past it is further on now.
+    pub(super) fn make_room(&mut self) {
+        const ROOF: usize = 4;
+        let before: usize = STORY[..ROOF].iter().map(|c| c.goals.len()).sum();
+        if self.step as usize >= before {
+            self.step += STORY[ROOF].goals.len() as u8;
+        }
+    }
+
     /// As the host says it is. What was not read yet is this player's own business.
     pub fn hears(&mut self, step: u8, have: u32) {
         let was = self.now().0;
@@ -250,7 +267,7 @@ impl Needs {
     fn many(self) -> u32 {
         match self {
             Needs::Sown(n) | Needs::Grown(n) | Needs::Harvests(n) | Needs::Earned(n) | Needs::Opened(n) | Needs::Treated(n) | Needs::Fed(n) | Needs::Nights(n) | Needs::Shelves(n) | Needs::Kinds(n) | Needs::Trees(n) | Needs::Garden(n) => n,
-            Needs::On(_) | Needs::House => 1,
+            Needs::On(_) | Needs::Home(_) => 1,
         }
     }
 
@@ -267,14 +284,15 @@ impl Needs {
             Needs::Treated(_) => done.treated,
             Needs::Fed(_) => done.fed,
             Needs::Nights(_) => done.nights,
-            Needs::Shelves(_) => p.shelves.len() as u32,
+            // (Without the beds, for those were there.)
+            Needs::Shelves(_) => p.shelves.iter().filter(|s| s.kind.def().family != crate::shelves::Family::Beds).count() as u32,
             Needs::Kinds(_) => {
                 let kinds: Vec<Species> = p.pots.iter().filter(grown).filter_map(|x| Some(x.plant.as_ref()?.species)).collect();
                 Species::ALL.iter().filter(|s| kinds.contains(s)).count() as u32
             }
             // (It need not be grown up: that takes long.)
             Needs::Trees(_) => p.pots.iter().filter(|x| x.kind == PotKind::Tree && x.plant.as_ref().is_some_and(|x| !x.dead)).count() as u32,
-            Needs::House => p.owns_house as u32,
+            Needs::Home(site) => p.owns(site) as u32,
             Needs::Garden(_) => p.pots.iter().filter(grown).filter(|x| Site::at(x.at) == Site::House && x.plant.as_ref().is_some_and(|x| x.health > HEALTHY)).count() as u32,
         }
     }
@@ -294,7 +312,9 @@ impl Play {
     pub fn set_mode(&mut self, mode: Mode) {
         self.mode = mode;
         self.stock.endless = mode == Mode::Creative;
-        self.owns_house |= mode == Mode::Creative;
+        if mode == Mode::Creative {
+            self.bought = Site::House;
+        }
     }
 
     pub fn creative(&self) -> bool {
@@ -398,8 +418,8 @@ mod tests {
             Needs::Treated(n) => p.done.treated += n,
             Needs::Fed(n) => p.done.fed += n,
             Needs::Nights(n) => p.done.nights += n,
-            Needs::Shelves(n) => p.shelves = vec![crate::shelves::Shelf { id: 1, kind: ShelfKind::WallHook, at: Vec3::ZERO, turn: 0, tank: 0.0 }; n as usize],
-            Needs::House => p.owns_house = true,
+            Needs::Shelves(n) => p.shelves = vec![crate::shelves::Shelf { id: 1, kind: crate::shelves::ShelfKind::WallHook, at: Vec3::ZERO, turn: 0, tank: 0.0 }; n as usize],
+            Needs::Home(site) => p.bought = site,
             needs @ (Needs::Kinds(n) | Needs::Trees(n) | Needs::Garden(n)) => {
                 let kind = if matches!(needs, Needs::Trees(_)) { PotKind::Tree } else { PotKind::Terracotta };
                 for i in 0..n {
@@ -477,7 +497,7 @@ mod tests {
         for item in Item::all().filter(|i| !matches!(i, Item::Soil(_))) {
             assert!((0..50).all(|_| p.stock.take(item)) && p.stock.count(item) > 0, "{item:?}");
         }
-        assert!(Earth::ALL.iter().all(|e| p.stock.litres(*e) > 100.0) && p.owns_house);
+        assert!(Earth::ALL.iter().all(|e| p.stock.litres(*e) > 100.0) && Site::ALL.iter().all(|s| p.owns(*s)));
         for pot in &mut p.pots {
             pot.wet = 0.0;
         }

@@ -22,7 +22,7 @@ mod wire;
 pub use wire::rounded;
 
 /// Both sides must speak the same. Raise it whenever a message changes.
-pub const VERSION: u16 = 10;
+pub const VERSION: u16 = 11;
 /// With the host.
 pub const MOST_PEOPLE: usize = 4;
 /// Letters of a name.
@@ -66,7 +66,7 @@ pub enum Act {
     /// The plant in a pot.
     Sell { id: u32 },
     /// The house with the garden.
-    BuyHouse,
+    BuyHome(Site),
     /// Sprinklers for a house, and whether they are on.
     BuySprinklers(Site),
     Sprinklers(Site, bool),
@@ -114,7 +114,7 @@ pub struct World {
     /// How far the story is: goals that are reached, and how much of the next one is done.
     pub tale: (u8, u32),
     /// The house with the garden has been bought.
-    pub owns_house: bool,
+    pub bought: Site,
     pub water: Water,
     pub harvests: u32,
     pub pots: Vec<Pot>,
@@ -242,7 +242,7 @@ impl Hosting {
             on: play.on.clone(),
             mode: play.mode,
             tale: (play.tale.step, play.tale.have),
-            owns_house: play.owns_house,
+            bought: play.bought,
             water: play.water,
             harvests: play.harvests,
             pots: play.pots.clone(),
@@ -374,7 +374,7 @@ impl Visiting {
         }
         if known(self.stock_touched) {
             // (It goes with the money that was paid for it.)
-            (play.stock, play.owns_house, play.water) = (world.stock, world.owns_house, world.water);
+            (play.stock, play.bought, play.water) = (world.stock, world.bought, world.water);
         }
         play.set_mode(world.mode);
         play.tale.hears(world.tale.0, world.tale.1);

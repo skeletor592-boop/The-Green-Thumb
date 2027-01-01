@@ -93,7 +93,7 @@ impl Pen {
         self.u8(b.kind).share(b.can, 1.0).u8(b.typing as u8).u8(place(&Deed::ALL, &b.deed)).u8(b.deeds).at(b.onto).share(b.turn, TAU)
     }
     fn item(&mut self, item: Item) -> &mut Self {
-        self.u8(Item::all().position(|i| i == item).unwrap_or(0) as u8)
+        self.u16(Item::all().position(|i| i == item).unwrap_or(0) as u16)
     }
     fn list(&mut self, list: &List) -> &mut Self {
         self.u8(list.len().min(255) as u8);
@@ -120,8 +120,12 @@ impl Pen {
         self
     }
     fn world(&mut self, w: &World) -> &mut Self {
-        self.u32(w.ack).f32(w.time).u8(w.speed).u32(w.harvests).u8(w.owns_house as u8).f32(w.water.meter).u8(w.water.sprinklers[0] as u8).u8(w.water.sprinklers[1] as u8).u16(w.lamps.iter().fold(0, |bits, r| bits | 1 << place(&Room::ALL, r)));
-        self.u8(w.on.iter().fold(0, |bits, x| bits | 1 << place(&Fitting::ALL, x))).u8(place(&Mode::ALL, &w.mode)).u8(w.tale.0).u32(w.tale.1);
+        self.u32(w.ack).f32(w.time).u8(w.speed).u32(w.harvests).u8(place(&Site::ALL, &w.bought)).f32(w.water.meter);
+        for s in w.water.sprinklers {
+            self.u8(s as u8);
+        }
+        self.u32(w.lamps.iter().fold(0, |bits, r| bits | 1 << place(&Room::ALL, r)));
+        self.u16(w.on.iter().fold(0, |bits, x| bits | 1 << place(&Fitting::ALL, x))).u8(place(&Mode::ALL, &w.mode)).u8(w.tale.0).u32(w.tale.1);
         self.u8(w.pots.len() as u8);
         for p in &w.pots {
             self.pot(p);
@@ -229,7 +233,7 @@ impl Reader<'_> {
         Some(Body { feet, yaw, pitch, crouched, tool, kind, pours, can, typing, deed: self.one(&Deed::ALL)?, deeds: self.u8()?, onto: self.at()?, turn: self.share(TAU)? })
     }
     fn item(&mut self) -> Option<Item> {
-        Item::all().nth(self.u8()? as usize)
+        Item::all().nth(self.u16()? as usize)
     }
     fn list(&mut self) -> Option<List> {
         (0..self.u8()?).map(|_| Some((self.item()?, self.u8()?))).collect()
@@ -253,11 +257,11 @@ impl Reader<'_> {
         Some(s.sane())
     }
     fn world(&mut self) -> Option<World> {
-        let (ack, time, speed, harvests, owns_house) = (self.u32()?, self.f32()?, self.u8()?, self.u32()?, self.yes()?);
-        let water = Water { meter: self.f32()?, sprinklers: [self.one(&Sprinklers::ALL)?, self.one(&Sprinklers::ALL)?], used: 0.0 };
-        let bits = self.u16()?;
+        let (ack, time, speed, harvests, bought) = (self.u32()?, self.f32()?, self.u8()?, self.u32()?, self.one(&Site::ALL)?);
+        let water = Water { meter: self.f32()?, sprinklers: [self.one(&Sprinklers::ALL)?, self.one(&Sprinklers::ALL)?, self.one(&Sprinklers::ALL)?], used: 0.0 };
+        let bits = self.u32()?;
         let lamps = Room::ALL.into_iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, r)| r).collect();
-        let bits = self.u8()?;
+        let bits = self.u16()?;
         let on = Fitting::ALL.into_iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, x)| x).collect();
         let (mode, tale) = (self.one(&Mode::ALL)?, (self.u8()?, self.u32()?));
         let pots = (0..self.u8()?).map(|_| self.pot()).collect::<Option<_>>()?;
@@ -266,7 +270,7 @@ impl Reader<'_> {
         let stock = self.stock()?;
         let people = self.people()?;
         let night = if self.yes()? { Some(self.night()?) } else { None };
-        Some(World { ack, time, speed, lamps, on, mode, tale, owns_house, water, harvests, pots, shelves, parcels, stock, people, night })
+        Some(World { ack, time, speed, lamps, on, mode, tale, bought, water, harvests, pots, shelves, parcels, stock, people, night })
     }
     fn night(&mut self) -> Option<Night> {
         let (number, who, at, gone) = (self.u32()?, self.u8()?, self.at()?, self.f32()?.max(0.0));
@@ -306,7 +310,7 @@ impl Reader<'_> {
             17 => Act::Feed { id: self.u32()?, food: self.one(&Food::ALL)? },
             18 => Act::Treat { id: self.u32()?, cure: self.one(&Cure::ALL)? },
             19 => Act::Prune { id: self.u32()? },
-            20 => Act::BuyHouse,
+            20 => Act::BuyHome(self.one(&Site::ALL)?),
             21 => Act::BuySprinklers(self.one(&Site::ALL)?),
             22 => Act::Sprinklers(self.one(&Site::ALL)?, self.yes()?),
             23 => Act::Root { id: self.u32()?, at: self.at()? },
@@ -348,7 +352,7 @@ impl Says {
                         Act::Feed { id, food } => p.u8(17).u32(*id).u8(place(&Food::ALL, food)),
                         Act::Treat { id, cure } => p.u8(18).u32(*id).u8(place(&Cure::ALL, cure)),
                         Act::Prune { id } => p.u8(19).u32(*id),
-                        Act::BuyHouse => p.u8(20),
+                        Act::BuyHome(site) => p.u8(20).u8(place(&Site::ALL, site)),
                         Act::BuySprinklers(site) => p.u8(21).u8(place(&Site::ALL, site)),
                         Act::Sprinklers(site, on) => p.u8(22).u8(place(&Site::ALL, site)).u8(*on as u8),
                         Act::SellGoods(species) => p.u8(16).u8(place(&Species::ALL, species)),

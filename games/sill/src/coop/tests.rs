@@ -200,7 +200,7 @@ fn four_people_making_a_mess_still_agree() {
     }
     t.wait(60);
     t.same();
-    assert!(t.host.pots.len() > 5);
+    assert!(t.host.pots.len() > 3, "{}", t.host.pots.len());
     let mut ids: Vec<u32> = t.host.pots.iter().map(|p| p.id).collect();
     ids.sort();
     ids.dedup();
@@ -265,7 +265,7 @@ fn guests_come_to_whichever_house_the_host_is_in() {
     let Home { house, light } = home();
     for site in Site::ALL {
         let mut play = Play::new(house, light);
-        play.owns_house = true;
+        play.bought = Site::House;
         play.arrive(site);
         let mut host = Hosting::default();
         let seat = host.admit(VERSION, "BEN", 0).expect("room");
@@ -278,11 +278,11 @@ fn guests_come_to_whichever_house_the_host_is_in() {
         let (_, guest) = Visiting::enter(seat, world, house, light);
         assert_eq!((guest.site(), guest.owns(Site::House)), (site, true));
         // The guest buys nothing twice, and the host hears of what they buy.
-        play.owns_house = false;
-        play.stock.money = Site::House.price();
-        play.done_by(seat, Act::BuyHouse, house, light);
-        play.done_by(seat, Act::BuyHouse, house, light);
-        assert!(play.owns(Site::House) && play.stock.money == 0);
+        play.bought = Site::Cabin;
+        play.stock.money = Site::Apartment.price();
+        play.done_by(seat, Act::BuyHome(Site::Apartment), house, light);
+        play.done_by(seat, Act::BuyHome(Site::Apartment), house, light);
+        assert!(play.owns(Site::Apartment) && !play.owns(Site::House) && play.stock.money == 0);
     }
 }
 

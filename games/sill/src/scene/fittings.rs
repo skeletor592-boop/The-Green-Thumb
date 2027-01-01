@@ -4,7 +4,7 @@
 use super::{Kit, Places, dress, mesh, visible};
 use crate::{
     game::{Game, Home},
-    house::{LOW, Site, fittings::{BATH, BATH_SPOUT, FILLS, FRIDGE, FRIDGE_WALL, Fitting, KETTLE, OVEN, PANE, RINGS, SPOUT}},
+    house::{LOW, Site, fittings::{BATH, BATH_SPOUT, FILLS, FRIDGE, FRIDGE_WALL, FIRE_BOWL, Fitting, KETTLE, OVEN, PANE, RINGS, SHOWER_HEAD, SPOUT}},
     plants::Pile,
     shape::{Dice, Look, Shape, hex, smooth},
 };
@@ -47,11 +47,12 @@ pub enum Water {
     Bath,
     Runs,
     Falls,
+    Showers,
 }
 
-/// The fridge's door, and how far it is open, 0 to 1.
+/// The door of a fridge, and how far it is open, 0 to 1.
 #[derive(Component)]
-pub struct Door(f32);
+pub struct Door(Fitting, f32);
 
 const FIRE: Color = Color::srgb(1.0, 0.50, 0.18);
 /// How bright fires are, in the lumens that the lamps of the rooms are told in.
@@ -123,6 +124,19 @@ fn threads() -> Shape {
     s
 }
 
+/// What comes out of the head of a shower, so far down: many thin threads, broken here and there.
+fn rain(long: f32) -> Shape {
+    const THREADS: usize = 34;
+    let mut s = Shape::default();
+    for i in 0..THREADS {
+        let (sin, cos) = (i as f32 * 2.4).sin_cos();
+        let far = (i as f32 / THREADS as f32).sqrt() * 0.095;
+        let way = |t: f32| Vec3::new(cos * far * (1.0 + t * 0.9), -t * long, sin * far * (1.0 + t * 0.9));
+        s.tube(&(0..=14).map(|k| way(k as f32 / 14.0)).collect::<Vec<_>>(), 5, None, |t| 0.0012 + 0.0022 * (t * 29.0 + i as f32 * 1.7).sin().max(0.0), |_| Vec3::ONE);
+    }
+    s
+}
+
 pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>, kit: &Kit, home: &Home, places: &Places) {
     let (flame, coal) = (&kit.flame, materials.add(StandardMaterial { base_color: Color::WHITE, unlit: true, cull_mode: None, fog_enabled: false, ..default() }));
     let smoke = materials.add(StandardMaterial { base_color: Color::srgba(0.72, 0.72, 0.74, 0.05), perceptual_roughness: 1.0, reflectance: 0.0, alpha_mode: AlphaMode::Blend, ..default() });
@@ -132,7 +146,7 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut 
     let mut dice = Dice::new(29);
     for what in Fitting::ALL {
         let root = commands.spawn((Runs(what), Transform::default(), Visibility::Hidden, places.of(what.site()))).id();
-        let origin = what.site().origin();
+        let origin = what.moved();
         let moves = |commands: &mut Commands, shape: &Handle<Mesh>, look: &Handle<StandardMaterial>, part: Part| {
             commands.spawn((Transform::from_translation(part.at).with_scale(part.size), part, Mesh3d(shape.clone()), MeshMaterial3d(look.clone()), NotShadowCaster, NotShadowReceiver, ChildOf(root)));
         };
@@ -150,12 +164,13 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut 
                 let at = Vec3::new(bed.x, lo.y + 0.16, lo.z + 0.32);
                 commands.spawn((Flickers(STOVE_LUMENS), PointLight { color: FIRE, intensity: STOVE_LUMENS, range: 6.0, radius: 0.08, shadow_maps_enabled: true, ..default() }, Transform::from_translation(at), ChildOf(root)));
             }
-            Fitting::FirePit => {
-                let foot = Vec3::new(5.9, LOW + 0.05, 13.8) + origin;
+            Fitting::FirePit | Fitting::FireBowl => {
+                // (In the bowl it is a smaller one.)
+                let (foot, big) = if what == Fitting::FirePit { (Vec3::new(5.9, LOW + 0.05, 13.8) + origin, 1.0) } else { (FIRE_BOWL + origin, 0.72) };
                 for i in 0..13 {
                     let (a, far) = (i as f32 * 2.4, 0.035 * i as f32 * 0.55);
-                    let high = (0.72 - far * 1.1) * (0.7 + dice.roll() * 0.5);
-                    moves(commands, &lick, flame, Part { way: Way::Licks, at: foot + Vec3::new(a.cos() * far, 0.0, a.sin() * far), size: Vec3::new(0.2, high, 0.2), phase: dice.roll() * 9.0 });
+                    let high = (0.72 - far * 1.1) * (0.7 + dice.roll() * 0.5) * big;
+                    moves(commands, &lick, flame, Part { way: Way::Licks, at: foot + Vec3::new(a.cos() * far, 0.0, a.sin() * far), size: Vec3::new(0.2 * big, high, 0.2 * big), phase: dice.roll() * 9.0 });
                 }
                 for _ in 0..16 {
                     let (a, far) = (dice.roll() * TAU, dice.roll() * 0.16);
@@ -168,13 +183,13 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut 
                 let at = foot + Vec3::Y * 0.5;
                 commands.spawn((Flickers(PIT_LUMENS), PointLight { color: FIRE, intensity: PIT_LUMENS, range: 11.0, radius: 0.15, shadow_maps_enabled: true, ..default() }, Transform::from_translation(at), ChildOf(root)));
             }
-            Fitting::Stove => {
+            Fitting::Stove | Fitting::FlatStove => {
                 let blue = meshes.add(mesh(ring()));
                 for at in [RINGS[KETTLE], RINGS[0]] {
-                    moves(commands, &blue, flame, Part { way: Way::Trembles, at, size: Vec3::ONE, phase: at.x * 7.0 });
+                    moves(commands, &blue, flame, Part { way: Way::Trembles, at: at + origin, size: Vec3::ONE, phase: at.x * 7.0 });
                 }
                 for i in 0..6 {
-                    moves(commands, &puff, &smoke, Part { way: Way::Rises(0.5), at: SPOUT, size: Vec3::splat(0.07), phase: i as f32 / 6.0 });
+                    moves(commands, &puff, &smoke, Part { way: Way::Rises(0.5), at: SPOUT + origin, size: Vec3::splat(0.07), phase: i as f32 / 6.0 });
                 }
                 // The oven is warm behind its window.
                 let mut pane = Shape::default();
@@ -184,8 +199,8 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut 
                     let warm = Vec3::new(0.34, 0.10, 0.018) * (0.25 + 0.9 * t);
                     *c = [warm.x, warm.y, warm.z, 1.0];
                 }
-                commands.spawn((Mesh3d(meshes.add(mesh(pane))), MeshMaterial3d(coal.clone()), Transform::default(), NotShadowCaster, NotShadowReceiver, ChildOf(root)));
-                let at = Vec3::new(10.41, 0.45, 9.08);
+                commands.spawn((Mesh3d(meshes.add(mesh(pane))), MeshMaterial3d(coal.clone()), Transform::from_translation(origin), NotShadowCaster, NotShadowReceiver, ChildOf(root)));
+                let at = Vec3::new(10.41, 0.45, 9.08) + origin;
                 commands.spawn((PointLight { color: FIRE, intensity: OVEN_LUMENS, range: 2.2, radius: 0.1, shadow_maps_enabled: false, ..default() }, Transform::from_translation(at), ChildOf(root)));
             }
             Fitting::Fountain => {
@@ -194,6 +209,10 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut 
                 for i in 0..4 {
                     moves(commands, &puff, &kit.mist, Part { way: Way::Rises(0.2), at: foot + Vec3::Y * 0.84, size: Vec3::splat(0.3), phase: i as f32 / 4.0 });
                 }
+            }
+            Fitting::Shower => {
+                let head = SHOWER_HEAD + origin;
+                commands.spawn((Water::Showers, Mesh3d(meshes.add(mesh(rain(head.y - 0.06)))), MeshMaterial3d(kit.drop.clone()), Transform::from_translation(head), NotShadowCaster, ChildOf(root)));
             }
             // (Its water is there for a while after the tap is turned off.)
             Fitting::Bath => {
@@ -208,8 +227,8 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut 
                 run.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.009, 0.0), (0.008, 1.0), (0.0, 1.0)], Vec3::ONE, 12);
                 commands.spawn((Water::Runs, Mesh3d(meshes.add(mesh(run))), MeshMaterial3d(kit.drop.clone()), Transform::from_translation(BATH_SPOUT), NotShadowCaster, ChildOf(root)));
             }
-            Fitting::Fridge => {
-                let [lo, hi] = FRIDGE;
+            Fitting::Fridge | Fitting::FlatFridge => {
+                let [lo, hi] = FRIDGE.map(|p| p + origin);
                 let at = Vec3::new((lo.x + hi.x) * 0.5, hi.y - 0.12, lo.z + 0.16);
                 let mut bulb = Shape::default();
                 bulb.ball(at + Vec3::new(0.0, 0.05, 0.3), 0.02, Vec3::new(3.0, 3.2, 3.4), 14, 0.8);
@@ -225,7 +244,7 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut 
                     door.block(Vec3::new(-wide + 0.1, y, 0.0), Vec3::new(-0.1, y + 0.07, 0.07), hex(0xf0f0ec), 0.008, false);
                 }
                 pile.entry(Look::Metal).or_default().tube(&[Vec3::new(-wide + 0.08, 0.7, -0.05), Vec3::new(-wide + 0.08, 0.7, -0.085), Vec3::new(-wide + 0.08, 1.25, -0.085), Vec3::new(-wide + 0.08, 1.25, -0.05)], 10, None, |_| 0.009, |_| hex(0xc9cbcc));
-                let door = commands.spawn((Door(0.0), places.of(Site::House), Transform::from_translation(hinge), Visibility::Inherited)).id();
+                let door = commands.spawn((Door(what, 0.0), places.of(what.site()), Transform::from_translation(hinge), Visibility::Inherited)).id();
                 dress(commands, meshes, kit, &home.light, hinge - Vec3::Z * 0.1, 0.0, door, pile);
             }
         }
@@ -303,6 +322,7 @@ pub fn waters(time: Res<Time>, game: Res<Game>, mut all: Query<(&Water, &mut Tra
                 let quiver = 1.0 + (t * 31.0).sin() * 0.06;
                 *at = Transform::from_translation(BATH_SPOUT.with_y(level)).with_scale(Vec3::new(quiver, long, quiver));
             }
+            Water::Showers => at.rotation = Quat::from_rotation_y((t * 23.0).sin() * 0.05 + t * 0.9),
             Water::Falls => {
                 let swell = 1.0 + 0.025 * restless(t * 0.6);
                 (at.rotation, at.scale) = (Quat::from_rotation_y(t * 1.7), Vec3::new(swell, 1.0, swell));
@@ -311,16 +331,16 @@ pub fn waters(time: Res<Time>, game: Res<Game>, mut all: Query<(&Water, &mut Tra
     }
 }
 
-/// The fridge opens and shuts.
+/// The fridges open and shut.
 pub fn doors(time: Res<Time>, game: Res<Game>, mut all: Query<(&mut Door, &mut Transform)>) {
     /// Seconds it takes, and how far it goes.
     const TAKES: f32 = 0.55;
     const WIDE: f32 = 1.9;
-    let on = game.play.on.contains(&Fitting::Fridge);
     for (mut door, mut at) in &mut all {
-        let to = (door.0 + if on { time.delta_secs() } else { -time.delta_secs() } / TAKES).clamp(0.0, 1.0);
-        if to != door.0 {
-            door.0 = to;
+        let on = game.play.on.contains(&door.0);
+        let to = (door.1 + if on { time.delta_secs() } else { -time.delta_secs() } / TAKES).clamp(0.0, 1.0);
+        if to != door.1 {
+            door.1 = to;
             at.rotation = Quat::from_rotation_y(-smooth(to) * WIDE);
         }
     }

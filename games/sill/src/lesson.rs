@@ -100,7 +100,7 @@ impl Lesson {
     /// The house to practise in: bright, and with nothing in it.
     pub fn begin() -> (Self, Play) {
         let mut play = Play::bare();
-        play.owns_house = false;
+        play.bought = Site::Cabin;
         play.arrive(Site::Cabin);
         (play.tool, play.stock) = (Tool::Hands, Stock::plenty());
         (Self { at: 0, done: None, turned: 0.0, walked: 0.0, read: 0.0, lifted: false, was: marks(&play) }, play)

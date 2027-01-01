@@ -1,7 +1,7 @@
-//! What grows in the earth: beds of the yard, raised beds, and trees that are planted out of their pots.
+//! What grows in the earth: beds, and trees that are planted out of their pots.
 
 use super::{Act, BESIDE_STONES, Deed, FRESH_EARTH, Ghost, Heard, Item, Play, Pot, REACH, Wish, rounded};
-use crate::{house::{House, LOW, Site}, light::Light, plants::{PotKind, SAPLING}};
+use crate::{house::{House, LOW, Site}, light::Light, plants::{PotKind, SAPLING}, shelves::{Shelf, Soil}};
 use glam::Vec3;
 
 impl Pot {
@@ -17,24 +17,35 @@ impl Pot {
 }
 
 impl Play {
-    /// Whether so much around a place is all earth to sow in, of a bed in the yard or a raised one.
-    pub(super) fn bedded(&self, at: Vec3, around: f32, house: &House) -> bool {
-        const LEVEL: f32 = 0.05;
-        let raised = self.shelves.iter().filter_map(|s| s.soil()).any(|(lo, hi)| (at.y - hi.y).abs() < LEVEL && at.x > lo.x + around && at.x < hi.x - around && at.z > lo.z + around && at.z < hi.z - around);
-        raised || (at.y - house.ground(at)).abs() < LEVEL && house.in_bed(at, around)
+    /// Puts up the beds that belong to the houses, wherever nothing else stands.
+    pub(crate) fn lay_gardens(&mut self, house: &House) {
+        for (kind, at, turn) in Site::ALL.into_iter().flat_map(crate::house::garden::beds) {
+            self.next_id += 1;
+            self.stand_shelf(Shelf { id: self.next_id, kind, at, turn, tank: 0.0 }, house);
+        }
+    }
+
+    /// The bed with so much soil around a place.
+    pub(super) fn soil_at(&self, at: Vec3, around: f32) -> Option<Soil> {
+        self.shelves.iter().filter_map(|s| s.soil()).find(|s| s.holds(at, around))
+    }
+
+    /// Whether so much around a place is all earth to sow in, of a bed.
+    pub(super) fn bedded(&self, at: Vec3, around: f32) -> bool {
+        self.soil_at(at, around).is_some()
     }
 
     /// Whether a tree can take root there: in a bed or in the lawn, under the sky.
     fn takes_root(&self, at: Vec3, house: &House) -> bool {
         const LEVEL: f32 = 0.05;
         let lawn = !House::indoors(at) && !house.paved(at) && (at.y - LOW).abs() < LEVEL;
-        !Site::at(at).covers(at) && (lawn || self.bedded(at, 0.0, house))
+        !Site::at(at).covers(at) && (lawn || self.bedded(at, 0.0))
     }
 
     /// Whether a place is fit for the kinds that grow in the earth, or why not.
     pub(super) fn earth_fits(&self, kind: PotKind, at: Vec3, house: &House) -> Result<(), &'static str> {
         match kind {
-            PotKind::Ground if !self.bedded(at, BESIDE_STONES.min(0.05), house) => Err("SOW IN A BED OR IN A POT"),
+            PotKind::Ground if !self.bedded(at, BESIDE_STONES.min(0.05)) => Err("SOW IN A BED OR IN A POT"),
             PotKind::Tree if !self.takes_root(at, house) => Err("PLANT IT IN A BED OR IN THE LAWN"),
             _ => Ok(()),
         }

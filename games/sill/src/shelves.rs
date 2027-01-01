@@ -1,8 +1,9 @@
-//! What the player puts up in the house and the yard: shelves to stand pots on, hooks to hang them from,
-//! grow lights, shades (`shelves/shades.rs`), raised beds (`shelves/beds.rs`) and hydroponics (`shelves/hydro.rs`). Each is boxes along the axes, so that they are in the way, and hold pots, as the furniture
+//! What the player puts up in the house and the yard: shelves to stand pots on, hooks to hang
+//! them from (`shelves/hooks.rs`), grow lights, shades (`shelves/shades.rs`), raised beds (`shelves/beds.rs`) and hydroponics (`shelves/hydro.rs`). Each is boxes along the axes, so that they are in the way, and hold pots, as the furniture
 //! of the house does.
 
 mod beds;
+mod hooks;
 mod hydro;
 mod shades;
 
@@ -22,9 +23,6 @@ pub enum ShelfKind {
     Steps,
     Rack,
     Tall,
-    CeilingHook,
-    WallHook,
-    Rail,
     LampStrip,
     LampStand,
     LampBar,
@@ -36,11 +34,6 @@ pub enum ShelfKind {
     Console,
     Ladder,
     Trolley,
-    LongArm,
-    Twin,
-    LongRail,
-    Lattice,
-    Tree,
     Clip,
     Halo,
     Pendant,
@@ -56,6 +49,26 @@ pub enum ShelfKind {
     ShadeSail,
     Blind,
     WideBlind,
+    SideSteps,
+    LongSideSteps,
+    WallSteps,
+    Corner,
+    Pyramid,
+    GardenTable,
+    BedHoop,
+    LongBedHoop,
+    FlowerShade,
+    SmallParasol,
+    Pergola,
+    SmallBlind,
+    CeilingHook,
+    WallHook,
+    Rail,
+    LongArm,
+    Twin,
+    LongRail,
+    Lattice,
+    Tree,
     /// A raised bed.
     Bed(Bed),
 }
@@ -126,8 +139,6 @@ pub struct ShelfDef {
     /// Across, up and forward, in metres. On a wall or a ceiling it reaches down so far.
     pub size: Vec3,
     pub price: u32,
-    /// Where pots can be hung.
-    hooks: &'static [Vec3],
     glow: Option<Glow>,
     /// Where its net cups are, each about the middle of its foot, and how many litres its tank holds.
     sites: &'static [Vec3],
@@ -144,17 +155,19 @@ const SAGE: u32 = 0x8fa58a;
 
 impl ShelfKind {
     /// (Their order goes over the wire. New ones go last.)
-    const PLAIN: [ShelfKind; 41] = [
+    const PLAIN: [ShelfKind; 53] = [
         ShelfKind::SmallWall, ShelfKind::LongWall, ShelfKind::Stand, ShelfKind::Bench, ShelfKind::Steps, ShelfKind::Rack, ShelfKind::Tall,
-        ShelfKind::CeilingHook, ShelfKind::WallHook, ShelfKind::Rail, ShelfKind::LampStrip, ShelfKind::LampStand, ShelfKind::LampBar,
+        ShelfKind::LampStrip, ShelfKind::LampStand, ShelfKind::LampBar,
         ShelfKind::Ledge, ShelfKind::Cubes, ShelfKind::PlantWall, ShelfKind::SideTable, ShelfKind::TallStand, ShelfKind::Console, ShelfKind::Ladder, ShelfKind::Trolley,
-        ShelfKind::LongArm, ShelfKind::Twin, ShelfKind::LongRail, ShelfKind::Lattice, ShelfKind::Tree, ShelfKind::Clip, ShelfKind::Halo, ShelfKind::Pendant,
+        ShelfKind::Clip, ShelfKind::Halo, ShelfKind::Pendant,
         ShelfKind::LitShelf, ShelfKind::Panel, ShelfKind::Tripod, ShelfKind::WaterGarden, ShelfKind::WaterTub, ShelfKind::WaterTower, ShelfKind::Channels,
         ShelfKind::Parasol, ShelfKind::ShadeFrame, ShelfKind::ShadeSail, ShelfKind::Blind, ShelfKind::WideBlind,
+        ShelfKind::SideSteps, ShelfKind::LongSideSteps, ShelfKind::WallSteps, ShelfKind::Corner, ShelfKind::Pyramid, ShelfKind::GardenTable, ShelfKind::BedHoop, ShelfKind::LongBedHoop, ShelfKind::FlowerShade, ShelfKind::SmallParasol, ShelfKind::Pergola, ShelfKind::SmallBlind,
+        ShelfKind::CeilingHook, ShelfKind::WallHook, ShelfKind::Rail, ShelfKind::LongArm, ShelfKind::Twin, ShelfKind::LongRail, ShelfKind::Lattice, ShelfKind::Tree,
     ];
     /// All of them, and every raised bed after that.
-    pub const ALL: [ShelfKind; 57] = {
-        let mut all = [ShelfKind::SmallWall; 57];
+    pub const ALL: [ShelfKind; 85] = {
+        let mut all = [ShelfKind::SmallWall; 85];
         let mut i = 0;
         while i < all.len() {
             all[i] = if i < Self::PLAIN.len() { Self::PLAIN[i] } else { ShelfKind::Bed(Bed::ALL[i - Self::PLAIN.len()]) };
@@ -168,44 +181,50 @@ impl ShelfKind {
             Vec3::new(x, y, z)
         }
         match self {
-            ShelfKind::SmallWall => const { &ShelfDef { id: "small", name: "SMALL WALL SHELF", about: "HANGS ON A WALL, HOLDS TWO SMALL POTS", size: v(0.6, 0.16, 0.24), family: Family::Shelves, mount: Mount::Wall, price: 8, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::LongWall => const { &ShelfDef { id: "long", name: "LONG WALL SHELF", about: "HANGS ON A WALL, HOLDS FOUR OR FIVE POTS", size: v(1.3, 0.2, 0.3), family: Family::Shelves, mount: Mount::Wall, price: 15, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::Stand => const { &ShelfDef { id: "stand", name: "PLANT STAND", about: "STANDS ANYWHERE, HOLDS ONE LARGE POT", size: v(0.42, 0.6, 0.42), family: Family::Shelves, mount: Mount::Floor, price: 12, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::Bench => const { &ShelfDef { id: "bench", name: "LOW BENCH", about: "STANDS ON THE FLOOR, GOOD UNDER A WINDOW", size: v(1.4, 0.45, 0.42), family: Family::Shelves, mount: Mount::Floor, price: 20, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::Steps => const { &ShelfDef { id: "steps", name: "PLANT STEPS", about: "THREE STEPS, LIGHT FOR EVERY POT", size: v(1.1, 0.75, 0.87), family: Family::Shelves, mount: Mount::Floor, price: 28, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::Rack => const { &ShelfDef { id: "rack", name: "STEEL RACK", about: "FOUR OPEN BOARDS ON STEEL LEGS", size: v(1.1, 1.36, 0.4), family: Family::Shelves, mount: Mount::Floor, price: 38, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::Tall => const { &ShelfDef { id: "tall", name: "TALL BOOKCASE", about: "FIVE BOARDS, AS HIGH AS YOU ARE", size: v(0.95, 1.86, 0.36), family: Family::Shelves, mount: Mount::Floor, price: 45, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::CeilingHook => const { &ShelfDef { id: "hook", name: "CEILING HOOK", about: "ONE HANGING POT, ANYWHERE UNDER A CEILING", size: v(0.07, 0.035, 0.07), family: Family::Hooks, mount: Mount::Ceiling, price: 3, hooks: &[v(0.0, 0.0, 0.035)], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::WallHook => const { &ShelfDef { id: "bracket", name: "WALL HOOK", about: "HANGS A POT IN FRONT OF A WALL, BESIDE A WINDOW", size: v(0.06, 0.2, 0.28), family: Family::Hooks, mount: Mount::Wall, price: 5, hooks: &[v(0.0, -0.015, 0.25)], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::Rail => const { &ShelfDef { id: "rail", name: "HANGING RAIL", about: "THREE HANGING POTS IN A ROW, FROM A CEILING", size: v(1.0, 0.035, 0.05), family: Family::Hooks, mount: Mount::Ceiling, price: 12, hooks: &[v(-0.4, 0.0, 0.025), v(0.0, 0.0, 0.025), v(0.4, 0.0, 0.025)], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::LampStrip => const { &ShelfDef { id: "strip", name: "GROW LIGHT STRIP", about: "ON A WALL, FOR THE SHELF UNDER IT", size: v(0.7, 0.05, 0.14), family: Family::Lights, mount: Mount::Wall, price: 18, hooks: &[], glow: Some(Glow { at: v(0.0, -0.055, 0.1), reach: 1.3 }), sites: &[], tank: 0.0 } },
-            ShelfKind::LampStand => const { &ShelfDef { id: "lamp", name: "GROW LIGHT STAND", about: "STANDS ON THE FLOOR AND SHINES DOWN BEFORE IT", size: v(0.32, 1.56, 0.62), family: Family::Lights, mount: Mount::Floor, price: 30, hooks: &[], glow: Some(Glow { at: v(0.0, 1.49, 0.4), reach: 1.9 }), sites: &[], tank: 0.0 } },
+            ShelfKind::SmallWall => const { &ShelfDef { id: "small", name: "SMALL WALL SHELF", about: "HANGS ON A WALL, HOLDS TWO SMALL POTS", size: v(0.6, 0.16, 0.24), family: Family::Shelves, mount: Mount::Wall, price: 8, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::LongWall => const { &ShelfDef { id: "long", name: "LONG WALL SHELF", about: "HANGS ON A WALL, HOLDS FOUR OR FIVE POTS", size: v(1.3, 0.2, 0.3), family: Family::Shelves, mount: Mount::Wall, price: 15, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Stand => const { &ShelfDef { id: "stand", name: "PLANT STAND", about: "STANDS ANYWHERE, HOLDS ONE LARGE POT", size: v(0.42, 0.6, 0.42), family: Family::Shelves, mount: Mount::Floor, price: 12, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Bench => const { &ShelfDef { id: "bench", name: "LOW BENCH", about: "STANDS ON THE FLOOR, GOOD UNDER A WINDOW", size: v(1.4, 0.45, 0.42), family: Family::Shelves, mount: Mount::Floor, price: 20, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Steps => const { &ShelfDef { id: "steps", name: "PLANT STEPS", about: "THREE STEPS, LIGHT FOR EVERY POT", size: v(1.1, 0.75, 0.87), family: Family::Shelves, mount: Mount::Floor, price: 28, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Rack => const { &ShelfDef { id: "rack", name: "STEEL RACK", about: "FOUR OPEN BOARDS ON STEEL LEGS", size: v(1.1, 1.36, 0.4), family: Family::Shelves, mount: Mount::Floor, price: 38, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Tall => const { &ShelfDef { id: "tall", name: "TALL BOOKCASE", about: "FIVE BOARDS, AS HIGH AS YOU ARE", size: v(0.95, 1.86, 0.36), family: Family::Shelves, mount: Mount::Floor, price: 45, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::LampStrip => const { &ShelfDef { id: "strip", name: "GROW LIGHT STRIP", about: "ON A WALL, FOR THE SHELF UNDER IT", size: v(0.7, 0.05, 0.14), family: Family::Lights, mount: Mount::Wall, price: 18, glow: Some(Glow { at: v(0.0, -0.055, 0.1), reach: 1.3 }), sites: &[], tank: 0.0 } },
+            ShelfKind::LampStand => const { &ShelfDef { id: "lamp", name: "GROW LIGHT STAND", about: "STANDS ON THE FLOOR AND SHINES DOWN BEFORE IT", size: v(0.32, 1.56, 0.62), family: Family::Lights, mount: Mount::Floor, price: 30, glow: Some(Glow { at: v(0.0, 1.49, 0.4), reach: 1.9 }), sites: &[], tank: 0.0 } },
+            ShelfKind::SideSteps => const { &ShelfDef { id: "sidesteps", name: "STAIR SHELF", about: "STEPS THAT GO DOWN TO ONE SIDE, WITH ROOM FOR POTS INSIDE AS WELL", size: v(1.08, 0.84, 0.34), family: Family::Shelves, mount: Mount::Floor, price: 34, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::LongSideSteps => const { &ShelfDef { id: "longsidesteps", name: "SIDEWAYS STEPS", about: "FOUR WIDE STEPS DOWN TO ONE SIDE: EVERY PLANT GETS ITS LIGHT", size: v(1.68, 0.96, 0.4), family: Family::Shelves, mount: Mount::Floor, price: 42, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::WallSteps => const { &ShelfDef { id: "wallsteps", name: "WALL STEPS", about: "THREE SHORT BOARDS THAT GO DOWN A WALL LIKE STAIRS", size: v(1.2, 0.86, 0.22), family: Family::Shelves, mount: Mount::Wall, price: 24, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Corner => const { &ShelfDef { id: "corner", name: "CORNER SHELF", about: "THREE BOARDS THAT FILL A CORNER. TURN IT TO FIT", size: v(0.7, 1.16, 0.7), family: Family::Shelves, mount: Mount::Floor, price: 33, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Pyramid => const { &ShelfDef { id: "pyramid", name: "PLANT PYRAMID", about: "THREE SQUARE TIERS, TO BE WALKED AROUND. ALSO FOR THE YARD", size: v(1.2, 0.84, 1.2), family: Family::Shelves, mount: Mount::Ground, price: 46, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::GardenTable => const { &ShelfDef { id: "gardentable", name: "GARDEN TABLE", about: "A STURDY TABLE OF SLATS WITH A BOARD BELOW, ALSO FOR THE YARD", size: v(1.6, 0.78, 0.7), family: Family::Shelves, mount: Mount::Ground, price: 36, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::CeilingHook => const { &ShelfDef { id: "hook", name: "CEILING HOOK", about: "ONE HANGING POT, ANYWHERE UNDER A CEILING", size: v(0.07, 0.035, 0.07), family: Family::Hooks, mount: Mount::Ceiling, price: 3, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::WallHook => const { &ShelfDef { id: "bracket", name: "WALL HOOK", about: "HANGS A POT IN FRONT OF A WALL, BESIDE A WINDOW", size: v(0.06, 0.2, 0.28), family: Family::Hooks, mount: Mount::Wall, price: 5, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Rail => const { &ShelfDef { id: "rail", name: "HANGING RAIL", about: "THREE HANGING POTS IN A ROW, FROM A CEILING", size: v(1.0, 0.035, 0.05), family: Family::Hooks, mount: Mount::Ceiling, price: 12, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::LongArm => const { &ShelfDef { id: "longarm", name: "LONG WALL ARM", about: "HOLDS A POT WELL OUT FROM THE WALL, FOR WIDE PLANTS", size: v(0.06, 0.34, 0.46), family: Family::Hooks, mount: Mount::Wall, price: 8, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Twin => const { &ShelfDef { id: "twin", name: "TWIN WALL HOOK", about: "TWO HANGING POTS SIDE BY SIDE ON A WALL", size: v(0.62, 0.12, 0.27), family: Family::Hooks, mount: Mount::Wall, price: 11, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::LongRail => const { &ShelfDef { id: "longrail", name: "LONG HANGING RAIL", about: "FIVE HANGING POTS IN A ROW, FROM A CEILING", size: v(1.56, 0.06, 0.06), family: Family::Hooks, mount: Mount::Ceiling, price: 20, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Lattice => const { &ShelfDef { id: "lattice", name: "HANGING LATTICE", about: "FOUR HANGING POTS IN A SQUARE, FROM A CEILING", size: v(0.9, 0.05, 0.9), family: Family::Hooks, mount: Mount::Ceiling, price: 24, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Tree => const { &ShelfDef { id: "coatstand", name: "HANGING STAND", about: "STANDS ON THE FLOOR WITH TWO HANGING POTS: NO CEILING NEEDED", size: v(0.86, 1.95, 0.4), family: Family::Hooks, mount: Mount::Floor, price: 26, glow: None, sites: &[], tank: 0.0 } },
             ShelfKind::Bed(bed) => bed.def(),
-            ShelfKind::Parasol | ShelfKind::ShadeFrame | ShelfKind::ShadeSail | ShelfKind::Blind | ShelfKind::WideBlind => self.shade_def(),
-            ShelfKind::LampBar => const { &ShelfDef { id: "bar", name: "GROW LIGHT BAR", about: "HANGS FROM THE CEILING, OVER A WHOLE TABLE", size: v(1.1, 0.72, 0.18), family: Family::Lights, mount: Mount::Ceiling, price: 42, hooks: &[], glow: Some(Glow { at: v(0.0, -0.73, 0.09), reach: 2.4 }), sites: &[], tank: 0.0 } },
-            ShelfKind::Ledge => const { &ShelfDef { id: "ledge", name: "FLOATING LEDGE", about: "A WHITE BOARD WITH NOTHING UNDER IT, FOR THREE SMALL POTS", size: v(0.9, 0.05, 0.2), family: Family::Shelves, mount: Mount::Wall, price: 11, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::Cubes => const { &ShelfDef { id: "cubes", name: "CUBE SHELF", about: "TWO OPEN BOXES ON A WALL: POTS STAND IN THEM AND ON TOP", size: v(0.8, 0.4, 0.26), family: Family::Shelves, mount: Mount::Wall, price: 22, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::PlantWall => const { &ShelfDef { id: "plantwall", name: "PLANT WALL", about: "THREE LONG BOARDS, ONE OVER THE OTHER, ON ONE WALL", size: v(1.3, 1.1, 0.24), family: Family::Shelves, mount: Mount::Wall, price: 40, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::SideTable => const { &ShelfDef { id: "sidetable", name: "SIDE TABLE", about: "A SMALL WHITE TABLE WITH A BOARD UNDERNEATH", size: v(0.5, 0.55, 0.5), family: Family::Shelves, mount: Mount::Floor, price: 18, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::TallStand => const { &ShelfDef { id: "tallstand", name: "TALL PLANT STAND", about: "LIFTS ONE POT UP TO THE WINDOW, GOOD FOR TRAILING PLANTS", size: v(0.34, 0.95, 0.34), family: Family::Shelves, mount: Mount::Floor, price: 17, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::Console => const { &ShelfDef { id: "console", name: "WINDOW TABLE", about: "LONG AND NARROW, AS HIGH AS A WINDOW SILL", size: v(1.5, 0.78, 0.32), family: Family::Shelves, mount: Mount::Floor, price: 30, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::Ladder => const { &ShelfDef { id: "ladder", name: "LADDER SHELF", about: "FOUR BOARDS, EACH DEEPER THAN THE ONE OVER IT", size: v(0.7, 1.62, 0.48), family: Family::Shelves, mount: Mount::Floor, price: 36, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::Trolley => const { &ShelfDef { id: "trolley", name: "PLANT TROLLEY", about: "THREE STEEL TRAYS ON WHEELS", size: v(0.7, 0.86, 0.4), family: Family::Shelves, mount: Mount::Floor, price: 32, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::LongArm => const { &ShelfDef { id: "longarm", name: "LONG WALL ARM", about: "HOLDS A POT WELL OUT FROM THE WALL, FOR WIDE PLANTS", size: v(0.06, 0.34, 0.46), family: Family::Hooks, mount: Mount::Wall, price: 8, hooks: &[v(0.0, -0.015, 0.43)], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::Twin => const { &ShelfDef { id: "twin", name: "TWIN WALL HOOK", about: "TWO HANGING POTS SIDE BY SIDE ON A WALL", size: v(0.62, 0.12, 0.27), family: Family::Hooks, mount: Mount::Wall, price: 11, hooks: &[v(-0.28, -0.015, 0.24), v(0.28, -0.015, 0.24)], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::LongRail => const { &ShelfDef { id: "longrail", name: "LONG HANGING RAIL", about: "FIVE HANGING POTS IN A ROW, FROM A CEILING", size: v(1.56, 0.06, 0.06), family: Family::Hooks, mount: Mount::Ceiling, price: 20, hooks: &[v(-0.68, -0.015, 0.03), v(-0.34, -0.015, 0.03), v(0.0, -0.015, 0.03), v(0.34, -0.015, 0.03), v(0.68, -0.015, 0.03)], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::Lattice => const { &ShelfDef { id: "lattice", name: "HANGING LATTICE", about: "FOUR HANGING POTS IN A SQUARE, FROM A CEILING", size: v(0.9, 0.05, 0.9), family: Family::Hooks, mount: Mount::Ceiling, price: 24, hooks: &[v(-0.3, -0.015, 0.15), v(0.3, -0.015, 0.15), v(-0.3, -0.015, 0.75), v(0.3, -0.015, 0.75)], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::Tree => const { &ShelfDef { id: "coatstand", name: "HANGING STAND", about: "STANDS ON THE FLOOR WITH TWO HANGING POTS: NO CEILING NEEDED", size: v(0.86, 1.95, 0.4), family: Family::Hooks, mount: Mount::Floor, price: 26, hooks: &[v(-0.36, 1.87, 0.2), v(0.36, 1.87, 0.2)], glow: None, sites: &[], tank: 0.0 } },
-            ShelfKind::Clip => const { &ShelfDef { id: "clip", name: "CLIP LAMP", about: "A LITTLE HEAD ON A BENT NECK, FOR ONE PLANT BY A WALL", size: v(0.14, 0.2, 0.34), family: Family::Lights, mount: Mount::Wall, price: 12, hooks: &[], glow: Some(Glow { at: v(0.0, -0.2, 0.28), reach: 0.95 }), sites: &[], tank: 0.0 } },
-            ShelfKind::Halo => const { &ShelfDef { id: "halo", name: "HALO LAMP", about: "A RING OF LIGHT ON A THIN POLE, FOR ONE POT ON THE FLOOR", size: v(0.3, 1.05, 0.34), family: Family::Lights, mount: Mount::Floor, price: 20, hooks: &[], glow: Some(Glow { at: v(0.0, 1.0, 0.19), reach: 1.1 }), sites: &[], tank: 0.0 } },
-            ShelfKind::Pendant => const { &ShelfDef { id: "pendant", name: "PENDANT GROW LAMP", about: "A SHADE ON A CORD WITH A FULL SPECTRUM BULB", size: v(0.3, 0.75, 0.3), family: Family::Lights, mount: Mount::Ceiling, price: 27, hooks: &[], glow: Some(Glow { at: v(0.0, -0.74, 0.15), reach: 1.8 }), sites: &[], tank: 0.0 } },
-            ShelfKind::LitShelf => const { &ShelfDef { id: "litshelf", name: "LIGHTED WALL SHELF", about: "A SHELF THAT BRINGS ITS OWN LAMP, FOR THE DARKEST WALL", size: v(0.9, 0.56, 0.26), family: Family::Lights, mount: Mount::Wall, price: 34, hooks: &[], glow: Some(Glow { at: v(0.0, -0.045, 0.13), reach: 1.2 }), sites: &[], tank: 0.0 } },
-            ShelfKind::Panel => const { &ShelfDef { id: "panel", name: "LED PANEL", about: "A FLAT SQUARE FULL OF DIODES: STRONG, OVER A GROUP OF PLANTS", size: v(0.62, 0.66, 0.62), family: Family::Lights, mount: Mount::Ceiling, price: 58, hooks: &[], glow: Some(Glow { at: v(0.0, -0.67, 0.31), reach: 2.7 }), sites: &[], tank: 0.0 } },
-            ShelfKind::Tripod => const { &ShelfDef { id: "tripod", name: "TRIPOD GROW LIGHT", about: "THREE HEADS ON ONE POLE, FOR A WHOLE CORNER", size: v(0.8, 1.72, 0.6), family: Family::Lights, mount: Mount::Floor, price: 64, hooks: &[], glow: Some(Glow { at: v(0.0, 1.6, 0.38), reach: 2.5 }), sites: &[], tank: 0.0 } },
-            ShelfKind::WaterGarden => const { &ShelfDef { id: "garden", name: "INDOOR WATER GARDEN", about: "SIX PLANTS WITHOUT SOIL, AND A LAMP OVER THEM. FITS IN ANY ROOM", size: v(0.72, 1.5, 0.42), family: Family::Hydro, mount: Mount::Floor, price: 70, hooks: &[], glow: Some(Glow { at: v(0.0, 1.42, 0.22), reach: 1.15 }), sites: &[v(-0.23, 0.885, 0.13), v(0.0, 0.885, 0.13), v(0.23, 0.885, 0.13), v(-0.23, 0.885, 0.31), v(0.0, 0.885, 0.31), v(0.23, 0.885, 0.31)], tank: 12.0 } },
-            ShelfKind::WaterTub => const { &ShelfDef { id: "tub", name: "DEEP WATER TUB", about: "SIX PLANTS FLOAT OVER ONE TUB WITH AN AIR PUMP", size: v(1.0, 0.42, 0.56), family: Family::Hydro, mount: Mount::Ground, price: 48, hooks: &[], glow: None, sites: &[v(-0.32, 0.385, 0.15), v(0.0, 0.385, 0.15), v(0.32, 0.385, 0.15), v(-0.32, 0.385, 0.41), v(0.0, 0.385, 0.41), v(0.32, 0.385, 0.41)], tank: 30.0 } },
-            ShelfKind::WaterTower => const { &ShelfDef { id: "tower", name: "WATER TOWER", about: "SIXTEEN PLANTS AROUND ONE POLE. WATER RUNS DOWN INSIDE", size: v(0.5, 1.58, 0.5), family: Family::Hydro, mount: Mount::Ground, price: 95, hooks: &[], glow: None, sites: &[v(0.0, 0.45, 0.375), v(0.125, 0.45, 0.25), v(0.0, 0.45, 0.125), v(-0.125, 0.45, 0.25), v(0.0, 0.75, 0.375), v(0.125, 0.75, 0.25), v(0.0, 0.75, 0.125), v(-0.125, 0.75, 0.25), v(0.0, 1.05, 0.375), v(0.125, 1.05, 0.25), v(0.0, 1.05, 0.125), v(-0.125, 1.05, 0.25), v(0.0, 1.35, 0.375), v(0.125, 1.35, 0.25), v(0.0, 1.35, 0.125), v(-0.125, 1.35, 0.25)], tank: 22.0 } },
-            ShelfKind::Channels => const { &ShelfDef { id: "channels", name: "WATER CHANNELS", about: "FIFTEEN PLANTS IN THREE GUTTERS WITH A THIN STREAM OF WATER", size: v(1.34, 1.2, 0.62), family: Family::Hydro, mount: Mount::Ground, price: 110, hooks: &[], glow: None, sites: &[v(-0.48, 0.415, 0.47), v(-0.24, 0.415, 0.47), v(0.0, 0.415, 0.47), v(0.24, 0.415, 0.47), v(0.48, 0.415, 0.47), v(-0.48, 0.765, 0.285), v(-0.24, 0.765, 0.285), v(0.0, 0.765, 0.285), v(0.24, 0.765, 0.285), v(0.48, 0.765, 0.285), v(-0.48, 1.115, 0.1), v(-0.24, 1.115, 0.1), v(0.0, 1.115, 0.1), v(0.24, 1.115, 0.1), v(0.48, 1.115, 0.1)], tank: 40.0 } },
+            ShelfKind::Parasol | ShelfKind::ShadeFrame | ShelfKind::ShadeSail | ShelfKind::Blind | ShelfKind::WideBlind | ShelfKind::BedHoop | ShelfKind::LongBedHoop | ShelfKind::FlowerShade | ShelfKind::SmallParasol | ShelfKind::Pergola | ShelfKind::SmallBlind => self.shade_def(),
+            ShelfKind::LampBar => const { &ShelfDef { id: "bar", name: "GROW LIGHT BAR", about: "HANGS FROM THE CEILING, OVER A WHOLE TABLE", size: v(1.1, 0.72, 0.18), family: Family::Lights, mount: Mount::Ceiling, price: 42, glow: Some(Glow { at: v(0.0, -0.73, 0.09), reach: 2.4 }), sites: &[], tank: 0.0 } },
+            ShelfKind::Ledge => const { &ShelfDef { id: "ledge", name: "FLOATING LEDGE", about: "A WHITE BOARD WITH NOTHING UNDER IT, FOR THREE SMALL POTS", size: v(0.9, 0.05, 0.2), family: Family::Shelves, mount: Mount::Wall, price: 11, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Cubes => const { &ShelfDef { id: "cubes", name: "CUBE SHELF", about: "TWO OPEN BOXES ON A WALL: POTS STAND IN THEM AND ON TOP", size: v(0.8, 0.4, 0.26), family: Family::Shelves, mount: Mount::Wall, price: 22, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::PlantWall => const { &ShelfDef { id: "plantwall", name: "PLANT WALL", about: "THREE LONG BOARDS, ONE OVER THE OTHER, ON ONE WALL", size: v(1.3, 1.1, 0.24), family: Family::Shelves, mount: Mount::Wall, price: 40, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::SideTable => const { &ShelfDef { id: "sidetable", name: "SIDE TABLE", about: "A SMALL WHITE TABLE WITH A BOARD UNDERNEATH", size: v(0.5, 0.55, 0.5), family: Family::Shelves, mount: Mount::Floor, price: 18, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::TallStand => const { &ShelfDef { id: "tallstand", name: "TALL PLANT STAND", about: "LIFTS ONE POT UP TO THE WINDOW, GOOD FOR TRAILING PLANTS", size: v(0.34, 0.95, 0.34), family: Family::Shelves, mount: Mount::Floor, price: 17, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Console => const { &ShelfDef { id: "console", name: "WINDOW TABLE", about: "LONG AND NARROW, AS HIGH AS A WINDOW SILL", size: v(1.5, 0.78, 0.32), family: Family::Shelves, mount: Mount::Floor, price: 30, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Ladder => const { &ShelfDef { id: "ladder", name: "LADDER SHELF", about: "FOUR BOARDS, EACH DEEPER THAN THE ONE OVER IT", size: v(0.7, 1.62, 0.48), family: Family::Shelves, mount: Mount::Floor, price: 36, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Trolley => const { &ShelfDef { id: "trolley", name: "PLANT TROLLEY", about: "THREE STEEL TRAYS ON WHEELS", size: v(0.7, 0.86, 0.4), family: Family::Shelves, mount: Mount::Floor, price: 32, glow: None, sites: &[], tank: 0.0 } },
+            ShelfKind::Clip => const { &ShelfDef { id: "clip", name: "CLIP LAMP", about: "A LITTLE HEAD ON A BENT NECK, FOR ONE PLANT BY A WALL", size: v(0.14, 0.2, 0.34), family: Family::Lights, mount: Mount::Wall, price: 12, glow: Some(Glow { at: v(0.0, -0.2, 0.28), reach: 0.95 }), sites: &[], tank: 0.0 } },
+            ShelfKind::Halo => const { &ShelfDef { id: "halo", name: "HALO LAMP", about: "A RING OF LIGHT ON A THIN POLE, FOR ONE POT ON THE FLOOR", size: v(0.3, 1.05, 0.34), family: Family::Lights, mount: Mount::Floor, price: 20, glow: Some(Glow { at: v(0.0, 1.0, 0.19), reach: 1.1 }), sites: &[], tank: 0.0 } },
+            ShelfKind::Pendant => const { &ShelfDef { id: "pendant", name: "PENDANT GROW LAMP", about: "A SHADE ON A CORD WITH A FULL SPECTRUM BULB", size: v(0.3, 0.75, 0.3), family: Family::Lights, mount: Mount::Ceiling, price: 27, glow: Some(Glow { at: v(0.0, -0.74, 0.15), reach: 1.8 }), sites: &[], tank: 0.0 } },
+            ShelfKind::LitShelf => const { &ShelfDef { id: "litshelf", name: "LIGHTED WALL SHELF", about: "A SHELF THAT BRINGS ITS OWN LAMP, FOR THE DARKEST WALL", size: v(0.9, 0.56, 0.26), family: Family::Lights, mount: Mount::Wall, price: 34, glow: Some(Glow { at: v(0.0, -0.045, 0.13), reach: 1.2 }), sites: &[], tank: 0.0 } },
+            ShelfKind::Panel => const { &ShelfDef { id: "panel", name: "LED PANEL", about: "A FLAT SQUARE FULL OF DIODES: STRONG, OVER A GROUP OF PLANTS", size: v(0.62, 0.66, 0.62), family: Family::Lights, mount: Mount::Ceiling, price: 58, glow: Some(Glow { at: v(0.0, -0.67, 0.31), reach: 2.7 }), sites: &[], tank: 0.0 } },
+            ShelfKind::Tripod => const { &ShelfDef { id: "tripod", name: "TRIPOD GROW LIGHT", about: "THREE HEADS ON ONE POLE, FOR A WHOLE CORNER", size: v(0.8, 1.72, 0.6), family: Family::Lights, mount: Mount::Floor, price: 64, glow: Some(Glow { at: v(0.0, 1.6, 0.38), reach: 2.5 }), sites: &[], tank: 0.0 } },
+            ShelfKind::WaterGarden => const { &ShelfDef { id: "garden", name: "INDOOR WATER GARDEN", about: "SIX PLANTS WITHOUT SOIL, AND A LAMP OVER THEM. FITS IN ANY ROOM", size: v(0.72, 1.5, 0.42), family: Family::Hydro, mount: Mount::Floor, price: 70, glow: Some(Glow { at: v(0.0, 1.42, 0.22), reach: 1.15 }), sites: &[v(-0.23, 0.885, 0.13), v(0.0, 0.885, 0.13), v(0.23, 0.885, 0.13), v(-0.23, 0.885, 0.31), v(0.0, 0.885, 0.31), v(0.23, 0.885, 0.31)], tank: 12.0 } },
+            ShelfKind::WaterTub => const { &ShelfDef { id: "tub", name: "DEEP WATER TUB", about: "SIX PLANTS FLOAT OVER ONE TUB WITH AN AIR PUMP", size: v(1.0, 0.42, 0.56), family: Family::Hydro, mount: Mount::Ground, price: 48, glow: None, sites: &[v(-0.32, 0.385, 0.15), v(0.0, 0.385, 0.15), v(0.32, 0.385, 0.15), v(-0.32, 0.385, 0.41), v(0.0, 0.385, 0.41), v(0.32, 0.385, 0.41)], tank: 30.0 } },
+            ShelfKind::WaterTower => const { &ShelfDef { id: "tower", name: "WATER TOWER", about: "SIXTEEN PLANTS AROUND ONE POLE. WATER RUNS DOWN INSIDE", size: v(0.5, 1.58, 0.5), family: Family::Hydro, mount: Mount::Ground, price: 95, glow: None, sites: &[v(0.0, 0.45, 0.375), v(0.125, 0.45, 0.25), v(0.0, 0.45, 0.125), v(-0.125, 0.45, 0.25), v(0.0, 0.75, 0.375), v(0.125, 0.75, 0.25), v(0.0, 0.75, 0.125), v(-0.125, 0.75, 0.25), v(0.0, 1.05, 0.375), v(0.125, 1.05, 0.25), v(0.0, 1.05, 0.125), v(-0.125, 1.05, 0.25), v(0.0, 1.35, 0.375), v(0.125, 1.35, 0.25), v(0.0, 1.35, 0.125), v(-0.125, 1.35, 0.25)], tank: 22.0 } },
+            ShelfKind::Channels => const { &ShelfDef { id: "channels", name: "WATER CHANNELS", about: "FIFTEEN PLANTS IN THREE GUTTERS WITH A THIN STREAM OF WATER", size: v(1.34, 1.2, 0.62), family: Family::Hydro, mount: Mount::Ground, price: 110, glow: None, sites: &[v(-0.48, 0.415, 0.47), v(-0.24, 0.415, 0.47), v(0.0, 0.415, 0.47), v(0.24, 0.415, 0.47), v(0.48, 0.415, 0.47), v(-0.48, 0.765, 0.285), v(-0.24, 0.765, 0.285), v(0.0, 0.765, 0.285), v(0.24, 0.765, 0.285), v(0.48, 0.765, 0.285), v(-0.48, 1.115, 0.1), v(-0.24, 1.115, 0.1), v(0.0, 1.115, 0.1), v(0.24, 1.115, 0.1), v(0.48, 1.115, 0.1)], tank: 40.0 } },
         }
     }
 
@@ -271,26 +290,6 @@ impl ShelfKind {
                 for i in 0..5 {
                     let y = 0.08 + i as f32 * 0.445;
                     out.push((v(-x + 0.026, y - 0.026, 0.0), v(x - 0.026, y, s.z), OAK, Look::Wood));
-                }
-            }
-            ShelfKind::CeilingHook => {
-                out.push((v(-0.03, -0.012, 0.005), v(0.03, 0.0, 0.065), BRASS, Look::Metal));
-                out.push((v(-0.006, -0.034, 0.029), v(0.006, -0.012, 0.041), BRASS, Look::Metal));
-            }
-            ShelfKind::WallHook => {
-                out.push((v(-0.022, -s.y, 0.0), v(0.022, 0.0, 0.01), IRON, Look::Metal));
-                out.push((v(-0.008, -0.015, 0.01), v(0.008, 0.0, 0.27), IRON, Look::Metal));
-                // A brace under the arm, in steps.
-                for i in 0..5 {
-                    let k = i as f32 * 0.026;
-                    out.push((v(-0.006, -0.17 + k, 0.01 + k), v(0.006, -0.135 + k, 0.036 + k), IRON, Look::Metal));
-                }
-                out.push((v(-0.008, 0.0, 0.258), v(0.008, 0.018, 0.27), IRON, Look::Metal));
-            }
-            ShelfKind::Rail => {
-                out.push((v(-x, -0.02, 0.01), v(x, 0.0, 0.04), WALNUT, Look::Wood));
-                for hook in self.def().hooks {
-                    out.push((v(hook.x - 0.006, -0.034, 0.019), v(hook.x + 0.006, -0.02, 0.031), BRASS, Look::Metal));
                 }
             }
             ShelfKind::LampStrip => {
@@ -379,42 +378,6 @@ impl ShelfKind {
                     }
                 }
             }
-            ShelfKind::LongArm => {
-                out.push((v(-0.024, -s.y, 0.0), v(0.024, 0.0, 0.012), BRASS, Look::Metal));
-                out.push((v(-0.008, -0.015, 0.012), v(0.008, 0.0, 0.45), BRASS, Look::Metal));
-                out.push((v(-0.008, 0.0, 0.438), v(0.008, 0.018, 0.45), BRASS, Look::Metal));
-            }
-            ShelfKind::Twin => {
-                out.push((v(-x, -0.06, 0.0), v(x, 0.0, 0.016), WALNUT, Look::Wood));
-                for hook in self.def().hooks {
-                    out.push((v(hook.x - 0.007, -0.015, 0.016), v(hook.x + 0.007, 0.0, 0.26), IRON, Look::Metal));
-                    out.push((v(hook.x - 0.007, 0.0, 0.248), v(hook.x + 0.007, 0.018, 0.26), IRON, Look::Metal));
-                }
-            }
-            ShelfKind::LongRail => {
-                out.push((v(-x, -0.04, 0.0), v(x, 0.0, s.z), BRASS, Look::Metal));
-                for hook in self.def().hooks {
-                    out.push((v(hook.x - 0.007, -s.y, 0.023), v(hook.x + 0.007, -0.04, 0.037), IRON, Look::Metal));
-                }
-            }
-            ShelfKind::Lattice => {
-                for i in 0..4 {
-                    let a = -x + i as f32 * 0.29;
-                    out.push((v(a, -0.02, 0.0), v(a + 0.03, 0.0, s.z), OAK, Look::Wood));
-                    out.push((v(-x, -0.038, a + x), v(x, -0.02, a + x + 0.03), OAK, Look::Wood));
-                }
-                for hook in self.def().hooks {
-                    out.push((v(hook.x - 0.006, -0.05, hook.z - 0.006), v(hook.x + 0.006, -0.02, hook.z + 0.006), BRASS, Look::Metal));
-                }
-            }
-            ShelfKind::Tree => {
-                out.push((v(-0.2, 0.0, 0.0), v(0.2, 0.03, s.z), WALNUT, Look::Wood));
-                out.push((v(-0.016, 0.03, 0.184), v(0.016, s.y, 0.216), WALNUT, Look::Wood));
-                out.push((v(-x, 1.89, 0.186), v(x, 1.914, 0.214), WALNUT, Look::Wood));
-                for hook in self.def().hooks {
-                    out.push((v(hook.x - 0.006, 1.866, 0.194), v(hook.x + 0.006, 1.89, 0.206), BRASS, Look::Metal));
-                }
-            }
             ShelfKind::Clip => out.push((v(-0.03, -0.07, 0.0), v(0.03, 0.0, 0.03), IRON, Look::Paint)),
             ShelfKind::Halo => {
                 out.push((v(-0.1, 0.0, 0.0), v(0.1, 0.016, 0.2), WHITE, Look::Paint));
@@ -445,8 +408,76 @@ impl ShelfKind {
                 out.push((v(-0.36, 1.655, 0.29), v(0.36, 1.675, 0.31), IRON, Look::Metal));
             }
             ShelfKind::WaterGarden | ShelfKind::WaterTub | ShelfKind::WaterTower | ShelfKind::Channels => self.tanks(&mut out),
+            ShelfKind::SideSteps | ShelfKind::LongSideSteps => {
+                const T: f32 = 0.024;
+                // Cubes under every step of the one; wide steps with open sides under the other.
+                let (steps, colour, look) = if self == ShelfKind::SideSteps { (3, OAK, Look::Wood) } else { (4, WHITE, Look::Paint) };
+                let (wide, rise) = ((s.x - T) / steps as f32, s.y / steps as f32);
+                for i in 0..steps {
+                    let (from, high) = (-x + i as f32 * wide, s.y - i as f32 * rise);
+                    out.push((v(from, 0.0, 0.0), v(from + T, high, s.z), colour, look));
+                    out.push((v(from + T, high - T, 0.0), v(from + wide, high, s.z), colour, look));
+                    for k in 1..steps - i {
+                        // (The long one is open inside, but for its lowest board.)
+                        if self == ShelfKind::SideSteps || k == 1 {
+                            out.push((v(from + T, k as f32 * rise - T, 0.0), v(from + wide, k as f32 * rise, s.z), colour, look));
+                        }
+                    }
+                }
+                out.push((v(x - T, 0.0, 0.0), v(x, rise - T, s.z), colour, look));
+                out.push((v(x - T, rise - T, 0.0), v(x, rise, s.z), colour, look));
+            }
+            ShelfKind::WallSteps => {
+                const STEPS: usize = 3;
+                const DOWN: f32 = 0.36;
+                for i in 0..STEPS {
+                    let (from, y) = (-x + i as f32 * s.x / STEPS as f32, -(i as f32) * DOWN);
+                    let to = from + s.x / STEPS as f32;
+                    out.push((v(from, y - 0.028, 0.0), v(to, y, s.z), WALNUT, Look::Wood));
+                    let at = (from + to) * 0.5;
+                    out.push((v(at - 0.012, y - 0.14, 0.0), v(at + 0.012, y - 0.028, 0.02), IRON, Look::Metal));
+                    out.push((v(at - 0.012, y - 0.046, 0.02), v(at + 0.012, y - 0.028, s.z - 0.04), IRON, Look::Metal));
+                }
+            }
+            ShelfKind::Corner => {
+                /// How deep a board is on both walls.
+                const DEEP: f32 = 0.34;
+                const T: f32 = 0.026;
+                for y in [0.12, 0.62, s.y] {
+                    out.push((v(-x, y - T, 0.0), v(x, y, DEEP), PINE, Look::Wood));
+                    out.push((v(-x, y - T, DEEP), v(DEEP - x, y, s.z), PINE, Look::Wood));
+                }
+                for (a, b) in [(-x, 0.0), (x - T, 0.0), (x - T, DEEP - T), (-x, s.z - T), (DEEP - x - T, s.z - T)] {
+                    out.push((v(a, 0.0, b), v(a + T, s.y - T, b + T), PINE, Look::Wood));
+                }
+            }
+            ShelfKind::Pyramid => {
+                const TIERS: usize = 3;
+                const T: f32 = 0.03;
+                let middle = s.z * 0.5;
+                for i in 0..TIERS {
+                    let (half, high) = (x * (TIERS - i) as f32 / TIERS as f32, s.y * (i + 1) as f32 / TIERS as f32);
+                    out.push((v(-half, high - T, middle - half), v(half, high, middle + half), OAK, Look::Wood));
+                    for (a, b) in [(-half, -half), (half - 0.05, -half), (-half, half - 0.05), (half - 0.05, half - 0.05)] {
+                        out.push((v(a - 0.02 * a.signum(), high - s.y / TIERS as f32, middle + b), v(a + 0.05, high - T, middle + b + 0.05), WALNUT, Look::Wood));
+                    }
+                }
+            }
+            ShelfKind::GardenTable => {
+                const SLATS: usize = 5;
+                let wide = s.z / SLATS as f32;
+                for i in 0..SLATS {
+                    out.push((v(-x, s.y - 0.035, i as f32 * wide), v(x, s.y, (i + 1) as f32 * wide - 0.005), PINE, Look::Wood));
+                }
+                out.push((v(-x + 0.06, 0.2, 0.06), v(x - 0.06, 0.23, s.z - 0.06), PINE, Look::Wood));
+                for b in [0.03, s.z - 0.06] {
+                    out.push((v(-x + 0.07, s.y - 0.11, b), v(x - 0.07, s.y - 0.035, b + 0.03), WALNUT, Look::Wood));
+                }
+                legs(&mut out, s, 0.06, s.y - 0.035, (WALNUT, Look::Wood));
+            }
+            ShelfKind::CeilingHook | ShelfKind::WallHook | ShelfKind::Rail | ShelfKind::LongArm | ShelfKind::Twin | ShelfKind::LongRail | ShelfKind::Lattice | ShelfKind::Tree => self.hook_boxes(&mut out),
             ShelfKind::Bed(bed) => bed.boxes(&mut out),
-            ShelfKind::Parasol | ShelfKind::ShadeFrame | ShelfKind::ShadeSail | ShelfKind::Blind | ShelfKind::WideBlind => self.poles(&mut out),
+            ShelfKind::Parasol | ShelfKind::ShadeFrame | ShelfKind::ShadeSail | ShelfKind::Blind | ShelfKind::WideBlind | ShelfKind::BedHoop | ShelfKind::LongBedHoop | ShelfKind::FlowerShade | ShelfKind::SmallParasol | ShelfKind::Pergola | ShelfKind::SmallBlind => self.poles(&mut out),
         }
         out
     }
@@ -454,7 +485,9 @@ impl ShelfKind {
     /// What it looks like, about the middle of its back.
     pub fn pile(self, turn: u8) -> Pile {
         let mut pile = Pile::new();
-        for (lo, hi, colour, look) in self.boxes() {
+        // (A round bed is not drawn as the boxes that are in the way.)
+        let boxes = if matches!(self, ShelfKind::Bed(bed) if bed.round()) { Vec::new() } else { self.boxes() };
+        for (lo, hi, colour, look) in boxes {
             let shape = pile.entry(look).or_default();
             shape.stand = stand(Vec3::ZERO, turn);
             shape.block(lo, hi, hex(colour), 0.004, false);
@@ -515,7 +548,6 @@ impl ShelfKind {
             shape.stand = Stand::HERE;
         };
         match self {
-            ShelfKind::LongArm => of(Look::Metal, &|s| { s.tube(&crate::shape::curve(&[v(0.0, -0.31, 0.012), v(0.0, -0.18, 0.14), v(0.0, -0.05, 0.22), v(0.0, -0.012, 0.36)], 6), 8, None, |_| 0.006, |_| hex(BRASS)); }),
             ShelfKind::Clip => of(Look::Metal, &|s| {
                 s.tube(&crate::shape::curve(&[v(0.0, -0.02, 0.03), v(0.0, 0.0, 0.12), v(0.0, -0.04, 0.24), v(0.0, -0.13, 0.28)], 8), 10, None, |_| 0.006, |_| hex(IRON));
                 s.lathe(v(0.0, -0.19, 0.28), &[(0.05, 0.0), (0.052, 0.002), (0.046, 0.035), (0.018, 0.062), (0.0, 0.064)], hex(IRON), 24);
@@ -532,8 +564,9 @@ impl ShelfKind {
                 }
             }),
             ShelfKind::WaterGarden | ShelfKind::WaterTub | ShelfKind::WaterTower | ShelfKind::Channels => self.plumbing(&mut of),
+            ShelfKind::LongArm => of(Look::Metal, &|s| { s.tube(&crate::shape::curve(&[v(0.0, -0.31, 0.012), v(0.0, -0.18, 0.14), v(0.0, -0.05, 0.22), v(0.0, -0.012, 0.36)], 6), 8, None, |_| 0.006, |_| hex(BRASS)); }),
             ShelfKind::Bed(bed) => bed.adorn(&mut of),
-            ShelfKind::Parasol | ShelfKind::ShadeFrame | ShelfKind::ShadeSail => self.cloth(&mut of),
+            ShelfKind::Parasol | ShelfKind::ShadeFrame | ShelfKind::ShadeSail | ShelfKind::BedHoop | ShelfKind::LongBedHoop | ShelfKind::FlowerShade | ShelfKind::SmallParasol | ShelfKind::Pergola => self.cloth(&mut of),
             _ => {}
         }
     }
@@ -590,6 +623,24 @@ fn turned(lo: Vec3, hi: Vec3, at: Vec3, turn: u8) -> (Vec3, Vec3) {
     (a.min(b), a.max(b))
 }
 
+/// The soil in a bed, from corner to corner.
+#[derive(Clone, Copy, Debug)]
+pub struct Soil {
+    pub lo: Vec3,
+    pub hi: Vec3,
+    pub round: bool,
+}
+
+impl Soil {
+    /// Whether so much around a place on it is all soil.
+    pub fn holds(&self, at: Vec3, around: f32) -> bool {
+        let (middle, half) = ((self.lo + self.hi) * 0.5, (self.hi - self.lo) * 0.5);
+        let off = (at - middle).with_y(0.0).abs();
+        let level = (at.y - self.hi.y).abs() < 0.05;
+        level && if self.round { off.length() < half.x - around } else { off.x < half.x - around && off.z < half.z - around }
+    }
+}
+
 /// One that was put up.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Shelf {
@@ -614,21 +665,22 @@ impl Shelf {
         self.kind.hull(self.at, self.turn)
     }
 
-    /// Where cords of hanging pots can be fixed.
-    pub fn hooks(&self) -> impl Iterator<Item = Vec3> + '_ {
-        self.kind.def().hooks.iter().map(|h| stand(self.at, self.turn).point(*h))
-    }
-
     /// Where the net cups of a hydroponic system are.
     pub fn sites(&self) -> impl Iterator<Item = Vec3> + '_ {
         self.kind.def().sites.iter().map(|h| stand(self.at, self.turn).point(*h))
     }
 
-    /// The soil of a raised bed: from corner to corner.
-    pub fn soil(&self) -> Option<(Vec3, Vec3)> {
+    /// Where cords of hanging pots can be fixed.
+    pub fn hooks(&self) -> impl Iterator<Item = Vec3> + '_ {
+        self.kind.hooks().iter().map(|h| stand(self.at, self.turn).point(*h))
+    }
+
+    /// The soil of a raised bed.
+    pub fn soil(&self) -> Option<Soil> {
         let ShelfKind::Bed(bed) = self.kind else { return None };
         let (lo, hi) = bed.soil();
-        Some(turned(lo, hi, self.at, self.turn))
+        let (lo, hi) = turned(lo, hi, self.at, self.turn);
+        Some(Soil { lo, hi, round: bed.round() })
     }
 
     /// The plants that it keeps out of the sun.
@@ -648,8 +700,8 @@ mod tests {
     #[test]
     fn every_shelf_keeps_within_its_size_however_it_is_turned() {
         for kind in ShelfKind::ALL {
+            assert_eq!(kind.hooks().is_empty(), kind.def().family != Family::Hooks);
             assert_eq!(ShelfKind::by_id(kind.def().id), Some(kind));
-            assert_eq!(kind.def().hooks.is_empty(), kind.def().family != Family::Hooks);
             assert!(kind.def().family != Family::Lights || kind.shine(0).is_some());
             assert_eq!(!kind.def().sites.is_empty(), kind.def().family == Family::Hydro);
             assert_eq!(kind.def().tank > 0.0, kind.def().family == Family::Hydro);

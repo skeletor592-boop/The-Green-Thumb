@@ -1,7 +1,7 @@
 # The Green Thumb
 
-A log cabin in the mountains, and later a large house with a garden, seen in first person. Stand pots on any surface, hang them from the
-ceiling, fill them with one of several soils, sow one of seventy-eight kinds of seed there or in the beds of the yard, water them, and watch them grow. What is grown can be sold on the
+A log cabin in the mountains, later an apartment over the city and a large house with a garden, seen in first person. Stand pots on any surface, hang them from the
+ceiling, fill them with one of several soils, sow one of a hundred and twenty-four kinds of seed there or in the beds of the yard, water them, and watch them grow. What is grown can be sold on the
 computer in the workroom, which also orders seeds, pots, soil, shelves, hooks and grow lights. They come in
 a parcel to the front door.
 
@@ -41,13 +41,14 @@ dark grow long and pale, dry ones hang and die, and soaked roots suffer too. The
 sunroom is one for plants. Cans are filled at a sink, or at a tap outside.
 
 **Three ways to play** (`play/story.rs`) are asked for by NEW GAME, and kept in the save. **STORY** begins in Wren's cold
-cabin: letters from a neighbor come in seven chapters, with one thing to do after the other and something for each. What is
+cabin: letters from a neighbor come in eight chapters, with one thing to do after the other and something for each. What is
 next stands under the clock, and the last letter can be read again in the menu. **FREE PLAY** is the same without goals.
-**CREATIVE** has both houses and endless supplies: nothing costs, falls ill or dies, time does not stop at night, and
+**CREATIVE** has all three houses and endless supplies: nothing costs, falls ill or dies, time does not stop at night, and
 fertilizer makes a plant grow up at once. Friends play in the host's way.
 
 **Things in the houses** (`house/fittings.rs`, `scene/fittings.rs`) can be used with the same button as everything: the wood
-stove and the fire outside at the cabin; the kitchen stove, the bath, the fridge and the fountain at the house with the garden.
+stove and the fire outside at the cabin; the kitchen stove, the bath, the fridge and the fountain at the house with the garden;
+the stove, the fridge, the shower and the fire on the roof at the apartment.
 Friends see and hear them, and they stay on until somebody turns them off.
 
 **Nights** (`play/night.rs`, `face/report.rs`): from 16:00 on one can sleep till 7:00, and reads in the dark what was done
@@ -55,14 +56,15 @@ since the last night. Whoever stays up gets to 5:00: then time stops, nothing gr
 sleep. The clock counts 24 hours, or AM and PM (UI SETTINGS).
 
 **Water** (`play/water.rs`, `scene/water.rs`): the garden hose is on the computer under WATER, $25. Once its
-parcel is open it fits every spigot outside (`scene/spigot.rs`): cans are filled with it there, and
-taken along, by the spigot or from the bag, it sprays seven metres far and never runs empty. While nobody
-uses it, it is not seen, and it is put away by itself when they step into the house. Automatic watering is on the computer under WATER, $150 for each house: sprinklers in the
+parcel is open it hangs on every spigot outside, joined to the tap (`scene/spigot.rs`): cans are filled with it there, and
+taken along, by the spigot or from the bag, it sprays seven metres far and never runs empty. Whenever it is not in
+somebody's hand it hangs there, and it goes back by itself when they step into the house. Automatic watering is on the computer under WATER, $150 for each house: sprinklers in the
 beds and a dripper in every pot, at 6 every morning. It can be turned off there. Water costs $1 for ten litres, from
 cans too; the bill comes in the morning, and is never more than there is.
 
 **Notifications** (`notices.rs`): thirsty, sick and grown plants, bills, parcels and friends show up at the top right.
 The last forty can be read in a list. GRAPHICS SETTINGS says whether all of them come up, only the urgent ones, or none.
+A bell at the top right counts the ones not read yet; UI SETTINGS has it on, fading away, or off.
 
 **Ten boxes** at the bottom hold what you want at hand; an empty one is your bare hands. The key of the box you
 hold puts it away and leaves your hands free; once more takes it out again. What is written over the boxes goes away
@@ -82,10 +84,11 @@ were fully grown in pots before this was so stay as they are.
 **Flower beds** (`shelves/beds.rs`) are on the computer under BEDS: of timber or stone, 0.8 m square or twice as long, and
 from a low frame up to waist level (0.25, 0.45, 0.7 and 0.95 m). Put up near one another they click together, flush
 and in line, so rows, corners and steps of different heights can be made of them. Seeds go straight into
-their soil, in the yard, on the deck or indoors; trees take root in them under the sky.
+their soil, in the yard, on the deck or indoors; trees take root in them under the sky. Round ones are for a tree or a
+shrub. All beds a yard comes with (`house/garden.rs`) are of these kinds too, and can be moved or put away.
 
-**Shades** (`shelves/shades.rs`) are under SHADES: a parasol, a frame that fits over a raised bed and a large sail for the
-yard, and two widths that hang at a window. What stands under or behind one gets about half the sunlight, and all of its
+**Shades** (`shelves/shades.rs`) are under SHADES: parasols, frames and little covers that fit over a raised bed, and a sail for the
+yard, and blinds that hang at a window. What stands under or behind one gets about half the sunlight, and all of its
 lamps. The button of everything in the shop is PLACE THE ORDER: it orders that, with whatever is in the cart.
 What is bought only once, as cans and the hose, has no number to choose and says YOURS afterwards. A packet of seeds, a
 fertilizer and a remedy can be used three times each (`stock::USES`). Long lists scroll with the wheel or by the bar beside them.
@@ -155,20 +158,22 @@ All but root rot spread to plants near by, so a sick one is best carried away. A
 and can be given before anything comes. The shop sells them under **REMEDIES**, and the last page of the encyclopedia
 tells about each.
 
-## Two houses
+## Three houses
 
 Everybody begins in the **mountain cabin**: one room with a stove and a kitchen, a place to sleep, a workroom with
-the computer and the racks, a porch towards the lake, and beds to plant in. The **garden house** is for sale on the
-computer, under **HOUSES**, for $1000. Whoever has it keeps the cabin too, and goes from one to the other
-on either computer. Plants go on growing in both; storage, money and parcels are the same in both. Saves from before
-there was a cabin have the garden house already. In co-op the house is bought for everybody, and each goes
+the computer and the racks, a porch towards the lake, and beds to plant in. Second comes the **city apartment**, for $600: the top floor of an old
+building, with a kitchen open to the living room, a bedroom, a bathroom with a shower, a study with the computer and the racks,
+and a garden on the roof with the city around it. The **garden house** is for sale on the
+computer, under **HOUSES**, for $1400, once the apartment is bought. Whoever has one keeps the others, and goes from one to another
+on any computer. Plants go on growing in all; storage, money and parcels are the same in all. Saves from before
+there was a cabin or an apartment, with the garden house, have all three. In co-op a house is bought for everybody, and each goes
 where they like.
 
-Both stand in one world, 100 metres apart (`house/site.rs`), and only the one somebody is in is drawn.
+All stand in one world, 100 metres apart (`house/site.rs`), and only the one somebody is in is drawn.
 
 ## Money, parcels and the storage room
 
-* The **computer** is in the workroom of the cabin, and in the office of the house. **SELL** lists the harvest and every plant that is fully grown; the
+* The **computer** is in the workroom of the cabin, in the study of the apartment, and in the office of the house. **SELL** lists the harvest and every plant that is fully grown; the
   pot and its soil stay. The other pages say how much you HAVE
   of each thing, and − and + beside it take it out of the cart or put it in; the cart orders them. You sit down
   for it, and the menu is on the monitor.
@@ -177,7 +182,8 @@ Both stand in one world, 100 metres apart (`house/site.rs`), and only the one so
 * The **storage room** shows on its racks what there is, and lists it. Pots, seeds, soil and shelves are used up
   as they are put out; taken away, pots and shelves come back.
 * **Shelves** hang on walls or stand on the floor, and pots stand on them. **Hooks** and rails take hanging
-  pots, which need one. **Grow lights** shine from 6 to 22, and what is under them grows as in the sun.
+  pots. Ceiling pots and wall pots bring their own chain or bracket and go up without one. In the bag pots can be sorted
+  by size and by where they go. **Grow lights** shine from 6 to 22, and what is under them grows as in the sun.
 
 ## Playing together
 
@@ -201,7 +207,8 @@ There can be ten save files; a new game asks for a new one or for one to replace
 A new file is asked for its name, and **NAME YOUR SAVES** under **LOAD GAME** and **SAVE GAME** changes the names.
 
 The Windows program carries its icon in itself (`build.rs`, from `packaging/sill.ico`, which holds `sill.png` in seven
-sizes); `oz_shell::icon` puts it on the window too.
+sizes); `oz_shell::icon` puts it on the window and its class too, and names the program to the taskbar. Windows asks a window
+for its icon, and one that is busy loading does not answer.
 
 For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenThumb-x86_64.AppImage`.
 
@@ -216,7 +223,7 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | `foods.rs` | the kinds of fertilizer: what each does and for how long |
 | `ails.rs` | bugs and diseases, when they come, how they look, and the remedies |
 | `books.rs`, `plants/guide.rs` | what the computer, the storage list and the encyclopedia show |
-| `plants.rs` (`plants/wild.rs`, `plants/exotic.rs`: models), `house.rs` (`house/site.rs`: which place is which; `house/cabin.rs`: the cabin and its mountains; `house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes; `plants/more.rs` and `plants/wild.rs` draw the later kinds), where, in what light, and how all of it is shaped |
+| `plants.rs` (`plants/wild.rs`, `plants/exotic.rs`: models), `house.rs` (`house/site.rs`: which place is which; `house/cabin.rs`: the cabin and its mountains; `house/flat.rs`: the apartment and its city; `house/garden.rs`: the beds each comes with; `house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes; `plants/more.rs` and `plants/wild.rs` draw the later kinds), where, in what light, and how all of it is shaped |
 | `coop.rs` | several people in one house; `coop/wire.rs`: what they say to one another, as bytes |
 | `asks.rs` | the box that asks before something is removed or the game is left (`face/asks.rs` draws it) |
 | `search.rs` | the field that the bag and the books are searched by |

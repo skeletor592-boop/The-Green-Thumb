@@ -26,6 +26,8 @@ const WINDOW: f32 = 156.0;
 const LINE: f32 = 36.0;
 /// The row that says what the shop is in the order of.
 const SORTS: f32 = 30.0;
+/// Between the tabs and the keys that turn to the last and the next.
+pub(super) const APART: f32 = 14.0;
 /// How wide the bar is that scrolls the list: wide enough to be caught with the pointer.
 const SCROLL: f32 = 14.0;
 
@@ -57,9 +59,9 @@ fn button(c: &mut ChildSpawnerCommands, click: Click, shows: Shows, says: Says) 
 }
 
 /// A small button beside a line: one less, or one more.
-fn step(c: &mut ChildSpawnerCommands, click: Click, says: Says) {
+fn step(c: &mut ChildSpawnerCommands, shows: Shows, click: Click, says: Says) {
     let node = Node { width: px(30.0), height: px(28.0), justify_content: JustifyContent::Center, align_items: AlignItems::Center, border_radius: BorderRadius::all(px(6.0)), ..default() };
-    c.spawn((Presses(click), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, says, 18.0, CREAM));
+    c.spawn((shows, Presses(click), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, says, 18.0, CREAM));
 }
 
 pub fn build(commands: &mut Commands) {
@@ -74,12 +76,12 @@ pub fn build(commands: &mut Commands) {
                 words(c, Says::BookMoney, 18.0, LEAF);
             });
             c.spawn(Node { column_gap: px(2.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
-                words(c, Says::BookLast, 14.0, QUIET);
+                c.spawn(Node { margin: UiRect::right(px(APART)), ..default() }).with_children(|c| words(c, Says::BookLast, 14.0, QUIET));
                 for i in 0..MOST_TABS {
                     let tab = Node { padding: UiRect::axes(px(5.0), px(5.0)), flex_shrink: 0.0, border_radius: BorderRadius::all(px(7.0)), ..default() };
                     c.spawn((Shows::BookTab(i), Presses(Click::Tab(i)), Interaction::None, FocusPolicy::Block, tab, BackgroundColor(Color::NONE))).with_children(|c| words(c, Says::BookTab(i), 14.0, CREAM));
                 }
-                words(c, Says::BookNext, 14.0, QUIET);
+                c.spawn(Node { margin: UiRect::left(px(APART)), ..default() }).with_children(|c| words(c, Says::BookNext, 14.0, QUIET));
             });
         });
         let body = HIGH - HEAD - GAP;
@@ -102,9 +104,9 @@ pub fn build(commands: &mut Commands) {
                                 c.spawn(Node { column_gap: px(12.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
                                     words(c, Says::BookPrice(i), 16.0, CREAM);
                                     c.spawn((Shows::BookSteps(i), Node { column_gap: px(4.0), align_items: AlignItems::Center, ..default() })).with_children(|c| {
-                                        step(c, Click::Fewer(i), Says::BookLess);
+                                        step(c, Shows::BookFewer(i), Click::Fewer(i), Says::BookLess);
                                         c.spawn(Node { width: px(24.0), justify_content: JustifyContent::Center, ..default() }).with_children(|c| words(c, Says::BookWant(i), 16.0, CREAM));
-                                        step(c, Click::More(i), Says::BookMoreOf);
+                                        step(c, Shows::BookMore(i), Click::More(i), Says::BookMoreOf);
                                     });
                                 });
                             });
@@ -191,8 +193,16 @@ pub fn scroll(mut game: ResMut<Game>, mut tracks: Query<(&Interaction, &Relative
 }
 
 /// Lights up what is chosen, and what the pointer is on.
-pub fn light(game: Res<Game>, mut all: Query<(&Presses, &Interaction, &mut BackgroundColor)>) {
+pub fn light(game: Res<Game>, mut all: Query<(&Presses, &Interaction, &mut BackgroundColor)>, mut inks: Query<(&Says, &mut TextColor)>) {
+    /// How much is seen of a button that has nothing to do yet.
+    const GRAY: f32 = 0.4;
     let Some(book) = &game.book else { return };
+    let ready = book.ready(&game.play, &game.cart);
+    for (says, mut ink) in &mut inks {
+        if *says == Says::BookDoes {
+            ink.set_if_neq(TextColor(if ready { CREAM } else { QUIET.with_alpha(GRAY) }));
+        }
+    }
     for (Presses(what), now, mut colour) in &mut all {
         let on = *now != Interaction::None && !game.pad;
         let want = match what {
@@ -200,6 +210,7 @@ pub fn light(game: Res<Game>, mut all: Query<(&Presses, &Interaction, &mut Backg
             Click::Search => if book.search.typing || book.search.on() { CLAY } else if on { LEAF.with_alpha(0.5) } else { TROUGH },
             Click::Tab(i) if *i == book.tab && !book.search.on() => CLAY,
             Click::Sort(Some(by)) if *by == book.sort.by() => CLAY,
+            Click::Does if !ready => TROUGH.with_alpha(TROUGH.alpha() * GRAY),
             Click::Does if on => CLAY,
             // (On the line that is chosen they would not be seen in its colour.)
             Click::Fewer(_) | Click::More(_) if on => LEAF.with_alpha(0.75),

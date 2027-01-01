@@ -5,7 +5,7 @@ use crate::{ails::{self, Cure, Guard, Sick}, cans::CanKind, foods::{Fed, Food}, 
 use crate::{
     bar::{BOXES, Bar},
     coop::{Act, Person, rounded},
-    house::{fittings::{self, Fitting}, CABIN, HIGH, Hit, House, Room, Site, Solid, Tap, called, cast, enters},
+    house::{fittings::{self, Fitting}, CABIN, HIGH, Hit, House, LOW, Room, Site, Solid, Tap, called, cast, enters},
     light::Light,
     plants::{PotKind, SAPLING, Species},
     shape::{mix, smooth},
@@ -474,7 +474,7 @@ pub struct Play {
     /// Whose chair it is at the table: 0 is the host's.
     pub seat: u8,
     /// The house with the garden has been bought.
-    pub owns_house: bool,
+    pub bought: Site,
     /// How it is played, how far the story is, and all that was ever done.
     pub mode: Mode,
     pub tale: Tale,
@@ -683,14 +683,15 @@ impl Play {
             feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, going: Vec2::ZERO, paces: 0.0,
             units: Default::default(), clock: Default::default(), told_late: false, bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), notices: Notices::default(), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
             stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, pot_turn: 0.0, shelf_turn: (0, 0), aim_shelf: None, thing: None, called: None, typing: false,
-            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, nights: 0, tally: Tally::default(), mode: Mode::Free, tale: Tale::default(), done: Done::default(), on: Vec::new(), bath: 0.0, counted: None, seat: 0, owns_house: true, trip: None, water: Water::default(), dawn: None,
+            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, nights: 0, tally: Tally::default(), mode: Mode::Free, tale: Tale::default(), done: Done::default(), on: Vec::new(), bath: 0.0, counted: None, seat: 0, bought: Site::House, trip: None, water: Water::default(), dawn: None,
         }
     }
 
     /// The cabin, as it is found by whoever begins.
     pub fn new(house: &House, light: &Light) -> Self {
-        let mut p = Self { owns_house: false, ..Self::bare() };
+        let mut p = Self { bought: Site::Cabin, ..Self::bare() };
         p.arrive(Site::Cabin);
+        p.lay_gardens(house);
         p.move_in(house, light, [
             (PotKind::Hanging, CABIN + Vec3::new(1.0, HIGH - PotKind::ROPE, 4.95), Some(Species::Pothos), 0.7, 4),
             (PotKind::Stone, CABIN + Vec3::new(0.5, 0.0, 1.85), Some(Species::SnakePlant), 0.85, 9),
@@ -702,6 +703,7 @@ impl Play {
     /// The house with the garden, for whoever has bought it.
     pub fn garden_house(house: &House, light: &Light) -> Self {
         let mut p = Self::bare();
+        p.lay_gardens(house);
         p.move_in(house, light, [
             (PotKind::Hanging, Vec3::new(5.35, HIGH - PotKind::ROPE, 8.9), Some(Species::Pothos), 0.7, 4),
             (PotKind::Stone, Vec3::new(0.42, 0.0, 4.62), Some(Species::SnakePlant), 0.85, 9),
@@ -713,9 +715,6 @@ impl Play {
     /// Somebody lived here before: two plants that are used to being forgotten, and an empty pot.
     fn move_in(&mut self, house: &House, light: &Light, left: [(PotKind, Vec3, Option<Species>, f32, u32); 3]) {
         for (kind, at, species, age, seed) in left {
-            if kind.hangs() {
-                self.hook_for(at, house);
-            }
             let mut pot = self.fresh(kind, at);
             if let Some(species) = species {
                 (pot.soil, pot.wet, pot.plant) = (1.0, 0.8, Some(Plant::new(species, age, seed)));
@@ -732,6 +731,9 @@ impl Play {
     /// Puts a pot down for good, and finds out how bright it is there.
     pub(crate) fn stand(&mut self, mut pot: Pot, house: &House, light: &Light) {
         pot.at = rounded(pot.at);
+        if let Some(out) = self.wall_of(pot.kind, pot.at, house) {
+            pot.turn = out.x.atan2(out.z).rem_euclid(std::f32::consts::TAU);
+        }
         pot.find_light(house, light);
         self.pots.push(pot);
     }
@@ -1050,8 +1052,8 @@ impl Play {
     /// Where a pot of a kind would stand if it were put where the player looks, or why not. One that snaps
     /// goes to the foot of a wall that is looked at.
     fn spot(&self, kind: PotKind, snap: bool, house: &House) -> Result<Vec3, &'static str> {
-        if kind.hangs() {
-            return self.hook_spot(house);
+        if kind.hangs() || kind.on_wall() {
+            return self.hanging_spot(kind, house);
         }
         let Some(hit) = self.cast(house, self.eye(), self.ahead(), REACH + 0.2) else { return Err("LOOK AT A SURFACE NEARBY") };
         if hit.normal.y > 0.5 {
@@ -1068,16 +1070,94 @@ impl Play {
         self.cast(house, out, Vec3::NEG_Y, 3.0).map(|h| Self::level(h.at, house)).ok_or("LOOK AT A SURFACE NEARBY")
     }
 
+    /// The ceiling over a hanging pot, where its cord is fixed.
+    fn ceiling(at: Vec3, house: &House) -> Option<Vec3> {
+        /// Above and under the end of its cord.
+        const ABOUT: f32 = 0.06;
+        let end = at + Vec3::Y * PotKind::ROPE;
+        crate::house::cast(&house.solids, end - Vec3::Y * ABOUT, Vec3::Y, ABOUT * 2.0).map(|h| h.at)
+    }
+
+    /// Which way out of the wall is that a pot for walls hangs on. None for other pots, and where there is no wall.
+    fn wall_of(&self, kind: PotKind, at: Vec3, house: &House) -> Option<Vec3> {
+        if !kind.on_wall() {
+            return None;
+        }
+        let d = kind.def();
+        [Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z].into_iter().find(|out| {
+            let along = Vec3::new(out.z, 0.0, out.x) * d.radius * 0.5;
+            // Its plate is as wide as that, and as high as the pot.
+            [along + Vec3::Y * 0.02, along + Vec3::Y * d.height, -along + Vec3::Y * 0.02, -along + Vec3::Y * d.height].into_iter()
+                .all(|by| crate::house::cast(&house.solids, at + by, -*out, d.radius + PotKind::OFF_WALL + 0.02).is_some())
+        })
+    }
+
+    /// Where a pot would hang: from the ceiling, or on the wall, that is looked at.
+    fn hanging_spot(&self, kind: PotKind, house: &House) -> Result<Vec3, &'static str> {
+        /// How high over the floor or the ground a pot can hang on a wall.
+        const HEIGHTS: std::ops::RangeInclusive<f32> = 0.3..=2.1;
+        /// Lower than that nothing hangs over one's way.
+        const OVERHEAD: f32 = 2.2;
+        // (Only from the house itself: what was put up can be taken down.)
+        let hit = self.cast(house, self.eye(), self.ahead(), REACH + 0.6).filter(|h| h.which < house.solids.len());
+        if kind.hangs() {
+            // A hook is the better place, if one is near.
+            if let Some(at) = self.hook_spot(house) {
+                return Ok(at);
+            }
+            let hit = hit.filter(|h| h.normal.y < -0.5 && h.at.y > OVERHEAD).ok_or("LOOK AT A FREE HOOK, OR UP AT THE CEILING")?;
+            return Ok(hit.at - Vec3::Y * PotKind::ROPE);
+        }
+        let hit = hit.filter(|h| h.normal.y.abs() < 0.5).ok_or("LOOK AT A WALL TO HANG IT ON")?;
+        let d = kind.def();
+        let floor = if House::indoors(hit.at + hit.normal * d.radius) { 0.0 } else { LOW };
+        let y = (hit.at.y - d.height * 0.5).clamp(floor + HEIGHTS.start(), floor + HEIGHTS.end());
+        Ok((hit.at + hit.normal * (d.radius + PotKind::OFF_WALL)).with_y(y))
+    }
+
+    /// A hanging pot from a save: on its hook, or else with its cord at the ceiling over it. Where there is neither,
+    /// it stands in a pot without a cord.
+    pub(super) fn hung_up(&self, pot: Pot, house: &House) -> Pot {
+        const HIGHEST: f32 = 1.6;
+        if self.on_hook(pot.at) {
+            return pot;
+        }
+        match crate::house::cast(&house.solids, pot.at + Vec3::Y * pot.kind.def().height, Vec3::Y, HIGHEST) {
+            Some(h) if h.normal.y < -0.5 && h.at.y > pot.at.y + PotKind::ROPE - 0.1 => Pot { at: h.at - Vec3::Y * PotKind::ROPE, ..pot },
+            _ => {
+                let down = self.cast(house, pot.at, Vec3::NEG_Y, 3.0).map_or(pot.at.with_y(house.ground(pot.at)), |h| h.at);
+                Pot { at: down, kind: PotKind::Blue, ..pot }
+            }
+        }
+    }
+
     /// The place nearest to `at` that lies on the rows of what it would stand on. They are counted
     /// from its middle, so that pots stand in the middle of a narrow board and as far from both ends.
     fn in_row(&self, kind: PotKind, at: Vec3, house: &House) -> Vec3 {
-        // (A hook is a place of its own.)
         if kind.hangs() {
-            return at;
+            // (A hook is a place of its own.)
+            if self.on_hook(at) {
+                return at;
+            }
+            return Vec3::new(snapped(at.x), at.y, snapped(at.z));
         }
-        let Some(hit) = self.cast(house, at + Vec3::Y * 0.05, Vec3::NEG_Y, 0.1) else { return at };
-        let Some(s) = self.solids(house).nth(hit.which) else { return at };
-        let (middle, half) = ((s.lo + s.hi) * 0.5, (s.hi - s.lo) * 0.5);
+        if let Some(out) = self.wall_of(kind, at, house) {
+            // Along the wall, and at the same heights.
+            return if out.x.abs() > 0.5 { Vec3::new(at.x, snapped(at.y), snapped(at.z)) } else { Vec3::new(snapped(at.x), snapped(at.y), at.z) };
+        }
+        let bed = self.soil_at(at, 0.0);
+        let (lo, hi) = if let Some(soil) = bed {
+            (soil.lo, soil.hi)
+        } else {
+            let Some(hit) = self.cast(house, at + Vec3::Y * 0.05, Vec3::NEG_Y, 0.1) else { return at };
+            let Some(s) = self.solids(house).nth(hit.which) else { return at };
+            (s.lo, s.hi)
+        };
+        let (middle, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+        if kind == PotKind::Tree && bed.is_some_and(|b| b.round) {
+            // What round beds are for.
+            return middle.with_y(at.y);
+        }
         let on = |x: f32, middle: f32, half: f32| {
             let most = ((half - kind.def().radius) / GRID).floor().max(0.0) * GRID;
             middle + (snapped(x - middle)).clamp(-most, most)
@@ -1126,7 +1206,13 @@ impl Play {
                 return Err(if p.kind.rooted() { "TOO CLOSE TO ANOTHER PLANT" } else { "TOO CLOSE TO ANOTHER POT" });
             }
         }
-        if !kind.hangs() && self.cast(house, at + Vec3::Y * 0.05, Vec3::NEG_Y, if at.y < -0.01 { 0.2 } else { 0.09 }).is_none() {
+        if kind.hangs() && !self.on_hook(at) && Self::ceiling(at, house).is_none() {
+            return Err("THERE IS NO HOOK OR CEILING OVER IT");
+        }
+        if kind.on_wall() && self.wall_of(kind, at, house).is_none() {
+            return Err("THERE IS NO WALL BEHIND ALL OF IT");
+        }
+        if !kind.hangs() && !kind.on_wall() && self.cast(house, at + Vec3::Y * 0.05, Vec3::NEG_Y, if at.y < -0.01 { 0.2 } else { 0.09 }).is_none() {
             return Err("IT WOULD FALL");
         }
         Ok(at)
@@ -1146,7 +1232,7 @@ impl Play {
                 continue;
             }
             // From the ceiling, or on whatever is there: a table as gladly as the floor.
-            let to = if kind.hangs() { Some(near.with_y(at.y)) } else { self.cast(house, near.with_y(at.y.max(0.0) + 0.6), Vec3::NEG_Y, 3.0).filter(|h| h.normal == Vec3::Y).map(|h| h.at) };
+            let to = if kind.hangs() || kind.on_wall() { Some(near.with_y(at.y)) } else { self.cast(house, near.with_y(at.y.max(0.0) + 0.6), Vec3::NEG_Y, 3.0).filter(|h| h.normal == Vec3::Y).map(|h| h.at) };
             if let Some(Ok(to)) = to.map(|to| self.fits(kind, to, house)) {
                 return to;
             }
@@ -1328,6 +1414,9 @@ impl Play {
         }
         let place = self.spot(kind, w.snap, house).map(|at| if w.snap { self.in_row(kind, at, house) } else { at }).map(|at| (at, self.stands(kind, at, w.snap, house)));
         let turn = self.carried.as_ref().map_or(self.pot_turn, |c| c.pot.turn);
+        // (On a wall it looks into the room.)
+        let turn = place.ok().and_then(|(at, to)| self.wall_of(kind, to.unwrap_or(at), house)).map_or(turn, |out| out.x.atan2(out.z));
+        let hangs = kind.hangs() || kind.on_wall();
         let fits = match place {
             Err(why) => {
                 self.hint = why.into();
@@ -1340,7 +1429,7 @@ impl Play {
             }
             Ok((_, Ok(at))) => {
                 self.ghost = Some(Ghost { kind, at, turn, fits: true });
-                self.hint = if self.carried.is_some() { if kind.hangs() { "HANG IT HERE" } else { "PUT IT DOWN HERE" }.into() } else { format!("{} THE {} HERE", if kind.hangs() { "HANG" } else { "PUT" }, kind.def().name) };
+                self.hint = if self.carried.is_some() { if hangs { "HANG IT HERE" } else { "PUT IT DOWN HERE" }.into() } else { format!("{} THE {} HERE", if hangs { "HANG" } else { "PUT" }, kind.def().name) };
                 self.aim = None;
                 Some(at)
             }
@@ -1370,7 +1459,7 @@ impl Play {
     /// Seeds go straight into the beds of the yard. False if none is looked at.
     fn sow_in_bed(&mut self, species: Species, w: &Wish, house: &House, light: &Light) -> bool {
         let kind = PotKind::Ground;
-        let Some(at) = self.cast(house, self.eye(), self.ahead(), REACH + 0.4).filter(|h| h.normal.y > 0.5).map(|h| Self::level(h.at, house)).filter(|at| self.bedded(*at, 0.0, house)) else { return false };
+        let Some(at) = self.cast(house, self.eye(), self.ahead(), REACH + 0.4).filter(|h| h.normal.y > 0.5).map(|h| Self::level(h.at, house)).filter(|at| self.bedded(*at, 0.0)) else { return false };
         let at = if w.snap { self.in_row(kind, at, house) } else { at };
         let name = species.def().name;
         let seeds = self.stock.count(Item::Seeds(species));
@@ -1403,7 +1492,7 @@ impl Play {
         }
         if self.hosing() {
             if self.aim.is_none() && self.at_tap(house).is_some_and(|t| t.hose.is_some()) {
-                self.hint = "PUT THE HOSE AWAY".into();
+                self.hint = "HANG THE HOSE UP".into();
                 if w.used {
                     self.hang_up();
                 }

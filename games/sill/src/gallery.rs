@@ -24,6 +24,9 @@ const fn c(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(CABIN.x + x, y, z)
 }
 
+/// How high the soil in the beds of the yards is.
+const SOWN: f32 = LOW + 0.21;
+
 /// One picture: from where, of what, at which hour, and whether the lamps are on.
 struct View {
     eye: Vec3,
@@ -63,9 +66,14 @@ const PLANTS: &[Rows] = {
         alone(c(2.3, 2.04, 5.1), &[(DarkHanging, Ivy)]),
         Rows(c(0.9, 0.7, 6.68), c(1.8, 0.7, 6.68), &[(Terracotta, Chili), (White, Rosemary)]),
         Rows(c(6.7, 0.45, 6.46), c(8.0, 0.45, 6.46), &[(Terracotta, Lavender), (Copper, Daisy), (Sage, Azalea)]),
-        Rows(c(5.1, LOW + 0.03, 9.15), c(8.7, LOW + 0.03, 9.15), &[(Ground, Species::Rose), (Ground, Hydrangea), (Ground, Lavender), (Ground, Sunflower), (Ground, Species::Rose), (Ground, Lavender), (Ground, Hydrangea)]),
-        Rows(c(5.3, LOW + 0.03, 9.5), c(8.5, LOW + 0.03, 9.5), &[(Ground, Tulip), (Ground, Daisy), (Ground, Daffodil), (Ground, Tulip), (Ground, Daisy), (Ground, Daffodil)]),
-        Rows(c(0.2, LOW + 0.03, 9.3), c(1.7, LOW + 0.03, 9.3), &[(Ground, FountainGrass), (Ground, Lavender), (Ground, Sunflower)]),
+        Rows(c(5.12, SOWN, 9.12), c(6.27, SOWN, 9.12), &[(Ground, Species::Rose), (Ground, Hydrangea), (Ground, Lavender)]),
+        Rows(c(5.40, SOWN, 9.48), c(6.00, SOWN, 9.48), &[(Ground, Tulip), (Ground, Daisy)]),
+        Rows(c(6.72, SOWN, 9.12), c(7.88, SOWN, 9.12), &[(Ground, Sunflower), (Ground, Species::Rose), (Ground, Lavender)]),
+        Rows(c(7.00, SOWN, 9.48), c(7.60, SOWN, 9.48), &[(Ground, Daffodil), (Ground, Tulip)]),
+        Rows(c(8.32, SOWN, 9.12), c(9.48, SOWN, 9.12), &[(Ground, Hydrangea), (Ground, Sunflower), (Ground, Species::Rose)]),
+        Rows(c(8.60, SOWN, 9.48), c(9.20, SOWN, 9.48), &[(Ground, Daisy), (Ground, Daffodil)]),
+        Rows(c(0.37, SOWN, 9.12), c(1.53, SOWN, 9.12), &[(Ground, FountainGrass), (Ground, Lavender), (Ground, Sunflower)]),
+        Rows(c(0.65, SOWN, 9.48), c(1.25, SOWN, 9.48), &[(Ground, Daisy), (Ground, Tulip)]),
         // The living room of the house: the cabinet under the window, tables, corners, and over the bookcase.
         Rows(v(0.455, 0.6, 5.9), v(0.455, 0.6, 8.1), &[(Blue, SnakePlant), (Sage, Rosemary), (White, Hydrangea), (Sunny, Hyacinth), (Blue, Jasmine), (White, Echeveria)]),
         Rows(v(1.85, 0.4, 7.4), v(2.65, 0.4, 7.25), &[(Bowl, Echeveria), (White, Azalea)]),
@@ -90,8 +98,8 @@ const PLANTS: &[Rows] = {
         Rows(v(12.15, 0.26, 1.55), v(12.5, 0.26, 1.55), &[(Terracotta, Basil), (Terracotta, Parsley)]),
         Rows(v(12.15, 0.52, 1.13), v(12.5, 0.52, 1.13), &[(Terracotta, Chives), (Terracotta, Thyme)]),
         Rows(v(12.15, 0.78, 0.71), v(12.5, 0.78, 0.71), &[(Terracotta, Aloe), (Terracotta, Cactus)]),
-        alone(v(9.9, 2.04, 1.1), &[(Hanging, Pothos)]),
-        alone(v(11.4, 2.04, 0.9), &[(DarkHanging, CreepingJenny)]),
+        alone(v(9.5, 2.1, 1.1), &[(Hanging, Pothos)]),
+        alone(v(11.5, 2.1, 0.9), &[(DarkHanging, CreepingJenny)]),
         Rows(v(8.45, 0.86, 3.2), v(9.1, 0.86, 3.2), &[(Terracotta, Lavender), (Copper, Daisy)]),
         // The kitchen: the table, the worktop under the window, and beside the door.
         Rows(v(9.4, 0.75, 6.6), v(10.9, 0.75, 6.8), &[(Copper, Species::Mint), (Blue, Tulip), (White, Azalea), (Bowl, Echeveria)]),
@@ -111,8 +119,12 @@ const PLANTS: &[Rows] = {
         alone(v(4.3, 0.0, 0.5), &[(Tall, Bamboo)]),
         // The deck, and the beds before it.
         Rows(v(0.5, 0.0, 12.9), v(4.9, 0.0, 12.9), &[(LargeTerracotta, Olive), (Stone, Boxwood), (LargeTerracotta, FountainGrass), (Barrel, Maple), (LargeTerracotta, Rosemary), (Stone, Pine)]),
-        Rows(v(0.6, LOW + 0.03, 14.15), v(5.2, LOW + 0.03, 14.15), &[(Ground, Hydrangea), (Ground, Sunflower), (Ground, Lavender), (Ground, Species::Rose), (Ground, Lavender), (Ground, Blueberry), (Ground, Sunflower), (Ground, FountainGrass)]),
-        Rows(v(0.9, LOW + 0.03, 14.55), v(4.9, LOW + 0.03, 14.55), &[(Ground, Tulip), (Ground, Daffodil), (Ground, BlueFescue), (Ground, Tulip), (Ground, Daisy), (Ground, BlueFescue), (Ground, Daffodil), (Ground, Daisy)]),
+        Rows(v(0.72, SOWN, 14.17), v(1.88, SOWN, 14.17), &[(Ground, Hydrangea), (Ground, Sunflower), (Ground, Lavender)]),
+        Rows(v(1.00, SOWN, 14.53), v(1.60, SOWN, 14.53), &[(Ground, Tulip), (Ground, Daffodil)]),
+        Rows(v(2.32, SOWN, 14.17), v(3.48, SOWN, 14.17), &[(Ground, Species::Rose), (Ground, Lavender), (Ground, Blueberry)]),
+        Rows(v(2.60, SOWN, 14.53), v(3.20, SOWN, 14.53), &[(Ground, BlueFescue), (Ground, Tulip)]),
+        Rows(v(3.92, SOWN, 14.17), v(5.08, SOWN, 14.17), &[(Ground, Sunflower), (Ground, FountainGrass), (Ground, Hydrangea)]),
+        Rows(v(4.20, SOWN, 14.53), v(4.80, SOWN, 14.53), &[(Ground, Daisy), (Ground, BlueFescue)]),
     ]
 };
 
@@ -128,14 +140,10 @@ impl Gallery {
     pub fn open(kept: Play, house: &House, light: &Light) -> (Self, Play) {
         let mut stage = Play::garden_house(house, light);
         stage.pots.clear();
-        stage.shelves.clear();
         let mut seed = 5;
         for Rows(from, to, all) in PLANTS {
             for (i, (kind, species)) in all.iter().enumerate() {
                 let at = from.lerp(*to, i as f32 / (all.len() - 1).max(1) as f32);
-                if kind.hangs() {
-                    stage.hook_for(at, house);
-                }
                 seed += 7;
                 let mut pot = stage.fresh(*kind, at);
                 (pot.soil, pot.wet, pot.plant) = (1.0, 0.7, Some(Plant::new(*species, 1.0, seed)));

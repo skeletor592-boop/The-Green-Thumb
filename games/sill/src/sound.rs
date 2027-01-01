@@ -447,8 +447,8 @@ fn make(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
     commands.insert_resource(clips);
     let endless = [(Pours::Water, takes!(sources, "water"), 0.55), (Pours::Tap, takes!(sources, "tap"), 0.6), (Pours::Soil, takes!(sources, "soil"), 0.5), (Pours::Nothing, takes!(sources, "air"), 0.16)].map(|(with, clip, loud)| (Goer::Pours(with), clip, loud));
     let mut made = |samples: Vec<f32>| Takes { all: vec![sources.add(wav(&samples, 1))], last: 0 };
-    let fires = [(Fitting::WoodStove, made(crackle(61, false)), 0.5), (Fitting::FirePit, made(crackle(62, true)), 0.75), (Fitting::Stove, made(simmer()), 0.4), (Fitting::Fridge, made(hum()), 0.25)];
-    let waters = [(Fitting::Fountain, takes!(sources, "water"), 0.5), (Fitting::Bath, takes!(sources, "tap"), 0.6)];
+    let fires = [(Fitting::WoodStove, made(crackle(61, false)), 0.5), (Fitting::FirePit, made(crackle(62, true)), 0.75), (Fitting::Stove, made(simmer()), 0.4), (Fitting::Fridge, made(hum()), 0.25), (Fitting::FlatStove, made(simmer()), 0.4), (Fitting::FlatFridge, made(hum()), 0.25), (Fitting::FireBowl, made(crackle(63, true)), 0.6)];
+    let waters = [(Fitting::Fountain, takes!(sources, "water"), 0.5), (Fitting::Bath, takes!(sources, "tap"), 0.6), (Fitting::Shower, takes!(sources, "water"), 0.6)];
     let fittings = fires.into_iter().chain(waters).map(|(with, clip, loud)| (Goer::Fitting(with), clip, loud));
     for (with, clip, loud) in endless.into_iter().chain([(Goer::Sprinklers, takes!(sources, "water"), 0.7)]).chain(fittings) {
         commands.spawn((Goes { with, loud, up: 0.0, near: 1.0 }, AudioPlayer(clip.all[0].clone()), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0))));

@@ -96,7 +96,7 @@ fn a_visit_leaves_the_own_house_alone() {
     let mut g = game();
     let home = home();
     (g.begun, g.play.time) = (true, 7.5);
-    let world = World { ack: 0, time: 3.25, speed: 0, lamps: Vec::new(), on: Vec::new(), mode: Mode::Story, tale: (8, 0), owns_house: false, water: Default::default(), harvests: 2, pots: Vec::new(), people: Vec::new(), night: None, parcels: Vec::new(), shelves: Vec::new(), stock: crate::stock::Stock::starter() };
+    let world = World { ack: 0, time: 3.25, speed: 0, lamps: Vec::new(), on: Vec::new(), mode: Mode::Story, tale: (8, 0), bought: Default::default(), water: Default::default(), harvests: 2, pots: Vec::new(), people: Vec::new(), night: None, parcels: Vec::new(), shelves: Vec::new(), stock: crate::stock::Stock::starter() };
     g.visit(1, world, home);
     // (What their friend has read long ago is no news.)
     assert!(g.play.tale.step == 8 && !g.play.tale.unread);

@@ -1,4 +1,4 @@
-//! What the player puts up and what is ordered, as it is seen: shelves, hooks and grow lights with
+//! What the player puts up and what is ordered, as it is seen: shelves and grow lights with
 //! their shine, parcels before the door, what lies in the storage room, and the computer's screen.
 
 use super::{Kit, Places, dimmed, dress, mesh};
@@ -109,7 +109,7 @@ fn shop_window(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, mu
     commands.spawn((InUse, lit(desk), Visibility::Hidden));
 }
 
-/// Shelves, hooks and lights that have been put up.
+/// Shelves and lights that have been put up.
 pub fn shelves(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, places: Res<Places>, mut fitted: ResMut<Fitted>, mut meshes: ResMut<Assets<Mesh>>) {
     fitted.0.retain(|id, root| {
         let there = !game.fresh && game.play.shelves.iter().any(|s| s.id == *id);
@@ -242,6 +242,8 @@ pub fn parcels(
 
 /// What can be told apart of the stock on the racks: more than that is not drawn.
 const PACKETS: u32 = 5;
+/// How much higher than its tray a packet stands, so that the name on it can be read.
+const STANDS_OUT: f32 = 0.026;
 const NESTED: u32 = 4;
 const FLAT_PACKS: u32 = 3;
 const BAGS: u32 = 8;
@@ -317,8 +319,8 @@ fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
         let Some(species) = kept.get(i).copied() else { continue };
         for n in 0..s.count(Item::Seeds(species)).min(PACKETS) {
             let z = wide.1.z - 0.05 - n as f32 * 0.03;
-            paint.block(v(x - 0.042, y + 0.012, z - 0.003), v(x + 0.042, y + 0.15, z + 0.003), hex(0xf0e6d0), 0.001, false);
-            paint.block(v(x - 0.034, y + 0.06, z + 0.003), v(x + 0.034, y + 0.14, z + 0.0042), super::front(species), 0.0, false);
+            paint.block(v(x - 0.042, y + 0.012, z - 0.003), v(x + 0.042, y + 0.15 + STANDS_OUT, z + 0.003), hex(0xf0e6d0), 0.001, false);
+            paint.block(v(x - 0.034, y + 0.06 + STANDS_OUT, z + 0.003), v(x + 0.034, y + 0.14 + STANDS_OUT, z + 0.0042), super::front(species), 0.0, false);
         }
     }
     // Pots, one in the other, side by side on the two boards under them, and what finds no place there
@@ -416,14 +418,14 @@ pub fn storage(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Re
     for e in &old {
         commands.entity(e).despawn();
     }
-    // The same in both houses.
+    // The same in every house.
     for racks in home.house.racks.chunks(RACKS) {
         let root = commands.spawn((Lying, Transform::default(), Visibility::Inherited, places.at(racks[0].0))).id();
         dress(&mut commands, &mut meshes, &kit, &home.light, Vec3::ZERO, 0.0, root, laid_out(&game.play.stock, racks));
         // The foremost packet in each tray shows what it is.
         for (i, species) in in_trays(&game.play.stock).into_iter().enumerate() {
-            let at = tray(&racks[0], i) + Vec3::new(0.0, 0.1, -0.03 + 0.0046);
-            commands.spawn((super::packets::picture(&kit, species as usize, at), ChildOf(root)));
+            let at = tray(&racks[0], i) + Vec3::new(0.0, 0.1 + STANDS_OUT, -0.03 + 0.0046);
+            super::packets::picture(&mut commands, &kit, species as usize, at, root);
         }
     }
 }

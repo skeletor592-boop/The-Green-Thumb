@@ -1,7 +1,7 @@
 //! How the bag looks (`crate::bag`), and what the pointer does in it: boxes with pictures of the
 //! things, and beside them the chosen one with a few words about it. The ten boxes stay in sight below.
 
-use super::{CLAY, CREAM, LEAF, QUIET, Says, Shows, TROUGH, field, bar::Pictures, words};
+use super::{CLAY, CREAM, LEAF, QUIET, Says, Shows, TROUGH, field, bar::Pictures, books::APART, words};
 use crate::{
     books::By,
     bag::{ACROSS, Press, ROWS, TABS},
@@ -60,12 +60,12 @@ pub fn build(commands: &mut Commands) {
                 words(c, Says::BagMoney, 17.0, LEAF);
             });
             c.spawn(Node { column_gap: px(6.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
-                words(c, Says::BookLast, 14.0, QUIET);
+                c.spawn(Node { margin: UiRect::right(px(APART)), ..default() }).with_children(|c| words(c, Says::BookLast, 14.0, QUIET));
                 for i in 0..TABS.len() {
-                    let tab = Node { padding: UiRect::axes(px(8.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() };
+                    let tab = Node { padding: UiRect::axes(px(6.0), px(5.0)), flex_shrink: 0.0, border_radius: BorderRadius::all(px(7.0)), ..default() };
                     c.spawn((Presses(Press::Tab(i)), Interaction::None, FocusPolicy::Block, tab, BackgroundColor(Color::NONE))).with_children(|c| words(c, Says::BagTab(i), 15.0, CREAM));
                 }
-                words(c, Says::BookNext, 14.0, QUIET);
+                c.spawn(Node { margin: UiRect::left(px(APART)), ..default() }).with_children(|c| words(c, Says::BookNext, 14.0, QUIET));
             });
         });
         let body = TOP + HEAD + PLATE_GAP;

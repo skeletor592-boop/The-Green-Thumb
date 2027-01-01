@@ -184,8 +184,8 @@ impl Play {
                 Some(dollars) => format!("SOLD FOR ${dollars}"),
                 None => return "NONE OF THAT IS LEFT".into(),
             },
-            Act::BuyHouse => match self.buy_house() {
-                Ok(()) => format!("THE {} IS YOURS", Site::House.name()),
+            Act::BuyHome(site) => match self.buy_home(*site) {
+                Ok(()) => format!("THE {} IS YOURS", site.name()),
                 Err(why) => {
                     self.heard.push(Heard::Refuse);
                     return why.into();
@@ -211,14 +211,17 @@ impl Play {
         said
     }
 
-    /// Buys the house with the garden, if there is money for it. Says why not.
-    pub(super) fn buy_house(&mut self) -> Result<(), &'static str> {
-        if self.owns_house {
+    /// Buys the next house, if it is that and there is money for it. Says why not.
+    pub(super) fn buy_home(&mut self, site: Site) -> Result<(), &'static str> {
+        if self.owns(site) {
             return Err("IT IS YOURS ALREADY");
         }
-        self.stock.money = self.stock.money.checked_sub(Site::House.price()).ok_or("THERE IS NOT ENOUGH MONEY FOR THAT")?;
-        self.owns_house = true;
-        self.note(Kind::House, format!("THE {} IS YOURS. GO THERE BY COMPUTER", Site::House.name()));
+        if self.bought.next() != Some(site) {
+            return Err("ANOTHER ONE COMES FIRST");
+        }
+        self.stock.money = self.stock.money.checked_sub(site.price()).ok_or("THERE IS NOT ENOUGH MONEY FOR THAT")?;
+        self.bought = site;
+        self.note(Kind::House, format!("THE {} IS YOURS. GO THERE BY COMPUTER", site.name()));
         Ok(())
     }
 
@@ -228,7 +231,7 @@ impl Play {
     }
 
     pub fn owns(&self, site: Site) -> bool {
-        site == Site::Cabin || self.owns_house
+        site.rung() <= self.bought.rung()
     }
 
     /// Sets out for the other house. It gets dark, and then one is there. False if it is not theirs.

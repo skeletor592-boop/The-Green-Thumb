@@ -25,6 +25,7 @@ use crate::{
     house::{Site, cast},
     menu::Page,
     play::{BRIMFUL, Mode},
+    settings::Tips,
 };
 use bevy::{prelude::*, window::PrimaryWindow};
 use fades::Fades;
@@ -54,7 +55,11 @@ enum Says {
     Hint,
     Likes,
     CardName,
+    /// What its pot is filled with, and what was added to it.
+    CardSoil,
     CardStage,
+    CardGrowth,
+    CardHealth,
     CardWater,
     CardLight,
     /// What is wrong with the plant.
@@ -113,6 +118,8 @@ enum Says {
     /// How many of a line are in the cart.
     BookWant(usize),
     BookSaid,
+    BellCount,
+    BellKey,
     /// What puts the shop in order, and its buttons.
     BookSorts,
     BookSort(By),
@@ -180,6 +187,11 @@ enum Shows {
     BookDoes,
     /// To take one out of the cart again.
     BookSteps(usize),
+    BookFewer(usize),
+    BookMore(usize),
+    /// The bell with the number of notifications.
+    Bell,
+    BellCount,
     BookSort,
     /// A button that is only there where that order makes sense.
     Order(By),
@@ -298,24 +310,30 @@ fn build(mut commands: Commands) {
 
 /// Whatever is not as it should be.
 const WARNS: Color = Color::srgb(0.93, 0.52, 0.30);
+/// What the bars of a plant are filled with, if all is well and if not: so dark that the word over it can be read.
+const FULL: Color = Color::srgb(0.27, 0.42, 0.16);
+const LACKS: Color = Color::srgb(0.62, 0.25, 0.10);
+/// How high such a bar is.
+const BAR: f32 = 19.0;
 
 /// How the pot that is looked at is doing.
 fn card(c: &mut ChildSpawnerCommands) {
     let node = Node { position_type: PositionType::Absolute, left: Val::Percent(54.0), top: Val::Percent(33.0), width: px(290.0), padding: UiRect::axes(px(16.0), px(14.0)), border_radius: BorderRadius::all(px(10.0)), ..column(7.0) };
     c.spawn((Shows::Card, node, BackgroundColor(PLATE))).with_children(|c| {
         words(c, Says::CardName, 22.0, CREAM);
-        words(c, Says::CardStage, 14.0, QUIET);
-        for (what, fills, note) in [("GROWTH", Fills::Growth, None), ("WATER", Fills::Water, Some(Says::CardWater)), ("LIGHT", Fills::Light, Some(Says::CardLight)), ("HEALTH", Fills::Health, None)] {
+        words(c, Says::CardSoil, 13.0, QUIET);
+        words(c, Says::CardStage, 14.0, CREAM);
+        for (what, fills, note) in [("GROWTH", Fills::Growth, Says::CardGrowth), ("WATER", Fills::Water, Says::CardWater), ("LIGHT", Fills::Light, Says::CardLight), ("HEALTH", Fills::Health, Says::CardHealth)] {
             let plant_only = matches!(fills, Fills::Growth | Fills::Health);
             c.spawn((Shows::Bar(plant_only), Node { column_gap: px(10.0), align_items: AlignItems::Center, ..default() })).with_children(|c| {
                 c.spawn((Text::new(what), TextFont::from_font_size(13.0), TextColor(QUIET), Node { width: px(62.0), ..default() }));
-                c.spawn((Node { width: px(186.0), height: px(8.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(TROUGH))).with_children(|c| {
-                    c.spawn((fills, Node { width: Val::Percent(0.0), height: Val::Percent(100.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(LEAF)));
+                let bar = Node { width: px(186.0), height: px(BAR), border_radius: BorderRadius::all(px(6.0)), overflow: Overflow::clip(), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() };
+                c.spawn((bar, BackgroundColor(TROUGH))).with_children(|c| {
+                    c.spawn((fills, Node { position_type: PositionType::Absolute, left: px(0.0), width: Val::Percent(0.0), height: Val::Percent(100.0), ..default() }, BackgroundColor(FULL)));
+                    // In the middle of the bar, over what fills it.
+                    words(c, note, 13.0, CREAM);
                 });
             });
-            if let Some(note) = note {
-                words(c, note, 13.0, CREAM);
-            }
         }
         // (Nothing at all where nothing is wrong.)
         c.spawn((Shows::Wrong, Node::default())).with_children(|c| words(c, Says::CardWrong, 13.0, WARNS));
@@ -355,7 +373,7 @@ fn fill(game: Res<Game>, mut bars: Query<(&Fills, &mut Node, &mut BackgroundColo
         if node.width != wide {
             node.width = wide;
         }
-        colour.set_if_neq(BackgroundColor(if good { LEAF } else { WARNS }));
+        colour.set_if_neq(BackgroundColor(if good { FULL } else { LACKS }));
     }
 }
 
@@ -401,7 +419,10 @@ fn show(
             Shows::BookTab(i) => game.book.as_ref().is_some_and(|b| *i < b.book.tabs().len()),
             Shows::BookLine(i) => *i < lines,
             Shows::BookDoes => does,
-            Shows::BookSteps(i) => game.reads().is_some_and(|b| b.lines(p, &game.cart).get(b.top + *i).is_some_and(|l| b.steps(*l, &game.cart).is_some())),
+            Shows::BookSteps(i) => game.reads().is_some_and(|b| b.lines(p, &game.cart).get(b.top + *i).is_some_and(|l| b.steps(*l, p, &game.cart).is_some())),
+            Shows::BookFewer(i) | Shows::BookMore(i) => game.reads().is_some_and(|b| b.lines(p, &game.cart).get(b.top + *i).is_some_and(|l| b.less_or_more(*l, p, &game.cart)[matches!(what, Shows::BookMore(_)) as usize])),
+            Shows::Bell => game.settings.bell != Tips::Off && game.bag.is_none(),
+            Shows::BellCount => p.notices.unread > 0,
             Shows::Order(by) => game.reads().is_some_and(|b| b.offers(*by)),
             Shows::BagSorts => game.bag.is_some(),
             Shows::BagOrder(by) => game.bag.as_ref().is_some_and(|b| b.offers(*by)),
@@ -501,5 +522,5 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, build)
         .add_systems(Update, (menu::point, books::point, books::scroll, bag::point, asks::point).before(Rules))
         .add_systems(Update, (scale, write, fill, show, menu::arrange, menu::veil, books::light, shade, sleep, names, bar::show, bag::light, board::arrange, board::light, asks::light).after(Rules))
-        .add_systems(Update, (toasts::show, fades::fade, report::show).after(Rules));
+        .add_systems(Update, (toasts::show, toasts::ring, fades::fade, report::show).after(Rules));
 }

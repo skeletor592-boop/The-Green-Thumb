@@ -129,19 +129,19 @@ impl Bag {
         all
     }
 
-    /// Whether there are seeds among what is shown.
-    fn seeds(&self) -> bool {
-        self.search.on() || matches!(TABS[self.tab], None | Some(Goods::Seeds))
+    /// What sort of things is shown. Nothing for all of them.
+    fn goods(&self) -> Option<Goods> {
+        TABS[self.tab].filter(|_| !self.search.on())
     }
 
     /// Whether what is shown can be in the order of that.
     pub fn offers(&self, by: By) -> bool {
-        by.suits(self.seeds())
+        by.suits(self.goods())
     }
 
     /// Puts everything in another order: that of a button, or the next.
     pub fn sort_by(&mut self, by: Option<By>) {
-        self.sort = by.map_or(self.sort.next(self.seeds()), |by| self.sort.pressed(by));
+        self.sort = by.map_or(self.sort.next(self.goods()), |by| self.sort.pressed(by));
         (self.at, self.top) = (0, 0);
     }
 
@@ -325,6 +325,29 @@ mod tests {
     }
 
     #[test]
+    fn pots_can_be_put_in_order_of_size_and_of_where_they_hang() {
+        let mut p = Play::bare();
+        p.stock = Stock::plenty();
+        let mut bag = Bag::default();
+        bag.go(2);
+        assert!(bag.offers(By::Size) && bag.offers(By::Place) && !bag.offers(By::Light));
+        let pots = |bag: &Bag| bag.things(&p).into_iter().flatten().map(|i| if let Item::Pot(k) = i { k } else { panic!("{i:?}") }).collect::<Vec<_>>();
+        bag.sort_by(Some(By::Size));
+        assert!(pots(&bag).iter().map(|k| k.litres()).is_sorted());
+        bag.sort_by(Some(By::Size));
+        assert!(pots(&bag).iter().rev().map(|k| k.litres()).is_sorted());
+        bag.sort_by(Some(By::Place));
+        assert!(pots(&bag)[0].on_wall() && pots(&bag).iter().map(|k| !k.on_wall()).is_sorted());
+        bag.sort_by(Some(By::Place));
+        assert!(pots(&bag)[0].hangs());
+        bag.sort_by(Some(By::Place));
+        assert!(!pots(&bag)[0].hangs() && !pots(&bag)[0].on_wall());
+        // Only seeds can be sorted by light.
+        bag.go(1);
+        assert!(!bag.offers(By::Size) && bag.offers(By::Light));
+    }
+
+    #[test]
     fn seeds_can_be_put_in_order() {
         let mut p = Play::bare();
         p.stock = Stock::plenty();
@@ -356,7 +379,7 @@ mod tests {
         bag.go(1);
         assert_eq!(seeds(&bag, &p)[0], Species::Mango);
         // A key goes through all of them, and only through those that make sense on a page.
-        for (tab, many) in [(1, 10), (2, 5)] {
+        for (tab, many) in [(1, 10), (2, 10), (3, 5)] {
             bag.go(tab);
             bag.sort = Sort::Name;
             let mut met = Vec::new();

@@ -10,8 +10,8 @@ const MOST_OWED: f32 = 1000.0;
 impl Play {
     /// Everything worth keeping, as text.
     pub fn save(&self) -> String {
-        let mut out = format!("version=3\ntime={}\ncan={}\nharvests={}\nat={},{},{},{}\n", self.time, self.can, self.harvests, self.feet.x, self.feet.z, self.yaw, self.pitch);
-        out += &format!("owns={}\n", self.owns_house as u8);
+        let mut out = format!("version=4\ntime={}\ncan={}\nharvests={}\nat={},{},{},{}\n", self.time, self.can, self.harvests, self.feet.x, self.feet.z, self.yaw, self.pitch);
+        out += &format!("owns={}\n", Site::ALL.iter().position(|s| *s == self.bought).unwrap_or(0));
         out += &format!("water={},{}\n", self.water.meter, self.water.sprinklers.map(|s| (s as u8).to_string()).join(","));
         let t = &self.tally;
         out += &format!("tally={},{},{},{},{},{},{},{}\n", t.since, t.harvests, t.sown, t.grown, t.died, t.earned, t.spent, t.litres);
@@ -67,12 +67,15 @@ impl Play {
         let mut lines = text.lines().filter_map(|l| l.split_once('='));
         // (The first version knew nothing of money: those houses begin with what a new one has.)
         // (In the second, a packet of seeds held one and not a few: nobody has less now than they had packets.)
-        let (kept_stock, packets) = match lines.next() {
-            Some(("version", "1")) => (false, false),
-            Some(("version", "2")) => (true, true),
-            Some(("version", "3")) => (true, false),
+        // (Up to the third, the beds of the yards were a part of the ground.)
+        let (kept_stock, packets, mut old_beds) = match lines.next() {
+            Some(("version", "1")) => (false, false, true),
+            Some(("version", "2")) => (true, true, true),
+            Some(("version", "3")) => (true, false, true),
+            Some(("version", "4")) => (true, false, false),
             _ => return None,
         };
+        let before_the_flat = old_beds;
         let mut p = Self::bare();
         if kept_stock {
             p.stock = Stock::EMPTY;
@@ -95,6 +98,10 @@ impl Play {
                 p.hold();
                 continue;
             }
+            if key == "pot" && std::mem::take(&mut old_beds) {
+                // (After everything that was put up, and before what may grow in them.)
+                p.lay_gardens(house);
+            }
             let parts: Vec<&str> = value.split(',').collect();
             let all: Vec<f32> = parts.iter().map_while(|s| number(s)).collect();
             match (key, all.as_slice()) {
@@ -102,7 +109,8 @@ impl Play {
                 // (Of houses from before there were several.)
                 ("can", [c]) => p.can = c.clamp(0.0, 1.0),
                 // (Older ones know only the house with the garden, and it stays theirs.)
-                ("owns", [n]) => p.owns_house = *n > 0.0,
+                // (Whoever had the house before there was an apartment has that as well.)
+                ("owns", [n]) => p.bought = Site::ALL.get(*n as usize).copied().unwrap_or_default(),
                 ("water", [meter, sprinklers @ ..]) => {
                     p.water.meter = meter.clamp(0.0, MOST_OWED);
                     for (to, n) in p.water.sprinklers.iter_mut().zip(sprinklers) {
@@ -132,10 +140,15 @@ impl Play {
                         }
                     }
                     if pot.kind.hangs() {
-                        p.hook_for(pot.at, house);
+                        pot = p.hung_up(pot, house);
                     }
                     // The furniture may have been moved since.
                     pot.at = p.home_for(pot.kind, pot.at, house);
+                    if pot.kind == PotKind::Ground && p.fits(pot.kind, pot.at, house).is_err() {
+                        // Its bed is gone and there is none nearby: it gets a pot.
+                        pot.kind = PotKind::Terracotta;
+                        pot.at = p.home_for(pot.kind, pot.at.with_y(house.ground(pot.at)), house);
+                    }
                     if pot.kind == PotKind::Cup && p.fits(pot.kind, pot.at, house).is_err() {
                         // (Its system is gone.)
                         continue;
@@ -195,6 +208,12 @@ impl Play {
                 }
                 _ => p.recall_stock(key, value, packets),
             }
+        }
+        if old_beds {
+            p.lay_gardens(house);
+        }
+        if before_the_flat {
+            p.tale.make_room();
         }
         if !p.owns(p.site()) {
             p.arrive(Site::Cabin);

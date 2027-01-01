@@ -98,6 +98,7 @@ impl Site {
         match self {
             Site::Cabin => [20, 6, 20],
             Site::House => [40, 6, 29],
+            Site::Apartment => [25, 6, 22],
         }
     }
 }

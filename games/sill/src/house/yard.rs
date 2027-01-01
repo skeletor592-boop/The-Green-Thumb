@@ -1,10 +1,8 @@
-//! The yard, laid out as a gardener would: lawn mown in stripes, beds with edges of stone, clipped
-//! hedges, trees in rings of mulch, a round terrace in the south and a path to the gate in the north.
-//! The beds are left empty: what grows in them is for the player to sow.
+//! The yard, laid out as a gardener would: lawn mown in stripes, clipped hedges, a few old trees, a round
+//! terrace in the south and a path to the gate in the north. Its beds are in `house/garden.rs`.
 
 use super::*;
 
-const MULCH: u32 = 0x4a3427;
 const EDGING: u32 = 0x9d978c;
 const PAVING: [u32; 4] = [0xb9b1a3, 0xaaa397, 0xc4bcad, 0xa39a8b];
 
@@ -27,8 +25,7 @@ pub(super) struct Yard {
     pub solids: Vec<(Vec3, Vec3)>,
 }
 
-/// How high mulch and paving lie on the ground.
-const MULCHED: f32 = LOW + 0.03;
+/// How high paving lies on the ground.
 const PAVED: f32 = LOW + 0.045;
 const TREES: [(f32, f32, f32, u32); 5] = [(-4.8, 18.2, 6.0, 3), (18.4, 18.2, 6.2, 9), (-5.0, 3.6, 5.6, 15), (4.0, -6.2, 6.0, 21), (23.6, 2.6, 5.6, 12)];
 
@@ -39,10 +36,9 @@ pub(super) fn lay_out() -> Yard {
     y.fence();
     y.terrace();
     y.front();
-    y.beds();
+    y.hedges();
     // Two and two, so that each view has its frame.
     for (x, z, tall, seed) in TREES {
-        y.ring(Vec2::new(x, z), 0.85);
         tree(&mut y.pile, v(x, LOW, z), tall, seed);
         y.solids.push((v(x - 0.17, LOW, z - 0.17), v(x + 0.17, tall, z + 0.17)));
     }
@@ -59,20 +55,20 @@ impl Yard {
     pub fn step(&mut self, lo: Vec3, hi: Vec3) {
         self.of(Look::Stone).block(lo, hi, hex(SLATE), 0.008, false);
         let half = (hi.z - lo.z) * 0.5;
-        self.strips.push(Strip { what: Ground::Paved, line: vec![Vec2::new(lo.x + half, lo.z + half), Vec2::new(hi.x - half, lo.z + half)], half, high: hi.y });
+        self.strips.push(Strip { line: vec![Vec2::new(lo.x + half, lo.z + half), Vec2::new(hi.x - half, lo.z + half)], half, high: hi.y });
     }
 
     /// A flat stone to walk on.
     pub fn flagstone(&mut self, at: Vec2, r: f32, turn: f32) {
         self.flag(at, r, turn);
-        self.strips.push(Strip { what: Ground::Paved, line: vec![at], half: r * 0.9, high: LOW + 0.035 });
+        self.strips.push(Strip { line: vec![at], half: r * 0.9, high: LOW + 0.035 });
     }
 
     /// Paving about a middle, that far out.
     pub fn round_paving(&mut self, middle: Vec2, rings: &[f32]) {
         self.paving(middle, rings);
         let half = rings.last().copied().unwrap_or(0.0);
-        self.strips.push(Strip { what: Ground::Paved, line: vec![middle], half, high: PAVED });
+        self.strips.push(Strip { line: vec![middle], half, high: PAVED });
     }
 
     fn of(&mut self, look: Look) -> &mut Shape {
@@ -231,7 +227,7 @@ impl Yard {
             let on = |a: f32, r: f32| middle + Vec2::new(a.cos(), a.sin()) * r;
             self.plate(&[on(a, R + 0.02), on(a, R + 0.17), on(b, R + 0.17), on(b, R + 0.02)], 0.075, hex(EDGING));
         }
-        self.strips.push(Strip { what: Ground::Paved, line: vec![middle], half: R + 0.1, high: PAVED });
+        self.strips.push(Strip { line: vec![middle], half: R + 0.1, high: PAVED });
         let foot = v(middle.x, LOW, middle.y);
         self.solids.push((foot - v(0.55, 0.0, 0.55), foot + v(0.55, 0.9, 0.55)));
         self.of(Look::Stone).lathe(foot, &[(0.62, 0.0), (0.62, 0.05), (0.3, 0.09), (0.17, 0.2), (0.14, 0.42), (0.22, 0.5), (0.62, 0.66), (0.72, 0.74), (0.72, 0.79), (0.65, 0.79), (0.6, 0.72), (0.0, 0.66)], hex(0xb5aea2), 48);
@@ -274,7 +270,7 @@ impl Yard {
         self.step(v(13.6, LOW, 1.4), v(14.8, LOW + 0.09, 1.86));
         let middle = |t: f32| Vec2::new(14.2 + (t * TAU).sin() * 0.55, 1.2 - t * 10.9);
         const ROWS: usize = 22;
-        self.strips.push(Strip { what: Ground::Paved, line: (0..=ROWS).map(|i| middle(i as f32 / ROWS as f32)).collect(), half: 0.66, high: LOW + 0.04 });
+        self.strips.push(Strip { line: (0..=ROWS).map(|i| middle(i as f32 / ROWS as f32)).collect(), half: 0.66, high: LOW + 0.04 });
         for i in 0..ROWS {
             let t = |k: f32| (i as f32 + k) / ROWS as f32;
             let across = |t: f32| { let d = middle(t + 0.01) - middle(t - 0.01); Vec2::new(-d.y, d.x).normalize_or(Vec2::X) };
@@ -288,12 +284,6 @@ impl Yard {
             }
         }
         for side in [-1.0, 1.0] {
-            let line: Vec<Vec2> = (0..=16).map(|i| {
-                let t = 0.05 + i as f32 / 16.0 * 0.88;
-                let d = middle(t + 0.01) - middle(t - 0.01);
-                middle(t) + Vec2::new(-d.y, d.x).normalize_or(Vec2::X) * side * 1.25
-            }).collect();
-            self.bed(&line, 0.36);
             for t in [0.06, 0.36, 0.66, 0.94] {
                 self.lantern(middle(t) + Vec2::new(side * 0.86, 0.0));
             }
@@ -303,99 +293,16 @@ impl Yard {
         }
     }
 
-    /// Beds along the house, the deck and the fence.
-    fn beds(&mut self) {
+    /// Along the fence.
+    fn hedges(&mut self) {
         let [w, n, e, s] = FENCE;
-        // Before the deck, open in the middle for the stones.
-        for (a, b) in [(-0.3_f32, 5.7_f32), (7.3, 13.3)] {
-            self.bed(&[Vec2::new(a, 14.25), Vec2::new((a + b) * 0.5, 14.38), Vec2::new(b, 14.25)], 0.62);
-        }
-        // Along the south fence: a hedge, and before it a border that swings.
         self.hedge(Vec2::new(w + 0.35, s - 0.75), Vec2::new(e - 0.35, s - 0.3), 1.15);
-        let wavy = |x: f32| s - 1.75 - (x * 0.45).sin() * 0.35;
-        let line: Vec<Vec2> = (0..=36).map(|i| { let x = w + 0.8 + (e - w - 1.6) * i as f32 / 36.0; Vec2::new(x, wavy(x)) }).collect();
-        self.bed(&line, 0.95);
-        // The sides, the same in small.
         for (x, inward) in [(w, 1.0), (e, -1.0)] {
             let hedge = [x + inward * 0.3, x + inward * 0.75];
             self.hedge(Vec2::new(hedge[0].min(hedge[1]), n + 0.35), Vec2::new(hedge[0].max(hedge[1]), s - 1.0), 1.15);
-            let line: Vec<Vec2> = (0..=26).map(|i| { let z = n + 1.0 + (s - n - 4.6) * i as f32 / 26.0; Vec2::new(x + inward * (1.6 + (z * 0.5).sin() * 0.28), z) }).collect();
-            self.bed(&line, 0.75);
         }
         self.hedge(Vec2::new(w + 0.8, n + 0.3), Vec2::new(12.2, n + 0.75), 1.15);
         self.hedge(Vec2::new(16.2, n + 0.3), Vec2::new(e - 0.8, n + 0.75), 1.15);
-        // Under the windows.
-        for (a, b) in [((0.1, -0.62), (12.7, -0.62)), ((-0.62, 0.2), (-0.62, 9.6)), ((16.0, 3.3), (18.9, 3.3)), ((19.65, 4.2), (19.65, 9.8))] {
-            self.bed(&[Vec2::from(a), Vec2::from(b)], 0.44);
-        }
-    }
-
-    /// Mulch along a line, so far to either side of it, and stones set on edge around it.
-    pub fn bed(&mut self, line: &[Vec2], half: f32) {
-        self.strips.push(Strip { what: Ground::Bed, line: line.to_vec(), half, high: MULCHED });
-        let side = |i: usize| {
-            let (a, b) = (line[i.saturating_sub(1)], line[(i + 1).min(line.len() - 1)]);
-            let d = (b - a).normalize_or(Vec2::X);
-            Vec2::new(-d.y, d.x)
-        };
-        // Finer than the points given, so that the edge is a curve.
-        const FINE: usize = 3;
-        let mut left = Vec::new();
-        let mut right = Vec::new();
-        for i in 0..line.len() {
-            for k in 0..if i + 1 < line.len() { FINE } else { 1 } {
-                let t = k as f32 / FINE as f32;
-                let j = (i + 1).min(line.len() - 1);
-                let (p, n) = (line[i].lerp(line[j], t), side(i).lerp(side(j), t).normalize_or(Vec2::Y));
-                left.push(p + n * half);
-                right.push(p - n * half);
-            }
-        }
-        let y = MULCHED;
-        let brown = hex(MULCH);
-        let s = self.of(Look::Soil);
-        for i in 0..left.len() - 1 {
-            let c = [left[i], left[i + 1], right[i + 1], right[i]].map(|p| s.point(v(p.x, y, p.y), Vec3::Y, p, Vec3::X, brown));
-            s.quad(c[0], c[1], c[2], c[3]);
-        }
-        right.reverse();
-        let mut rim = left;
-        rim.extend(right);
-        rim.push(rim[0]);
-        self.edging(&rim);
-    }
-
-    /// Small stones in a row along a line.
-    fn edging(&mut self, rim: &[Vec2]) {
-        const STONE: f32 = 0.24;
-        for pair in rim.windows(2) {
-            let long = pair[0].distance(pair[1]);
-            let many = (long / STONE).round().max(1.0) as usize;
-            let along = (pair[1] - pair[0]) / long.max(0.001);
-            for i in 0..many {
-                let at = pair[0].lerp(pair[1], (i as f32 + 0.5) / many as f32);
-                let shade = 0.9 + self.dice.roll() * 0.18;
-                let s = self.of(Look::Stone);
-                s.stand = Stand::turned(v(at.x, LOW, at.y), -along.y.atan2(along.x), 0.0);
-                let half = long / many as f32 * 0.5 - 0.006;
-                s.block(v(-half, -0.02, -0.045), v(half, 0.07, 0.045), hex(EDGING) * shade, 0.0, false);
-                s.stand = Stand::HERE;
-            }
-        }
-    }
-
-    /// Mulch around the foot of a tree.
-    pub fn ring(&mut self, at: Vec2, r: f32) {
-        const SIDES: usize = 24;
-        self.strips.push(Strip { what: Ground::Bed, line: vec![at], half: r, high: MULCHED });
-        let rim: Vec<Vec2> = (0..=SIDES).map(|i| { let (sin, cos) = (i as f32 / SIDES as f32 * TAU).sin_cos(); at + Vec2::new(cos, sin) * r }).collect();
-        let brown = hex(MULCH);
-        let s = self.of(Look::Soil);
-        let top: Vec<u32> = rim.iter().map(|p| s.point(v(p.x, MULCHED, p.y), Vec3::Y, *p, Vec3::X, brown)).collect();
-        for i in 1..top.len() - 1 {
-            s.tri(top[0], top[i], top[i + 1]);
-        }
-        self.edging(&rim);
     }
 
     /// Leaves lying close on what is clipped: `on` gives a place and which way is out, for two rolls.
@@ -430,7 +337,7 @@ impl Yard {
     }
 
     /// A slim green column that comes to a point.
-    fn cypress(&mut self, at: Vec2, tall: f32) {
+    pub fn cypress(&mut self, at: Vec2, tall: f32) {
         let foot = v(at.x, LOW, at.y);
         self.solids.push((foot - v(0.2, 0.0, 0.2), foot + v(0.2, tall, 0.2)));
         let wide = |t: f32| 0.3 * (t * 9.0).min(1.0) * (1.0 - t).powf(0.55);

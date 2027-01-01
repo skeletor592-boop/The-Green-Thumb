@@ -68,6 +68,11 @@ impl Stand {
     pub fn point(&self, v: Vec3) -> Vec3 {
         self.at + self.way(v)
     }
+
+    /// Where something stands that stands so in this.
+    pub fn and(&self, inner: &Stand) -> Stand {
+        Stand { x: self.way(inner.x), y: self.way(inner.y), z: self.way(inner.z), at: self.point(inner.at) }
+    }
 }
 
 /// A smooth way through some points, with so many steps from each to the next.

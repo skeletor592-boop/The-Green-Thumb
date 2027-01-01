@@ -26,13 +26,13 @@ impl Sprinklers {
     pub const PRICE: u32 = 150;
 }
 
-/// The water of both houses.
+/// The water of all houses.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Water {
     /// Litres that nobody has paid for yet.
     pub meter: f32,
     /// In the order of [`Site::ALL`].
-    pub sprinklers: [Sprinklers; 2],
+    pub sprinklers: [Sprinklers; Site::ALL.len()],
     /// Litres that ran since the game was started, paid for or not.
     pub used: f32,
 }
@@ -84,7 +84,7 @@ impl Site {
 }
 
 impl Play {
-    /// The garden hose has been bought, and fits the spigots outside.
+    /// The garden hose has been bought, and hangs on the spigots outside.
     pub fn has_hose(&self) -> bool {
         self.stock.count(Item::Can(CanKind::Hose)) > 0
     }
@@ -99,13 +99,13 @@ impl Play {
         if self.hosing() { SPRAYS } else { super::REACH }
     }
 
-    /// Puts the hose away: by hand, and by itself for whoever goes indoors, where it does not
+    /// Puts the hose back on its spigot: by hand, and by itself for whoever goes indoors, where it does not
     /// reach. Its box in the bar keeps it, for the next time.
     pub(super) fn hang_up(&mut self) {
         self.bar.away = true;
         self.hold();
         self.heard.push(Heard::Choose);
-        self.tell("THE HOSE IS PUT AWAY");
+        self.tell("THE HOSE HANGS ON ITS SPIGOT");
     }
 
     /// Sprays where they look.

@@ -70,6 +70,7 @@ struct Kit {
     /// What is printed on the packets of seeds, by their kinds, and on what shape.
     labels: Vec<Handle<StandardMaterial>>,
     label: Handle<Mesh>,
+    names: Vec<Handle<Mesh>>,
     /// Grow lights, on and off, and the computer's screen.
     grow: Handle<StandardMaterial>,
     grow_off: Handle<StandardMaterial>,
@@ -81,7 +82,7 @@ struct Kit {
 impl Kit {
     /// Every one of them. (Taken apart, so that a new one cannot be forgotten.)
     fn all(&self) -> impl Iterator<Item = &Handle<StandardMaterial>> {
-        let Self { looks, ghosts, bulb, sky, sun, drop, mist, flame, labels, label: _, grow, grow_off, screen, ground } = self;
+        let Self { looks, ghosts, bulb, sky, sun, drop, mist, flame, labels, label: _, names: _, grow, grow_off, screen, ground } = self;
         looks.values().chain(ghosts).chain(labels.first()).chain([bulb, sky, sun, drop, mist, flame, grow, grow_off, screen, ground])
     }
 }
@@ -95,9 +96,9 @@ struct SkyDome;
 /// All that is seen in one of the two places hangs from this, and is only drawn while one is there.
 #[derive(Component)]
 struct Place(Site);
-/// Those two, in the order of [`Site::ALL`].
+/// Those, in the order of [`Site::ALL`].
 #[derive(Resource)]
-struct Places([Entity; 2]);
+struct Places([Entity; Site::ALL.len()]);
 
 impl Places {
     /// To be the child of what is there.
@@ -109,6 +110,10 @@ impl Places {
         ChildOf(self.0[site as usize])
     }
 }
+/// The windows of the city that are lit, which are seen after dark.
+#[derive(Component)]
+struct Evening;
+
 /// A lamp's light or its bulb.
 #[derive(Component)]
 struct LampOf(Room);
@@ -200,6 +205,7 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         flame: materials.add(StandardMaterial { base_color: Color::WHITE, unlit: true, cull_mode: None, fog_enabled: false, alpha_mode: AlphaMode::Add, ..default() }),
         labels: packets::labels(&mut materials),
         label: meshes.add(Rectangle::new(packets::SIZE, packets::SIZE)),
+        names: packets::names(&mut meshes),
         looks,
     };
 
@@ -211,6 +217,7 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         let (looks, garden, roof) = match site {
             Site::Cabin => (&h.cabin.looks, &h.cabin.garden, &h.cabin.roof),
             Site::House => (&h.looks, &h.garden, &h.roof),
+            Site::Apartment => (&h.flat.looks, &h.flat.garden, &h.flat.roof),
         };
         let mut model = Vec::new();
         for (look, shape) in looks {
@@ -230,6 +237,11 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         }
         models.push((site, model));
     }
+    // (So far off that their shadows would fall on nothing that is looked at.)
+    for (look, shape) in &home.house.city.houses {
+        commands.spawn((Mesh3d(meshes.add(mesh(shape.clone()))), MeshMaterial3d(kit.looks[look].clone()), Transform::default(), places.of(Site::Apartment), NotShadowCaster));
+    }
+    commands.spawn((Evening, Mesh3d(meshes.add(mesh(home.house.city.lit.clone()))), MeshMaterial3d(kit.screen.clone()), Transform::default(), Visibility::Hidden, places.of(Site::Apartment), NotShadowCaster, NotShadowReceiver));
     for (room, shape) in &home.house.bulbs {
         let Some(at) = room.lamp() else { continue };
         commands.spawn((LampOf(*room), places.at(at), Mesh3d(meshes.add(mesh(shape.clone()))), MeshMaterial3d(kit.bulb.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, NotShadowReceiver));
@@ -391,8 +403,6 @@ fn tools() -> Vec<(InHand, Pile)> {
         let mut p = Shape::default();
         p.block(v(-0.042, -0.06, -0.004), v(0.042, 0.06, 0.004), hex(0xf0e6d0), 0.002, false);
         p.block(v(-0.036, -0.028, 0.0035), v(0.036, 0.05, 0.0052), front(s), 0.0, false);
-        p.block(v(-0.03, -0.046, 0.0035), v(0.03, -0.041, 0.0048), hex(0x4a4436), 0.0, false);
-        p.block(v(-0.022, -0.053, 0.0035), v(0.022, -0.05, 0.0048), hex(0x8a8270), 0.0, false);
         out.push((InHand(Tool::Seeds, i), Pile::from([(Look::Paint, p)])));
     }
     out
@@ -419,6 +429,7 @@ fn day(
     mut dome: Query<&mut Transform, (With<SkyDome>, Without<Sun>)>,
     mut lamps: Query<(&LampOf, &mut Visibility), Without<Place>>,
     mut places: Query<(&Place, &mut Visibility)>,
+    mut evening: Query<&mut Visibility, (With<Evening>, Without<Place>, Without<LampOf>)>,
     mut eyes: Query<(&mut EnvironmentMapLight, &mut DistanceFog), With<Eye>>,
     (mut last, mut shown_at): (Local<Option<(f32, Site)>>, Local<Option<f32>>),
 ) {
@@ -452,6 +463,11 @@ fn day(
     }
     *last = Some((hour, site));
     let sky = Sky::at(hour);
+    /// As little daylight as this, and people turn their lamps on.
+    const DUSK: f32 = 0.35;
+    for mut shown in &mut evening {
+        shown.set_if_neq(visible(sky.day < DUSK));
+    }
     let strong = sky.sunlight.max_element();
     let colour = sky.sunlight / strong.max(1e-4);
     for mut at in &mut disc {

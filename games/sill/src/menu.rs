@@ -110,6 +110,8 @@ pub enum Row {
     /// Which notifications come up by themselves.
     Toasts,
     /// Whether what can be done stays there, goes away or never comes.
+    /// Whether the bell with the number of notifications is there.
+    Bell,
     Tips,
     /// The list of keys at the left side.
     KeysListed,
@@ -228,6 +230,7 @@ impl Row {
             Row::View => "FIELD OF VIEW".into(),
             Row::UiSize => "UI SIZE".into(),
             Row::Toasts => "NOTIFICATIONS".into(),
+            Row::Bell => "NOTIFICATION ICON".into(),
             Row::Tips => "TIPS AT THE BOTTOM".into(),
             Row::KeysListed => "CONTROLS ON THE LEFT".into(),
             Row::Units => "UNITS".into(),
@@ -452,7 +455,7 @@ impl Game {
                 _ => vec![Row::Continue, Row::Code, Row::Part, Row::Back],
             },
             Page::Graphics => vec![Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::Brightness, Row::View, Row::Back],
-            Page::Interface => vec![Row::UiSize, Row::Toasts, Row::Tips, Row::KeysListed, Row::Units, Row::Clock, Row::IntroFirst, Row::Back],
+            Page::Interface => vec![Row::UiSize, Row::Toasts, Row::Bell, Row::Tips, Row::KeysListed, Row::Units, Row::Clock, Row::IntroFirst, Row::Back],
             Page::Sound => vec![Row::Master, Row::Music, Row::Effects, Row::Nature, Row::Song, Row::Speaker, Row::Back],
             Page::Controls => Do::ALL.iter().map(|d| Row::Bind(*d)).chain([Row::Always(Fixed::Look), Row::Always(Fixed::Menu), Row::LookSpeed, Row::Upside, Row::Defaults, Row::Open(Page::Pad), Row::Back]).collect(),
             Page::Pad => {
@@ -629,6 +632,7 @@ impl Game {
             Row::Brightness => steps(&BRIGHTNESS, p.brightness, &|x| if x == 0.0 { "NORMAL".into() } else { format!("{x:+.1}") }),
             Row::IntroFirst => on(self.settings.intro),
             Row::Toasts => (Shown::ALL.map(|s| s.name().into()).into(), self.settings.notices as usize),
+            Row::Bell => (Tips::ALL.map(|t| t.name().into()).into(), self.settings.bell as usize),
             Row::Tips => (Tips::ALL.map(|t| t.name().into()).into(), self.settings.tips as usize),
             Row::KeysListed => on(self.settings.keys_listed),
             Row::Clock => (Clock::ALL.map(|c| c.name().into()).into(), self.settings.clock as usize),
@@ -673,6 +677,7 @@ impl Game {
             Row::Brightness => p.brightness = BRIGHTNESS.get(i).copied().unwrap_or(p.brightness),
             Row::IntroFirst => self.settings.intro = on,
             Row::Toasts => self.settings.notices = Shown::ALL.get(i).copied().unwrap_or(self.settings.notices),
+            Row::Bell => self.settings.bell = Tips::ALL.get(i).copied().unwrap_or(self.settings.bell),
             Row::Tips => self.settings.tips = Tips::ALL.get(i).copied().unwrap_or(self.settings.tips),
             Row::KeysListed => self.settings.keys_listed = on,
             Row::Clock => self.settings.clock = Clock::ALL.get(i).copied().unwrap_or(self.settings.clock),

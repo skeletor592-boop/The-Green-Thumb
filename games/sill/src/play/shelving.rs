@@ -5,7 +5,7 @@ use crate::{coop::rounded, house::{House, LOW, Site}, plants::PotKind, shelves::
 use glam::{Vec2, Vec3};
 
 /// Shelves there may be, so that weak machines keep up.
-pub(crate) const MOST_SHELVES: usize = 90;
+pub(crate) const MOST_SHELVES: usize = 220;
 /// Between a shelf and the wall behind it.
 const GAP: f32 = 0.004;
 /// What may touch without being in the way.
@@ -67,8 +67,8 @@ impl Play {
         self.shelves.iter().flat_map(Shelf::hooks)
     }
 
-    /// Where a hanging pot would hang: from the hook nearest to where the player looks.
-    pub(super) fn hook_spot(&self, house: &House) -> Result<Vec3, &'static str> {
+    /// Where a hanging pot would hang from the free hook nearest to where the player looks.
+    pub(super) fn hook_spot(&self, house: &House) -> Option<Vec3> {
         const NEAR: f32 = 0.45;
         let (eye, way) = (self.eye(), self.ahead());
         let far = self.cast(house, eye, way, REACH + 0.6).map_or(REACH + 0.6, |h| h.far);
@@ -78,29 +78,25 @@ impl Play {
             [hook, hook.lerp(low, 0.5), low].into_iter().map(|p| (eye + way * (p - eye).dot(way).clamp(0.0, far)).distance(p)).fold(f32::MAX, f32::min)
         };
         let taken = |hook: Vec3| self.pots.iter().any(|p| p.kind.hangs() && hangs_from(p.at, hook));
-        self.hooks().filter(|h| !taken(*h)).map(|h| (off(h), h)).filter(|x| x.0 < NEAR).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1 - Vec3::Y * PotKind::ROPE).ok_or("LOOK AT A FREE HOOK TO HANG IT ON")
+        self.hooks().filter(|h| !taken(*h)).map(|h| (off(h), h)).filter(|x| x.0 < NEAR).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1 - Vec3::Y * PotKind::ROPE)
     }
 
-    /// Puts a hook over a hanging pot that has none, as in houses from before there were any.
-    pub(crate) fn hook_for(&mut self, at: Vec3, house: &House) {
-        if !self.hooks().any(|h| hangs_from(at, h)) {
-            self.next_id += 1;
-            let kind = ShelfKind::CeilingHook;
-            let shelf = Shelf { id: self.next_id, kind, at: at + Vec3::new(0.0, PotKind::ROPE, -kind.def().size.z * 0.5), turn: 0, tank: 0.0 };
-            self.stand_shelf(shelf, house);
-        }
+    /// Whether a hanging pot at a place would be on a hook.
+    pub(super) fn on_hook(&self, at: Vec3) -> bool {
+        self.hooks().any(|h| hangs_from(at, h))
     }
 
     /// Raised beds click together: flush with the side of one that is near, and in line with its end.
     fn beside_others(&self, kind: ShelfKind, at: Vec3, turn: u8) -> Vec3 {
         const PULLS: f32 = 0.35;
-        if kind.def().family != Family::Beds {
+        // (Round ones stand by themselves.)
+        if !matches!(kind, ShelfKind::Bed(bed) if !bed.round()) {
             return at;
         }
         let (lo, hi) = kind.hull(at, turn);
         let mut best = Vec3::ZERO;
         let mut least = PULLS;
-        for (a, b) in self.shelves.iter().filter(|s| s.kind.def().family == Family::Beds && (s.at.y - at.y).abs() < 0.01).map(Shelf::hull) {
+        for (a, b) in self.shelves.iter().filter(|s| matches!(s.kind, ShelfKind::Bed(bed) if !bed.round()) && (s.at.y - at.y).abs() < 0.01).map(Shelf::hull) {
             let ends = |lo: f32, hi: f32, a: f32, b: f32| if (a - lo).abs() < (b - hi).abs() { a - lo } else { b - hi };
             let (along_x, along_z) = (ends(lo.x, hi.x, a.x, b.x), ends(lo.z, hi.z, a.z, b.z));
             for by in [Vec3::new(b.x - lo.x, 0.0, along_z), Vec3::new(a.x - hi.x, 0.0, along_z), Vec3::new(along_x, 0.0, b.z - lo.z), Vec3::new(along_x, 0.0, a.z - hi.z)] {
@@ -110,6 +106,25 @@ impl Play {
             }
         }
         at + best
+    }
+
+    /// A shade that is made for beds goes right over the one that is nearest, as that is turned.
+    fn over_bed(&self, kind: ShelfKind, at: Vec3, turn: u8) -> Option<(Vec3, u8)> {
+        const PULLS: f32 = 0.6;
+        let (wide, deep) = (kind.def().size.x, kind.def().size.z);
+        let long = match kind {
+            ShelfKind::BedHoop => false,
+            ShelfKind::LongBedHoop | ShelfKind::ShadeFrame => true,
+            _ => return None,
+        };
+        let middle = at + front(turn) * deep * 0.5;
+        let beds = self.shelves.iter().filter(|s| s.kind.def().family == Family::Beds && s.kind.def().size.x < wide && s.kind.def().size.z < deep);
+        let (_, over, turn) = beds.map(|s| {
+            let (lo, hi) = s.hull();
+            let over = ((lo + hi) * 0.5).with_y(s.at.y);
+            (over.with_y(0.0).distance(middle.with_y(0.0)), over, if long { s.turn } else { turn })
+        }).filter(|x| x.0 < PULLS).min_by(|a, b| a.0.total_cmp(&b.0))?;
+        Some((over - front(turn) * deep * 0.5, turn))
     }
 
     /// By how many quarters the one in the hand was turned.
@@ -304,7 +319,7 @@ impl Play {
         } else if self.shelves.len() >= MOST_SHELVES {
             Err("THERE IS NO MORE ROOM FOR SUCH THINGS".into())
         } else {
-            self.shelf_spot(kind, w.snap, house).map(|(at, turn)| (if w.snap { in_line(kind, at, turn) } else { at }, turn)).map(|(at, turn)| (if w.snap { self.beside_others(kind, at, turn) } else { at }, turn)).map_err(String::from).and_then(|(at, turn)| {
+            self.shelf_spot(kind, w.snap, house).map(|(at, turn)| if w.snap { self.over_bed(kind, at, turn).unwrap_or((in_line(kind, at, turn), turn)) } else { (at, turn) }).map(|(at, turn)| (if w.snap { self.beside_others(kind, at, turn) } else { at }, turn)).map_err(String::from).and_then(|(at, turn)| {
                 // (Without snapping it goes where one looks, or not at all.)
                 let fits = self.shelf_fits(kind, at, turn, house).and_then(|to| {
                     let (lo, hi) = kind.hull(at, turn);

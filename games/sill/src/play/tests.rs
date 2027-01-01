@@ -51,6 +51,8 @@ fn from_an_empty_table_to_ripe_tomatoes() {
         p.grow(1.0 / 24.0);
         let pot = p.pots.iter_mut().find(|x| x.id == id).expect("it");
         if hour % 12 == 0 && pot.wet < 0.4 { pot.wet = 0.9 }
+        // (Whether it catches something is up to chance, and has tests of its own.)
+        if let Some(plant) = &mut pot.plant { plant.sick = None }
     }
     let plant = p.pot(id).expect("it").plant.clone().expect("alive");
     assert!(plant.age >= 1.0 && plant.health > 0.9 && !plant.dead, "{plant:?} in light {}", p.pot(id).expect("it").light);
@@ -202,8 +204,8 @@ fn a_bed_in_the_yard_is_a_garden() {
     (p.feet, p.yaw, p.pitch) = (Vec3::new(6.5, 0.0, 12.6), std::f32::consts::PI, -0.4);
     go(&mut p, Wish { walk: Vec2::Y, ..Default::default() }, 110);
     assert!(p.feet.z > 15.0 && p.feet.y < -0.1, "down in the yard: {}", p.feet);
-    let bed = Vec3::new(4.5, crate::house::LOW + 0.03, 14.3);
-    p.feet = Vec3::new(4.5, crate::house::LOW, 15.7);
+    let bed = Vec3::new(4.5, crate::house::LOW + 0.21, 14.4);
+    p.feet = Vec3::new(4.5, crate::house::LOW, 15.9);
     look_at(&mut p, bed);
     go(&mut p, Wish { pick: Some(Pick { tool: Tool::Seeds, kind: Some(0) }), ..Default::default() }, 1);
     assert!(p.ghost.is_some_and(|g| g.fits && g.kind == PotKind::Ground), "{}", p.hint);
@@ -585,7 +587,7 @@ fn a_night_tells_of_the_day() {
 }
 
 #[test]
-fn everybody_begins_in_the_cabin_and_buys_the_house() {
+fn everybody_begins_in_the_cabin_and_buys_one_house_after_the_other() {
     let (h, l) = world();
     let mut p = Play::new(h, l);
     assert_eq!((p.site(), p.owns(Site::Cabin), p.owns(Site::House), p.pots.len()), (Site::Cabin, true, false, 3));
@@ -593,17 +595,23 @@ fn everybody_begins_in_the_cabin_and_buys_the_house() {
         assert_eq!(Site::at(pot.at), Site::Cabin);
     }
     // Not without the money, and nobody goes to what is not theirs.
-    p.trade(Act::BuyHouse);
-    assert!(!p.owns(Site::House) && !p.travel(Site::House) && !p.asleep() && p.acts.is_empty());
-    p.stock.money = Site::House.price() + 25;
-    p.trade(Act::BuyHouse);
-    assert_eq!((p.owns(Site::House), p.stock.money, p.acts.clone()), (true, 25, vec![Act::BuyHouse]));
+    p.stock.money = 0;
+    p.trade(Act::BuyHome(Site::Apartment));
+    assert!(!p.owns(Site::Apartment) && !p.travel(Site::Apartment) && !p.asleep() && p.acts.is_empty());
+    // The apartment comes before the house.
+    p.stock.money = Site::Apartment.price() + Site::House.price() + 25;
+    p.trade(Act::BuyHome(Site::House));
+    assert!(!p.owns(Site::House) && p.acts.is_empty());
+    p.trade(Act::BuyHome(Site::Apartment));
+    assert!(p.owns(Site::Apartment) && !p.owns(Site::House));
+    p.trade(Act::BuyHome(Site::House));
+    assert_eq!((p.owns(Site::House), p.stock.money, p.acts.clone()), (true, 25, vec![Act::BuyHome(Site::Apartment), Act::BuyHome(Site::House)]));
     // It is paid for once.
     p.stock.money = 5000;
-    p.trade(Act::BuyHouse);
+    p.trade(Act::BuyHome(Site::House));
     assert_eq!(p.stock.money, 5000);
     // There and back: it is dark when one is suddenly somewhere else.
-    for to in [Site::House, Site::Cabin] {
+    for to in [Site::House, Site::Apartment, Site::Cabin] {
         assert!(p.travel(to));
         let mut darkest = 0.0_f32;
         for _ in 0..200 {
@@ -671,7 +679,7 @@ fn the_hose_waters_from_afar_and_never_runs_empty() {
     go(&mut p, HOLD, 60 * 4);
     assert!(p.pots.iter().rev().take(3).all(|x| x.wet > 0.6), "{:?} {} from {}", p.pots.iter().map(|x| x.wet).collect::<Vec<_>>(), p.hint, p.feet);
     assert!(p.water.meter > 0.0);
-    // It does not go into the house: it is put away, and stays so until it is taken outside.
+    // It does not go into the house: it is back on its spigot, and stays there until it is taken outside.
     let (meter, yard) = (p.water.meter, p.feet);
     p.feet = Vec3::new(4.0, 0.0, 6.0);
     go(&mut p, HOLD, 30);
@@ -734,7 +742,7 @@ fn sprinklers_are_bought_and_then_keep_everything_watered() {
 #[test]
 fn whatever_grows_does_well_under_sprinklers() {
     let mut p = Play::bare();
-    p.water.sprinklers = [Sprinklers::On; 2];
+    p.water.sprinklers = [Sprinklers::On; 3];
     p.stock.money = 100_000;
     for (i, species) in Species::ALL.into_iter().enumerate() {
         let mut pot = Pot { soil: 1.0, wet: 0.6, light: 1.0, ..p.fresh(PotKind::Terracotta, Vec3::new(1.0 + (i % 12) as f32, LOW, 13.0 + (i / 12) as f32 * 0.6)) };
@@ -791,7 +799,7 @@ fn raised_beds_click_together_and_are_sown_in() {
         go(&mut p, Wish { walk: Vec2::Y, ..Default::default() }, 120);
         assert!(p.feet.z > a.1.z + 0.1, "{rise:?} {}", p.feet);
         // Sown straight into the soil, at its height.
-        let soil = p.shelves[0].soil().expect("soil").1.y;
+        let soil = p.shelves[0].soil().expect("soil").hi.y;
         p.feet.z = a.1.z + 0.4;
         look_at(&mut p, Vec3::new(5.5, soil, (a.0.z + a.1.z) * 0.5));
         go(&mut p, Wish { pick: Some(Pick { tool: Tool::Seeds, kind: Some(0) }), ..Default::default() }, 1);
@@ -922,7 +930,7 @@ fn p_with(p: &mut Play, kind: ShelfKind, h: &House, l: &Light) -> Play {
     p
 }
 
-/// The hose is ordered like everything else, comes in a parcel, and then fits the spigots for good.
+/// The hose is ordered like everything else, comes in a parcel, and then hangs on the spigots for good.
 #[test]
 fn a_hose_has_to_be_bought() {
     let (h, l) = world();
@@ -952,7 +960,7 @@ fn a_hose_has_to_be_bought() {
     go(&mut p, with(Tool::Hands), 1);
     go(&mut p, HOLD, 1);
     assert!(p.hosing(), "{}", p.hint);
-    // And once more at the spigot puts it away.
+    // And once more at the spigot hangs it up.
     go(&mut p, HOLD, 1);
     assert!(p.tool == Tool::Hands && p.pours == Pours::Nothing, "{}", p.hint);
 }
@@ -1020,7 +1028,7 @@ fn shades_keep_the_sun_off() {
         p.shelves.clear();
         p.rebuild();
     }
-    // At every window of both houses, but for the small ones up high that racks and the like stand before.
+    // At every window of all houses, but for the small ones up high that racks and the like stand before.
     const SMALL: f32 = 0.32;
     for o in h.openings.iter().filter(|o| o.axis != 1 && o.half.y > SMALL && o.at.y - o.half.y > 0.3) {
         let mut out = Vec3::ZERO;
@@ -1045,8 +1053,9 @@ fn shades_keep_the_sun_off() {
 fn every_fitting_can_be_looked_at_and_turned_on_and_off() {
     use crate::house::fittings::{FILLS, Fitting};
     let home = home();
+    let flat = Site::Apartment.origin();
     // From where somebody would stand before it.
-    let from = [(CABIN, [1.0, 0.0, 1.9]), (CABIN, [5.9, LOW, 15.3]), (Vec3::ZERO, [10.4, 0.0, 8.4]), (Vec3::ZERO, [6.5, LOW, 17.9]), (Vec3::ZERO, [6.6, 0.0, 1.2]), (Vec3::ZERO, [12.3, 0.0, 8.2])];
+    let from = [(CABIN, [1.0, 0.0, 1.9]), (CABIN, [5.9, LOW, 15.3]), (Vec3::ZERO, [10.4, 0.0, 8.4]), (Vec3::ZERO, [6.5, LOW, 17.9]), (Vec3::ZERO, [6.6, 0.0, 1.2]), (Vec3::ZERO, [12.3, 0.0, 8.2]), (flat, [3.4, 0.0, 6.35]), (flat, [5.4, 0.0, 5.8]), (flat, [7.5, LOW, 11.9]), (flat, [4.6, 0.0, 2.3])];
     let mut p = Play::garden_house(&home.house, &home.light);
     p.tool = Tool::Hands;
     for (what, (corner, at)) in Fitting::ALL.into_iter().zip(from) {
@@ -1157,4 +1166,76 @@ fn furniture_does_not_go_into_a_wall() {
         go(&mut p, Wish { snap: true, rotate, ..Default::default() }, 1);
         assert!(p.shelf_ghost.is_some_and(|g| g.fits && g.kind.hull(g.at, g.turn).0.z > WALL - 0.01), "{rotate}: {:?} {}", p.shelf_ghost, p.hint);
     }
+}
+
+#[test]
+fn every_bed_of_the_yards_has_its_place() {
+    let h = home();
+    let mut p = Play::bare();
+    p.lay_gardens(&h.house);
+    let all: usize = Site::ALL.into_iter().map(|s| crate::house::garden::beds(s).len()).sum();
+    let missing: Vec<_> = Site::ALL.into_iter().flat_map(crate::house::garden::beds).filter(|(kind, at, _)| !p.shelves.iter().any(|s| s.kind == *kind && s.at == *at)).map(|(k, at, turn)| (at, p.shelf_fits(k, at, turn, &h.house))).collect();
+    assert!(missing.is_empty() && p.shelves.len() == all, "{missing:?}");
+    assert!(all * 2 < super::shelving::MOST_SHELVES, "there is room for as many more");
+}
+
+#[test]
+fn pots_hang_from_ceilings_and_on_walls_without_hooks() {
+    let h = home();
+    let mut p = Play::bare();
+    p.stock = Stock::plenty();
+    p.tool = Tool::Pots;
+    for (kind, eye, at) in [(PotKind::Hanging, Vec3::new(2.5, 0.0, 7.0), Vec3::new(2.9, HIGH, 7.0)), (PotKind::WallWhite, Vec3::new(3.0, 0.0, 6.0), Vec3::new(3.0, 1.5, 4.1))] {
+        p.pots.clear();
+        p.pot_kind = PotKind::ALL.iter().position(|k| *k == kind).unwrap();
+        look_from(&mut p, eye, at);
+        p.step(&Wish { used: true, ..Default::default() }, &h.house, &h.light, 1.0 / 60.0);
+        assert_eq!(p.pots.len(), 1, "{kind:?}: {}", p.hint);
+        let pot = &p.pots[0];
+        assert!(if kind.hangs() { (pot.at.y + PotKind::ROPE - HIGH).abs() < 0.01 } else { pot.turn < 0.01 && (1.3..1.6).contains(&pot.at.y) && pot.at.z < 4.3 }, "{:?}", pot.at);
+        // And it is there again in a save.
+        let again = Play::load(&p.save(), &h.house, &h.light).expect("a save");
+        assert_eq!((again.pots[0].kind, again.pots[0].at), (kind, pot.at));
+        // On the floor there is no place for it.
+        p.pots.clear();
+        look_from(&mut p, eye, Vec3::new(3.0, 0.0, 5.0));
+        p.step(&Wish { used: true, ..Default::default() }, &h.house, &h.light, 1.0 / 60.0);
+        assert!(p.pots.is_empty());
+    }
+}
+
+#[test]
+fn saves_from_before_keep_their_hooks_and_get_their_beds() {
+    let h = home();
+    let old = "version=3\ntime=2.5\nowns=1\nmoney=100\nhas=shelf-hook,2\nhas=shelf-rail,1\nshelf=hook,2,2.7,7,0\nshelf=bracket,3,1.9,4.1,0\npot=5,2,2.04,7.035,1,0.5,pothos,1,1,0,3,0\npot=100,3,-0.32,14.3,1,0.5,daisy,1,1,0,3,0\npot=101,-3,-0.32,14,1,0.5,apple,0.6,1,0,3,0\n";
+    let p = Play::load(old, &h.house, &h.light).expect("a save");
+    assert_eq!(p.stock.money, 100);
+    assert_eq!(p.stock.count(Item::Shelf(ShelfKind::CeilingHook)) + p.stock.count(Item::Shelf(ShelfKind::Rail)), 3);
+    assert!([ShelfKind::CeilingHook, ShelfKind::WallHook].into_iter().all(|k| p.shelves.iter().any(|s| s.kind == k)));
+    assert!(p.in_use(p.shelves.iter().find(|s| s.kind == ShelfKind::CeilingHook).unwrap()));
+    assert_eq!(p.pots.len(), 3);
+    assert!((p.pots[0].at.y + PotKind::ROPE - HIGH).abs() < 0.01 && p.pots[0].kind == PotKind::Hanging);
+    assert!(p.pots[1].kind == PotKind::Ground && p.bedded(p.pots[1].at, 0.0) && p.pots[1].at.distance(Vec3::new(3.0, LOW, 14.3)) < 0.8, "{:?}", p.pots[1].at);
+    assert_eq!(p.pots[2].kind, PotKind::Tree);
+    let beds = p.shelves.len();
+    assert!(beds > 40);
+    // It is done once: whoever takes one away does not get it back.
+    let mut p = p;
+    let id = p.shelves.iter().find(|s| !p.in_use(s)).expect("a bed").id;
+    p.take_down_one(id, &h.house);
+    assert_eq!(Play::load(&p.save(), &h.house, &h.light).expect("a save").shelves.len(), beds - 1);
+}
+
+#[test]
+fn round_beds_hold_what_is_in_their_circle() {
+    let h = home();
+    let mut p = Play::bare();
+    let kind = ShelfKind::by_id("bed-stone-wide-low").unwrap();
+    p.shelves.push(Shelf { id: 9, kind, at: Vec3::new(12.0, LOW, 17.0), turn: 0, tank: 0.0 });
+    p.rebuild();
+    let top = p.shelves[0].soil().expect("soil").hi.y;
+    let middle = Vec3::new(12.0, top, 17.75);
+    assert!(p.bedded(middle, 0.3) && p.bedded(middle + Vec3::X * 0.55, 0.05));
+    assert!(!p.bedded(middle + Vec3::new(0.6, 0.0, 0.6), 0.0), "in the corner of the box it is lawn");
+    assert_eq!(p.in_row(PotKind::Tree, middle + Vec3::new(0.3, 0.0, 0.2), &h.house), middle, "a tree goes in the middle");
 }

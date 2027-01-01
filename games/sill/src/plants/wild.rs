@@ -29,17 +29,17 @@ pub(super) struct Leafy {
 
 /// How a tuft of grass grows.
 #[derive(Clone, Copy)]
-struct Tufted {
-    many: usize,
-    long: f32,
-    wide: f32,
+pub(super) struct Tufted {
+    pub(super) many: usize,
+    pub(super) long: f32,
+    pub(super) wide: f32,
     /// How far from the middle the outermost stand.
-    out: f32,
+    pub(super) out: f32,
     /// How steep the outermost are, and how far they bend over.
-    pitch: f32,
-    droop: f32,
-    foot: u32,
-    tip: u32,
+    pub(super) pitch: f32,
+    pub(super) droop: f32,
+    pub(super) foot: u32,
+    pub(super) tip: u32,
 }
 
 impl Grower<'_> {

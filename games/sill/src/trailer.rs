@@ -9,7 +9,7 @@ use crate::{
     coop::Person,
     gallery::Gallery,
     game::{Game, Home},
-    house::{CABIN, Ground, LOW, Room, Site},
+    house::{CABIN, LOW, Room, Site, garden::beds},
     plants::{PotKind, Species},
     play::{Body, Deed, Plant, Play, Pours, Sprinklers, Tool},
     shape::{mix, smooth},
@@ -126,7 +126,7 @@ const SHOTS: [Shot; 20] = [
     Shot { name: "sprinklers", beats: 4, set: |g, home| {
         jungle(g, home);
         spring(g, 9.0, 1.0);
-        g.play.water.sprinklers = [Sprinklers::On; 2];
+        g.play.water.sprinklers = [Sprinklers::On; 3];
     }, goes: |g, _, k| {
         fly(g, [v(5.6, LOW + 0.55, 16.4), v(4.7, LOW + 0.7, 16.6)], [v(1.5, 0.3, 14.0); 2], k);
         hour(g, mix(6.9, 7.3, k));
@@ -286,15 +286,19 @@ fn jungle(g: &mut Game, home: &Home) {
     const NEAR: f32 = 7.5;
     const ASIDE: f32 = 0.42;
     let mut n = 0;
-    for s in home.house.strips.iter().filter(|s| s.what == Ground::Bed) {
-        for (w, side) in s.line.windows(2).flat_map(|w| [(w, -1.0), (w, 1.0)]) {
-            let (long, way) = (w[0].distance(w[1]), (w[1] - w[0]).normalize_or(Vec2::X));
-            for i in 0..(long / APART) as usize {
-                let at = w[0] + way * (i as f32 + if side > 0.0 { 0.75 } else { 0.4 }) * APART + way.perp() * side * ASIDE * s.half;
-                n += 1;
-                if BEFORE.iter().all(|b| b.xz().distance(at) > NEAR) { continue }
-                put(PotKind::Ground, FLOWERS[(n * 5 + n / 7) % FLOWERS.len()], v(at.x, s.high, at.y));
-            }
+    for (kind, at, turn) in Site::ALL.into_iter().flat_map(beds) {
+        let bed = Shelf { id: 0, kind, at, turn, tank: 0.0 };
+        let Some(soil) = bed.soil() else { continue };
+        let (lo, hi) = (soil.lo.xz(), soil.hi.xz());
+        let (middle, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+        if BEFORE.iter().all(|b| b.xz().distance(middle) > NEAR) { continue }
+        let along = if half.x > half.y { Vec2::X * half.x } else { Vec2::Y * half.y };
+        let across = along.perp().normalize_or(Vec2::X) * half.min_element() * ASIDE;
+        let many = (along.length() * 2.0 / APART).round().max(1.0) as usize;
+        for (i, side) in (0..many).flat_map(|i| [(i, -1.0), (i, 1.0)]) {
+            let p = middle + along * ((i as f32 + 0.5) / many as f32 * 2.0 - 1.0) + across * side;
+            n += 1;
+            put(PotKind::Ground, FLOWERS[(n * 5 + n / 7) % FLOWERS.len()], v(p.x, soil.hi.y, p.y));
         }
     }
 }

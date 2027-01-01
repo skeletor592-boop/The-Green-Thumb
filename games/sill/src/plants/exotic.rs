@@ -9,24 +9,25 @@ use std::f32::consts::{PI, TAU};
 
 /// Leaves that stand on stalks of their own, out of the soil.
 #[derive(Clone, Copy)]
-struct Stalked {
-    many: usize,
+pub(super) struct Stalked {
+    pub(super) many: usize,
     /// How long the stalks are, and how steep the outermost of them.
-    up: f32,
-    steep: f32,
-    stalk: u32,
-    stout: f32,
-    long: f32,
+    pub(super) up: f32,
+    pub(super) steep: f32,
+    pub(super) stalk: u32,
+    pub(super) stout: f32,
+    pub(super) long: f32,
     /// Half its width, as a part of its length.
-    wide: f32,
+    pub(super) wide: f32,
     /// How steep the leaf is on its stalk.
-    tilt: f32,
-    cut: Cut,
+    pub(super) tilt: f32,
+    pub(super) cut: Cut,
 }
 
 impl Grower<'_> {
-    /// Leaves on stalks, coloured by where on the leaf one looks: along it, and across it from -1 to 1.
-    fn stalked(&mut self, l: Stalked, paint: impl Fn(f32, f32) -> Vec3) -> Vec<(Vec3, f32, f32)> {
+    /// Leaves on stalks, coloured by where on the leaf one looks: along it, across it from -1 to 1, and by
+    /// what is its own, 0 to 1.
+    pub(super) fn stalked(&mut self, l: Stalked, paint: impl Fn(f32, f32, f32) -> Vec3) -> Vec<(Vec3, f32, f32)> {
         let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
         let thin = 1.0 - self.s.leggy * 0.3;
         let mut ends = Vec::new();
@@ -45,7 +46,7 @@ impl Grower<'_> {
             let (pale, turn) = (self.s.leggy * 0.45 + self.s.wilt * 0.3, yaw + (r - 0.5) * 0.5);
             let dead = self.s.dead;
             self.leaves.leaf(line[7], turn, l.tilt * (0.7 + 0.6 * k) - w * 0.7, long, long * l.wide, cut, |t, s| {
-                let c = paint(t, s).lerp(hex(0xa9a63e), pale.min(1.0));
+                let c = paint(t, s, r).lerp(hex(0xa9a63e), pale.min(1.0));
                 if dead { c.lerp(hex(0x6b4e2c), 0.88) } else { c }
             });
             ends.push((line[7], turn, grown));
@@ -65,7 +66,7 @@ impl Grower<'_> {
     pub(super) fn pitcher_plant(&mut self) {
         let cut = cuts::of(cuts::LANCE, 0.7, 0.25, 9);
         let seed = self.s.seed as f32;
-        for (i, (foot, yaw, grown)) in self.stalked(Stalked { many: 13, up: 0.07, steep: 0.9, stalk: 0x8aa04a, stout: 0.0022, long: 0.15, wide: 0.19, tilt: 0.55, cut }, |t, _| hex(0x4f8a34).lerp(hex(0x86ab48), t)).into_iter().enumerate() {
+        for (i, (foot, yaw, grown)) in self.stalked(Stalked { many: 13, up: 0.07, steep: 0.9, stalk: 0x8aa04a, stout: 0.0022, long: 0.15, wide: 0.19, tilt: 0.55, cut }, |t, _, _| hex(0x4f8a34).lerp(hex(0x86ab48), t)).into_iter().enumerate() {
             let jug = self.since(0.4 + i as f32 * 0.035, 0.3);
             if jug < 0.03 || i % 4 == 3 {
                 continue;
@@ -123,7 +124,7 @@ impl Grower<'_> {
     /// Two black wings over a face with whiskers.
     pub(super) fn bat_flower(&mut self) {
         let cut = Cut { wave: 0.05, ..cuts::of(cuts::OVAL, 0.75, 0.22, 11) };
-        self.stalked(Stalked { many: 11, up: 0.15, steep: 0.95, stalk: 0x5a6a34, stout: 0.0026, long: 0.2, wide: 0.25, tilt: 0.3, cut }, |t, s| hex(0x24552a).lerp(hex(0x4c8a3c), t * 0.6 + if s.abs() < 0.1 { 0.4 } else { 0.0 }));
+        self.stalked(Stalked { many: 11, up: 0.15, steep: 0.95, stalk: 0x5a6a34, stout: 0.0026, long: 0.2, wide: 0.25, tilt: 0.3, cut }, |t, s, _| hex(0x24552a).lerp(hex(0x4c8a3c), t * 0.6 + if s.abs() < 0.1 { 0.4 } else { 0.0 }));
         let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
         for i in 0..3 {
             let k = i as f32;
@@ -159,7 +160,7 @@ impl Grower<'_> {
 
     pub(super) fn anthurium(&mut self) {
         let cut = Cut { sweep: -0.14, ..cuts::of(cuts::HEART, 0.6, 0.12, 11) };
-        self.stalked(Stalked { many: 13, up: 0.17, steep: 0.95, stalk: 0x6a8a3c, stout: 0.0019, long: 0.115, wide: 0.37, tilt: -0.25, cut }, |t, s| hex(0x2c6a30).lerp(hex(0x5f9f3c), t * 0.4 + if s.abs() < 0.1 { 0.5 } else { 0.0 }));
+        self.stalked(Stalked { many: 13, up: 0.17, steep: 0.95, stalk: 0x6a8a3c, stout: 0.0019, long: 0.115, wide: 0.37, tilt: -0.25, cut }, |t, s, _| hex(0x2c6a30).lerp(hex(0x5f9f3c), t * 0.4 + if s.abs() < 0.1 { 0.5 } else { 0.0 }));
         let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
         for i in 0..6 {
             let k = i as f32;
@@ -235,7 +236,7 @@ impl Grower<'_> {
     /// Flowers like the head of a crane.
     pub(super) fn bird_of_paradise(&mut self) {
         let cut = cuts::of(cuts::OVAL, 0.4, 0.3, 12);
-        self.stalked(Stalked { many: 12, up: 0.4, steep: 1.15, stalk: 0x6f8f4a, stout: 0.0036, long: 0.27, wide: 0.22, tilt: 0.95, cut }, |t, s| hex(0x3a7440).lerp(hex(0x74a468), if s.abs() < 0.09 { 0.8 } else { t * 0.25 }));
+        self.stalked(Stalked { many: 12, up: 0.4, steep: 1.15, stalk: 0x6f8f4a, stout: 0.0036, long: 0.27, wide: 0.22, tilt: 0.95, cut }, |t, s, _| hex(0x3a7440).lerp(hex(0x74a468), if s.abs() < 0.09 { 0.8 } else { t * 0.25 }));
         let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
         for i in 0..4 {
             let k = i as f32;
@@ -414,7 +415,7 @@ impl Grower<'_> {
     /// Leaves with feathers painted on them.
     pub(super) fn calathea(&mut self) {
         let cut = Cut { wave: 0.06, ..cuts::of(cuts::OVAL, 0.55, 0.15, 24) };
-        self.stalked(Stalked { many: 22, up: 0.17, steep: 0.9, stalk: 0x7a4a5a, stout: 0.0016, long: 0.15, wide: 0.27, tilt: 0.55, cut }, |t, s| {
+        self.stalked(Stalked { many: 22, up: 0.17, steep: 0.9, stalk: 0x7a4a5a, stout: 0.0016, long: 0.15, wide: 0.27, tilt: 0.55, cut }, |t, s, _| {
             let (dark, light) = (hex(0x1f4f2e), hex(0xb9d89a));
             // Stripes that run out and forward from the middle.
             let stripe = ((t - s.abs() * 0.12) * 52.0).sin();
@@ -425,7 +426,7 @@ impl Grower<'_> {
     /// Arrowheads with white veins.
     pub(super) fn alocasia(&mut self) {
         let cut = Cut { sweep: -0.22, ..cuts::of(cuts::HEART, 0.45, 0.1, 26) };
-        self.stalked(Stalked { many: 11, up: 0.27, steep: 1.1, stalk: 0x6f7a52, stout: 0.0026, long: 0.19, wide: 0.28, tilt: -0.55, cut }, |t, s| {
+        self.stalked(Stalked { many: 11, up: 0.27, steep: 1.1, stalk: 0x6f7a52, stout: 0.0026, long: 0.19, wide: 0.28, tilt: -0.55, cut }, |t, s, _| {
             let (dark, vein) = (hex(0x1d3f2e), hex(0xdfe8cc));
             let rib = ((t + s.abs() * 0.22) * 34.0).sin();
             if s.abs() < 0.06 || s.abs() > 0.96 { vein } else { dark.lerp(vein, smooth((rib - 0.8) * 6.0) * 0.85) }

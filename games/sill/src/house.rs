@@ -1,14 +1,17 @@
 //! The house with the garden: eight rooms, a deck and a porch on one floor; `house/cabin.rs` is the cabin in
-//! the mountains, and `house/site.rs` tells the two apart. Everything solid is a box along the axes,
+//! the mountains, `house/flat.rs` the apartment in the city, and `house/site.rs` tells them apart. Everything solid is a box along the axes,
 //! used for drawing it, walking into it, standing pots on it, and working out its light.
 //! `x` runs west to east, `z` north to south, and the floor is at `y = 0`.
 
 mod cabin;
+pub mod garden;
+mod flat;
 pub mod fittings;
 mod site;
 mod wing;
 mod yard;
 
+pub use flat::City;
 pub use site::{CABIN, Site, called};
 use wing::PARCELS;
 
@@ -48,13 +51,27 @@ pub enum Room {
     CabinNook,
     CabinWork,
     CabinPorch,
+    FlatLiving,
+    FlatKitchen,
+    FlatBedroom,
+    FlatBathroom,
+    FlatStudy,
+    FlatDeck,
 }
 
 impl Room {
-    pub const ALL: [Room; 14] = [
+    /// (Saves and what goes over the wire count on it: new ones come last.)
+    pub const ALL: [Room; 20] = [
         Room::Living, Room::Kitchen, Room::Bedroom, Room::Bathroom, Room::Sunroom, Room::Deck, Room::Hall, Room::Office, Room::Storage, Room::Porch,
         Room::Cabin, Room::CabinNook, Room::CabinWork, Room::CabinPorch,
+        Room::FlatLiving, Room::FlatKitchen, Room::FlatBedroom, Room::FlatBathroom, Room::FlatStudy, Room::FlatDeck,
     ];
+
+    /// From the corner of the apartment to where it stands.
+    fn flat([w, n, e, s]: [f32; 4]) -> [f32; 4] {
+        let x = Site::Apartment.origin().x;
+        [x + w, n, x + e, s]
+    }
 
     /// West, north, east, south.
     pub fn bounds(self) -> [f32; 4] {
@@ -73,6 +90,12 @@ impl Room {
             Room::CabinNook => [CABIN.x + 5.0, 0.0, CABIN.x + 9.0, 3.0],
             Room::CabinWork => [CABIN.x + 5.0, 3.0, CABIN.x + 9.0, 6.0],
             Room::CabinPorch => [CABIN.x, 6.0, CABIN.x + 9.0, 8.5],
+            Room::FlatLiving => Self::flat([6.0, 3.6, 11.0, 7.6]),
+            Room::FlatKitchen => Self::flat([0.0, 3.6, 6.0, 7.6]),
+            Room::FlatBedroom => Self::flat([0.0, 0.0, 4.0, 3.6]),
+            Room::FlatBathroom => Self::flat([4.0, 0.0, 6.4, 3.6]),
+            Room::FlatStudy => Self::flat([6.4, 0.0, 11.0, 3.6]),
+            Room::FlatDeck => Self::flat([0.0, 7.6, 11.6, 9.9]),
         }
     }
 
@@ -92,6 +115,12 @@ impl Room {
             Room::CabinNook => "CABIN BEDROOM",
             Room::CabinWork => "WORKROOM",
             Room::CabinPorch => "CABIN PORCH",
+            Room::FlatLiving => "LIVING ROOM",
+            Room::FlatKitchen => "KITCHEN",
+            Room::FlatBedroom => "BEDROOM",
+            Room::FlatBathroom => "BATHROOM",
+            Room::FlatStudy => "STUDY",
+            Room::FlatDeck => "ROOF DECK",
         }
     }
 
@@ -119,6 +148,12 @@ impl Room {
             Room::CabinNook => Some(CABIN + Vec3::new(6.3, 2.2, 1.7)),
             Room::CabinWork => Some(CABIN + Vec3::new(7.4, 2.45, 4.4)),
             Room::CabinPorch => Some(CABIN + Vec3::new(4.3, 1.98, 6.2)),
+            Room::FlatLiving => Some(Site::Apartment.origin() + Vec3::new(9.4, 2.15, 5.4)),
+            Room::FlatKitchen => Some(Site::Apartment.origin() + Vec3::new(2.4, 1.75, 5.25)),
+            Room::FlatBedroom => Some(Site::Apartment.origin() + Vec3::new(1.6, 2.25, 2.6)),
+            Room::FlatBathroom => Some(Site::Apartment.origin() + Vec3::new(5.2, 2.45, 2.0)),
+            Room::FlatStudy => Some(Site::Apartment.origin() + Vec3::new(8.4, 2.25, 1.9)),
+            Room::FlatDeck => Some(Site::Apartment.origin() + Vec3::new(5.45, 1.98, 7.8)),
         }
     }
 }
@@ -166,8 +201,11 @@ pub struct House {
     pub garden: Pile,
     /// The roof, which is out in the same light.
     pub roof: Pile,
-    /// All of these of the cabin.
+    /// All of these of the cabin, and of the apartment.
     pub cabin: Piles,
+    pub flat: Piles,
+    /// What is seen from the apartment.
+    pub city: City,
     /// The bulbs of each room, drawn only while they are lit.
     pub bulbs: Vec<(Room, Shape)>,
     /// The floor that has to stay clear so that one can walk from room to room.
@@ -183,7 +221,7 @@ pub struct House {
     pub beds: Vec<(Vec3, Vec3)>,
     /// Where seeds, pots and soil are kept: three of them in each place.
     pub racks: Vec<(Vec3, Vec3)>,
-    /// What lies on the ground of the yard: beds to plant in, and paving.
+    /// The paving in the yards.
     pub strips: Vec<Strip>,
     /// While it is built: what its roof is covered with, and whether its walls are of logs.
     roofing: Roofing,
@@ -191,6 +229,7 @@ pub struct House {
 }
 
 /// What is drawn of a house.
+#[derive(Default)]
 pub struct Piles {
     pub looks: Pile,
     pub garden: Pile,
@@ -206,17 +245,9 @@ struct Roofing {
     trim: u32,
 }
 
-/// What a strip of the yard is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Ground {
-    Bed,
-    Paved,
-}
-
-/// A piece of the yard: all that is so near to a line.
+/// Paving in the yard: all that is so near to a line.
 #[derive(Clone, Debug)]
 pub struct Strip {
-    pub what: Ground,
     pub line: Vec<Vec2>,
     pub half: f32,
     /// How high it is, with the floor of the house at 0.
@@ -363,12 +394,12 @@ const fn v(x: f32, y: f32, z: f32) -> Vec3 {
 impl House {
     fn empty() -> Self {
         Self {
-            solids: Vec::new(), openings: Vec::new(), looks: Pile::new(), garden: Pile::new(), roof: Pile::new(), cabin: Piles { looks: Pile::new(), garden: Pile::new(), roof: Pile::new() }, bulbs: Vec::new(), doorways: Vec::new(), taps: Vec::new(), sprinklers: Vec::new(), computers: Vec::new(), screens: Vec::new(), beds: Vec::new(), racks: Vec::new(), strips: Vec::new(),
+            solids: Vec::new(), openings: Vec::new(), looks: Pile::new(), garden: Pile::new(), roof: Pile::new(), cabin: Piles::default(), flat: Piles::default(), city: City::default(), bulbs: Vec::new(), doorways: Vec::new(), taps: Vec::new(), sprinklers: Vec::new(), computers: Vec::new(), screens: Vec::new(), beds: Vec::new(), racks: Vec::new(), strips: Vec::new(),
             roofing: Roofing { tiles: 0x8f5743, ridge: 0x8f5743, gable: (Look::Plaster, WALL), trim: TRIM }, logs: false,
         }
     }
 
-    /// Both of them.
+    /// All of them.
     pub fn new() -> Self {
         let mut h = Self::empty();
         h.shell();
@@ -382,38 +413,37 @@ impl House {
         h.lamps(Site::House);
         h.outside();
         h.roof();
-        let mut cabin = Self::cabin();
-        cabin.shift(CABIN);
-        h.cabin = Piles { looks: std::mem::take(&mut cabin.looks), garden: std::mem::take(&mut cabin.garden), roof: std::mem::take(&mut cabin.roof) };
-        h.join(cabin, Vec3::ZERO);
+        (h.cabin, _) = h.take_in(Self::cabin(), CABIN);
+        (h.flat, h.city) = h.take_in(Self::flat(), Site::Apartment.origin());
         h.sprinklers = h.heads();
         h
     }
 
-    /// Along the edge of every bed, on whichever side of it there is room.
+    /// Adds another house where it stands, and returns what is drawn of it.
+    fn take_in(&mut self, mut other: Self, at: Vec3) -> (Piles, City) {
+        other.shift(at);
+        let piles = Piles { looks: std::mem::take(&mut other.looks), garden: std::mem::take(&mut other.garden), roof: std::mem::take(&mut other.roof) };
+        let city = std::mem::take(&mut other.city);
+        self.join(other, Vec3::ZERO);
+        (piles, city)
+    }
+
+    /// Beside the beds, on whichever side of one there is room, and not too close together.
     fn heads(&self) -> Vec<Vec3> {
-        const APART: f32 = 4.4;
-        /// Beyond the stones around a bed, and how much room one needs.
+        const APART: f32 = 3.2;
+        /// Beyond the wall of a bed, and how much room one needs.
         const BESIDE: f32 = 0.13;
         const ROOM: f32 = 0.12;
-        let free = |p: Vec3| {
-            let clear = |s: &Solid| p.x < s.lo.x - ROOM || p.x > s.hi.x + ROOM || p.z < s.lo.z - ROOM || p.z > s.hi.z + ROOM || s.hi.y < LOW + 0.05 || s.lo.y > 1.0;
-            !Self::indoors(p) && !self.in_bed(p, 0.0) && self.solids.iter().all(clear)
-        };
+        let hulls: Vec<(Vec3, Vec3)> = Site::ALL.into_iter().flat_map(garden::beds).map(|(kind, at, turn)| kind.hull(at, turn)).collect();
+        let clear = |p: Vec3, lo: Vec3, hi: Vec3| p.x < lo.x - ROOM || p.x > hi.x + ROOM || p.z < lo.z - ROOM || p.z > hi.z + ROOM || hi.y < LOW + 0.05 || lo.y > 1.0;
+        let free = |p: Vec3| !Self::indoors(p) && !self.paved(p) && self.solids.iter().all(|s| clear(p, s.lo, s.hi)) && hulls.iter().all(|(lo, hi)| clear(p, *lo, *hi));
         let mut all: Vec<Vec3> = Vec::new();
-        for s in self.strips.iter().filter(|s| s.what == Ground::Bed) {
-            let mut gone = APART * 0.5;
-            for w in s.line.windows(2) {
-                let (long, way) = (w[0].distance(w[1]), (w[1] - w[0]).normalize_or(Vec2::X));
-                while gone < long {
-                    let middle = w[0] + way * gone;
-                    let side = Vec2::new(-way.y, way.x) * (s.half + BESIDE);
-                    let at = [middle + side, middle - side].map(|p| v(p.x, LOW, p.y)).into_iter().find(|p| free(*p));
-                    all.extend(at.filter(|at| all.iter().all(|a| a.distance(*at) > APART * 0.5)));
-                    gone += APART;
-                }
-                gone -= long;
-            }
+        for (lo, hi) in &hulls {
+            let middle = ((*lo + *hi) * 0.5).with_y(LOW);
+            let half = (*hi - *lo) * 0.5 + BESIDE;
+            let around = [middle + Vec3::Z * half.z, middle + Vec3::X * half.x, middle - Vec3::Z * half.z, middle - Vec3::X * half.x];
+            let at = around.into_iter().find(|p| free(*p));
+            all.extend(at.filter(|at| all.iter().all(|a| a.distance(*at) > APART)));
         }
         all
     }
@@ -421,7 +451,7 @@ impl House {
     /// Moves all of it.
     fn shift(&mut self, by: Vec3) {
         let flat = Vec2::new(by.x, by.z);
-        for s in self.looks.values_mut().chain(self.garden.values_mut()).chain(self.roof.values_mut()).chain(self.bulbs.iter_mut().map(|b| &mut b.1)).chain(&mut self.screens) {
+        for s in self.looks.values_mut().chain(self.garden.values_mut()).chain(self.roof.values_mut()).chain(self.bulbs.iter_mut().map(|b| &mut b.1)).chain(&mut self.screens).chain(self.city.houses.values_mut()).chain([&mut self.city.lit]) {
             for p in &mut s.pos {
                 *p = (Vec3::from_array(*p) + by).to_array();
             }
@@ -481,16 +511,10 @@ impl House {
         self.strips.iter().filter(|s| s.off(at) < s.half).map(|s| s.high).fold(LOW, f32::max)
     }
 
-    /// Whether so much around a place is all in a bed.
-    pub fn in_bed(&self, p: Vec3, around: f32) -> bool {
-        let at = Vec2::new(p.x, p.z);
-        self.strips.iter().any(|s| s.what == Ground::Bed && s.off(at) < s.half - around)
-    }
-
     /// Whether one walks on stone there, out in the yard.
     pub fn paved(&self, p: Vec3) -> bool {
         let at = Vec2::new(p.x, p.z);
-        self.strips.iter().any(|s| s.what == Ground::Paved && s.off(at) < s.half)
+        self.strips.iter().any(|s| s.off(at) < s.half)
     }
 
     fn of(&mut self, look: Look) -> &mut Shape {
@@ -887,6 +911,13 @@ impl House {
     }
 
     fn kitchen(&mut self) {
+        self.units();
+        self.sideboard();
+        self.dining();
+    }
+
+    /// Cupboards along a wall with a basin, a stove and a fridge.
+    fn units(&mut self) {
         // Units under the south window; the worktop leaves a hole for the sink.
         const SINK: [f32; 4] = [9.05, 9.37, 9.65, 9.78];
         const SINK_FLOOR: f32 = 0.67;
@@ -926,15 +957,19 @@ impl House {
         }
         self.stove();
         self.fridge();
-        // Sideboard and two shelves on the west wall.
+    }
+
+    /// A sideboard and two shelves on the west wall.
+    fn sideboard(&mut self) {
         self.put(v(7.12, 0.08, 4.2), v(7.55, 0.86, 5.45), CABINET, Look::Paint, Is::Solid);
         self.put(v(7.1, 0.86, 4.18), v(7.58, 0.9, 5.48), PINE, Look::Wood, Is::Solid);
         for y in [1.45, 1.85] {
             self.put(v(7.12, y, 4.3), v(7.36, y + 0.035, 5.4), OAK, Look::Wood, Is::Solid);
         }
-        for i in 0..5 {
-            self.of(Look::Glaze).lathe(v(7.24, 1.885, 4.42 + i as f32 * 0.11), &[(0.0, 0.0), (0.03, 0.0), (0.037, 0.01), (0.04, 0.09), (0.036, 0.09), (0.033, 0.015), (0.0, 0.012)], hex(if i % 2 == 1 { LINEN } else { MUG }), 20);
-        }
+    }
+
+    /// A table with four chairs.
+    fn dining(&mut self) {
         self.table(9.0, 6.2, 11.2, 7.2, 0.75, OAK, 0.04, 0.06);
         for (x, z, turn) in [(9.6, 5.95, PI), (10.6, 5.98, PI + 0.1), (9.55, 7.5, 0.0), (10.65, 7.46, -0.15)] {
             let s = self.of(Look::Wood);
@@ -977,7 +1012,7 @@ impl House {
     }
 
     fn bedroom(&mut self) {
-        self.bed(0x8797a0);
+        self.bed([1.55, 3.45], 2.6, 2, 0x8797a0);
         for x in [1.05, 3.52] {
             self.table(x, 0.3, x + 0.42, 0.72, 0.5, WALNUT, 0.03, 0.035);
         }
@@ -991,15 +1026,19 @@ impl House {
         self.picture(v(4.9, 1.62, 2.1), -FRAC_PI_2, 0.75, 0.55, 0x6f8f86, 0x24443c);
     }
 
-    fn bed(&mut self, blanket: u32) {
-        self.put(v(1.6, 0.12, 0.5), v(3.4, 0.3, 2.6), WALNUT, Look::Wood, Is::Solid);
-        self.cushion(v(1.63, 0.28, 0.35), v(3.37, 0.52, 2.56), LINEN, Look::Cloth, 0.07, Is::Solid);
-        self.put(v(1.55, 0.1, 0.24), v(3.45, 0.86, 0.34), WALNUT, Look::Wood, Is::Solid);
-        self.beds.push((v(1.55, 0.1, 0.24), v(3.45, 0.76, 2.6)));
-        self.cushion(v(1.6, 0.34, 1.1), v(3.4, 0.57, 2.6), blanket, Look::Cloth, 0.06, Is::Solid);
-        for x in [2.08, 2.93] {
+    /// A bed with its head to the north: from west to east, how far south it goes, and a pillow for each who sleeps in it.
+    fn bed(&mut self, [w, e]: [f32; 2], foot: f32, pillows: usize, blanket: u32) {
+        const HEAD: f32 = 0.24;
+        self.put(v(w + 0.05, 0.12, HEAD + 0.26), v(e - 0.05, 0.3, foot), WALNUT, Look::Wood, Is::Solid);
+        self.cushion(v(w + 0.08, 0.28, HEAD + 0.11), v(e - 0.08, 0.52, foot - 0.04), LINEN, Look::Cloth, 0.07, Is::Solid);
+        self.put(v(w, 0.1, HEAD), v(e, 0.86, HEAD + 0.1), WALNUT, Look::Wood, Is::Solid);
+        self.beds.push((v(w, 0.1, HEAD), v(e, 0.76, foot)));
+        self.cushion(v(w + 0.05, 0.34, 1.1), v(e - 0.05, 0.57, foot), blanket, Look::Cloth, 0.06, Is::Solid);
+        // (Close together in a wide bed, and never over its edge in a narrow one.)
+        let each = ((e - w - 0.2) / pillows as f32).min(0.85);
+        for i in 0..pillows {
             let s = self.of(Look::Cloth);
-            s.stand = Stand::turned(v(x, 0.62, 0.62), 0.0, -0.3);
+            s.stand = Stand::turned(v((w + e) * 0.5 + (i as f32 - (pillows - 1) as f32 * 0.5) * each, 0.62, HEAD + 0.38), 0.0, -0.3);
             s.block(v(-0.33, -0.07, -0.2), v(0.33, 0.07, 0.2), hex(WHITE), 0.068, true);
             s.stand = Stand::HERE;
         }
@@ -1010,6 +1049,11 @@ impl House {
         self.bath();
         self.put(v(5.1, 0.0, 0.1), v(5.115, 1.9, 2.2), TILE, Look::Tiles, Is::Air);
         self.put(v(5.1, 0.0, 0.1), v(7.9, 1.36, 0.112), TILE, Look::Tiles, Is::Air);
+        self.basin();
+    }
+
+    /// A basin on a cupboard with a mirror, and a toilet.
+    fn basin(&mut self) {
         self.put(v(7.35, 0.12, 1.3), v(7.88, 0.8, 2.4), OAK, Look::Wood, Is::Solid);
         self.put(v(7.32, 0.8, 1.27), v(7.9, 0.84, 2.43), WHITE, Look::Glaze, Is::Solid);
         self.of(Look::Glaze).lathe(v(7.6, 0.835, 1.85), &[(0.0, 0.02), (0.13, 0.03), (0.19, 0.11), (0.2, 0.125), (0.19, 0.12), (0.12, 0.045), (0.0, 0.035)], hex(WHITE), 32);
@@ -1048,8 +1092,8 @@ impl House {
             let Some(at) = room.lamp().filter(|at| Site::at(*at) == site).map(|at| at - site.origin()) else { continue };
             let mut bulbs = Shape::default();
             match room {
-                Room::Porch | Room::CabinPorch => {
-                    // The wall is behind it: south of the one, north of the other.
+                Room::Porch | Room::CabinPorch | Room::FlatDeck => {
+                    // The wall is behind it: south of the first, north of the others.
                     let back = if room == Room::Porch { 1.0 } else { -1.0 };
                     // A lantern on the wall: a hood, a floor and four bars.
                     let iron = hex(BLACK);
@@ -1063,7 +1107,7 @@ impl House {
                     s.tube(&[at + v(0.0, 0.16, 0.0), at + v(0.0, 0.2, 0.04 * back), at + v(0.0, 0.17, 0.1 * back)], 8, None, |_| 0.008, |_| iron);
                     bulbs.lathe(at, &[(0.0, -0.05), (0.03, -0.045), (0.034, 0.04), (0.0, 0.075)], Vec3::ONE, 16);
                 }
-                Room::Bathroom | Room::Storage | Room::CabinWork => {
+                Room::Bathroom | Room::Storage | Room::CabinWork | Room::FlatBathroom => {
                     bulbs.lathe(v(at.x, HIGH - 0.045, at.z), &[(0.0, -0.06), (0.1, -0.05), (0.16, -0.01), (0.17, 0.04)], Vec3::ONE, 32);
                 }
                 Room::Sunroom => {
@@ -1076,7 +1120,7 @@ impl House {
                     }
                 }
                 _ => {
-                    let (r, colour, look) = if room == Room::Kitchen { (0.24, 0x3f5449, Look::Paint) } else { (0.2, LINEN, Look::Cloth) };
+                    let (r, colour, look) = if matches!(room, Room::Kitchen | Room::FlatKitchen) { (0.24, 0x3f5449, Look::Paint) } else { (0.2, LINEN, Look::Cloth) };
                     self.of(Look::Paint).tube(&[v(at.x, HIGH, at.z), at + Vec3::Y * 0.16], 6, None, |_| 0.004, |_| hex(BLACK));
                     self.of(look).lathe(at, &[(0.02, 0.18), (0.06, 0.17), (r * 0.8, 0.07), (r, -0.03), (r - 0.006, -0.03), (r * 0.78, 0.06), (0.055, 0.16)], hex(colour), 36);
                     bulbs.ball(at + Vec3::Y * 0.03, 0.045, Vec3::ONE, 16, 1.0);
@@ -1139,7 +1183,7 @@ mod tests {
     #[test]
     fn nothing_stands_in_a_doorway() {
         let h = House::new();
-        assert_eq!(h.doorways.len(), 15);
+        assert_eq!(h.doorways.len(), 21);
         for d in &h.doorways {
             for s in h.solids.iter().filter(|s| !s.flat && s.lo.y < 1.9 && s.hi.y > 0.02) {
                 // (Walls end where the doorway begins.)
@@ -1154,6 +1198,7 @@ mod tests {
     fn one_can_walk_to_every_room() {
         walks(Site::House, Vec2::new(10.0, 1.9));
         walks(Site::Cabin, Vec2::new(CABIN.x + 3.9, 4.6));
+        walks(Site::Apartment, Vec2::new(Site::Apartment.origin().x + 7.5, 6.5));
     }
 
     /// From a place in one of the rooms to all the others of that house.
@@ -1187,7 +1232,8 @@ mod tests {
     #[test]
     fn the_yard_can_be_walked_from_both_doors_to_every_bed() {
         yard(Site::House, Vec2::new(4.0, 12.0), &[Vec2::new(6.5, 15.5), Vec2::new(14.2, -6.0), Vec2::new(14.2, 2.4)]);
-        yard(Site::Cabin, Vec2::new(103.4, 7.5), &[Vec2::new(104.5, -3.0), Vec2::new(97.0, 12.0), Vec2::new(114.0, 7.0)]);
+        yard(Site::Cabin, Vec2::new(103.4, 7.5), &[Vec2::new(104.5, -3.0), Vec2::new(97.0, 12.0), Vec2::new(112.1, 7.0)]);
+        yard(Site::Apartment, Vec2::new(-92.5, 9.3), &[Vec2::new(-97.0, -2.6), Vec2::new(-92.5, 15.2), Vec2::new(-86.0, 0.0)]);
     }
 
     fn yard(site: Site, from: Vec2, to: &[Vec2]) {
@@ -1198,7 +1244,8 @@ mod tests {
         let (wide, deep) = (((e - w) / STEP) as usize, ((s - n) / STEP) as usize);
         let at = |i: usize| Vec2::new(w + (i % wide) as f32 * STEP, n + (i / wide) as f32 * STEP);
         let index = |p: Vec2| ((p.y - n) / STEP).round() as usize * wide + ((p.x - w) / STEP).round() as usize;
-        let near: Vec<&Solid> = h.solids.iter().filter(|s| s.hi.y > 0.2 && s.lo.y < 1.7).collect();
+        let beds: Vec<Solid> = garden::beds(site).into_iter().flat_map(|(kind, at, turn)| crate::shelves::Shelf { id: 0, kind, at, turn, tank: 0.0 }.solids().collect::<Vec<_>>()).collect();
+        let near: Vec<&Solid> = h.solids.iter().filter(|s| s.hi.y > 0.2 && s.lo.y < 1.7).chain(&beds).collect();
         let free: Vec<bool> = (0..wide * deep).map(|i| { let p = at(i); !near.iter().any(|s| p.clamp(Vec2::new(s.lo.x, s.lo.z), Vec2::new(s.hi.x, s.hi.z)).distance(p) < BODY) }).collect();
         let (mut seen, mut next) = (vec![false; free.len()], vec![index(from)]);
         while let Some(i) = next.pop() {
@@ -1210,9 +1257,10 @@ mod tests {
             next.extend([i + 1, i - 1, i + wide, i - wide]);
         }
         assert!(to.iter().all(|p| seen[index(*p)]));
-        for bed in h.strips.iter().filter(|s| s.what == Ground::Bed && Site::at(v(s.line[0].x, 0.0, 0.0)) == site) {
+        for (kind, at_, turn) in garden::beds(site) {
             // An arm's length away is near enough to garden.
-            let m = bed.line[bed.line.len() / 2];
+            let (lo, hi) = kind.hull(at_, turn);
+            let m = Vec2::new(lo.x + hi.x, lo.z + hi.z) * 0.5;
             assert!((0..free.len()).any(|i| seen[i] && at(i).distance(m) < 1.4), "nobody gets to the bed at {m}");
         }
     }
@@ -1223,7 +1271,7 @@ mod tests {
         for (at, high) in [(v(6.0, 0.0, 12.0), 0.0), (v(17.0, 0.0, 5.0), 0.0), (v(14.2, 0.0, 2.5), 0.0), (v(12.0, 0.0, 17.0), LOW), (v(6.5, 0.0, 18.6), LOW + 0.045), (v(104.0, 0.0, 7.5), 0.0), (v(102.0, 0.0, 5.0), 0.0), (v(98.0, 0.0, 12.0), LOW)] {
             assert_eq!(h.ground(at), high, "{at}");
         }
-        assert!(h.in_bed(v(3.0, 0.0, 14.3), 0.1) && !h.in_bed(v(12.0, 0.0, 17.0), 0.0) && h.paved(v(6.5, 0.0, 18.6)));
+        assert!(h.paved(v(6.5, 0.0, 18.6)) && !h.paved(v(12.0, 0.0, 17.0)));
     }
 
     #[test]
@@ -1231,7 +1279,7 @@ mod tests {
         assert_eq!(Room::at(v(10.0, 1.0, 2.0)), Some(Room::Sunroom));
         assert_eq!(Room::at(v(3.0, 1.0, 12.0)), Some(Room::Deck));
         assert_eq!(Room::at(v(17.0, 1.0, 6.0)), Some(Room::Office));
-        for (site, porch) in [(Site::House, Room::Porch), (Site::Cabin, Room::CabinPorch)] {
+        for (site, porch) in [(Site::House, Room::Porch), (Site::Cabin, Room::CabinPorch), (Site::Apartment, Room::FlatDeck)] {
             assert!(site.parcels().iter().all(|at| Room::at(*at) == Some(porch)));
             assert_eq!(Site::at(site.door().0), site);
         }
@@ -1263,7 +1311,7 @@ mod tests {
     #[test]
     fn everything_drawn_is_sound() {
         let h = House::new();
-        for s in [&h.looks, &h.garden, &h.roof, &h.cabin.looks, &h.cabin.garden, &h.cabin.roof].into_iter().flat_map(|p| p.values()).chain(h.bulbs.iter().map(|b| &b.1)) {
+        for s in [&h.looks, &h.garden, &h.roof, &h.cabin.looks, &h.cabin.garden, &h.cabin.roof, &h.flat.looks, &h.flat.garden, &h.flat.roof, &h.city.houses].into_iter().flat_map(|p| p.values()).chain(h.bulbs.iter().map(|b| &b.1)).chain([&h.city.lit]) {
             assert!(!s.is_empty());
             assert!(s.pos.iter().chain(&s.nor).flatten().all(|x| x.is_finite()));
             assert!(s.nor.iter().all(|n| (Vec3::from_array(*n).length() - 1.0).abs() < 0.01));

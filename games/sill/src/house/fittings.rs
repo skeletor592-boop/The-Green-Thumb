@@ -1,5 +1,5 @@
 //! What is in the houses to be turned on and off besides the lamps: a stove for wood, a place for a fire, a
-//! kitchen stove, a fountain, a bath and a fridge. Where they are, what can be done with them, and how the
+//! kitchen stove, a fountain, a bath, a shower and a fridge. Where they are, what can be done with them, and how the
 //! kitchen stove, the bath and the fridge are built. What they do when they are on is drawn in `scene/fittings.rs`.
 
 use super::{BLACK, House, Is, LINEN, LOW, STEEL, Site, WHITE, hex, v};
@@ -15,13 +15,17 @@ pub enum Fitting {
     Fountain,
     Bath,
     Fridge,
+    FlatStove,
+    FlatFridge,
+    FireBowl,
+    Shower,
 }
 
 /// The four places of the kitchen stove where something can be cooked, from the corner of the house.
 pub const RINGS: [Vec3; 4] = [v(10.27, 0.925, 9.47), v(10.56, 0.925, 9.47), v(10.27, 0.925, 9.71), v(10.56, 0.925, 9.71)];
-/// The one the kettle is on, and where its steam comes out.
-pub const KETTLE: usize = 3;
-pub const SPOUT: Vec3 = v(10.43, 1.085, 9.71);
+/// The one the kettle is on, and where its steam comes out. (One in front: over those behind is the window sill.)
+pub const KETTLE: usize = 1;
+pub const SPOUT: Vec3 = v(10.43, 1.085, 9.47);
 /// The window of the oven.
 pub const OVEN: [Vec3; 2] = [v(10.18, 0.3, 9.29), v(10.645, 0.58, 9.296)];
 /// The pane of the stove for wood, from the corner of the cabin.
@@ -32,15 +36,32 @@ pub const BATH_SPOUT: Vec3 = v(5.535, 0.7, 0.34);
 /// The fridge, and how thick it is.
 pub const FRIDGE: [Vec3; 2] = [v(12.05, 0.0, 9.2), v(12.86, 1.85, 9.88)];
 pub const FRIDGE_WALL: f32 = 0.05;
+/// How far the kitchen of the house was moved to be that of the apartment.
+pub const FLAT_KITCHEN: Vec3 = v(-7.0, 0.0, -2.4);
+/// The bowl for a fire on the roof, where it stands and where the coals lie, from the corner of the apartment.
+pub const FIRE_BOWL: Vec3 = v(7.5, LOW + 0.4, 13.3);
+/// The shower, from corner to corner, and the middle of its head.
+pub const SHOWER: [Vec3; 2] = [v(4.1, 0.0, 0.1), v(5.0, 2.2, 1.25)];
+pub const SHOWER_HEAD: Vec3 = v(4.55, 2.08, 0.62);
 /// Seconds until the bath is full.
 pub const FILLS: f32 = 7.0;
 
 impl Fitting {
     /// (Saves and what goes over the wire count on it: new ones come last.)
-    pub const ALL: [Fitting; 6] = [Fitting::WoodStove, Fitting::FirePit, Fitting::Stove, Fitting::Fountain, Fitting::Bath, Fitting::Fridge];
+    pub const ALL: [Fitting; 10] = [Fitting::WoodStove, Fitting::FirePit, Fitting::Stove, Fitting::Fountain, Fitting::Bath, Fitting::Fridge, Fitting::FlatStove, Fitting::FlatFridge, Fitting::FireBowl, Fitting::Shower];
 
     pub fn site(self) -> Site {
-        if matches!(self, Fitting::WoodStove | Fitting::FirePit) { Site::Cabin } else { Site::House }
+        match self {
+            Fitting::WoodStove | Fitting::FirePit => Site::Cabin,
+            Fitting::Stove | Fitting::Fountain | Fitting::Bath | Fitting::Fridge => Site::House,
+            Fitting::FlatStove | Fitting::FlatFridge | Fitting::FireBowl | Fitting::Shower => Site::Apartment,
+        }
+    }
+
+    /// How far it is from where its places are told from: the corner of its house, or the kitchen of the house.
+    pub fn moved(self) -> Vec3 {
+        let corner = self.site().origin();
+        if matches!(self, Fitting::FlatStove | Fitting::FlatFridge) { corner + FLAT_KITCHEN } else { corner }
     }
 
     /// What has to be looked at to use it: two corners.
@@ -48,12 +69,14 @@ impl Fitting {
         let (lo, hi) = match self {
             Fitting::WoodStove => (v(0.2, 0.1, 0.25), v(0.88, 0.9, 0.95)),
             Fitting::FirePit => (v(5.35, LOW, 13.25), v(6.45, LOW + 0.5, 14.35)),
-            Fitting::Stove => (v(10.1, 0.1, 9.25), v(10.73, 1.12, 9.85)),
+            Fitting::FireBowl => (FIRE_BOWL - v(0.5, 0.4, 0.5), FIRE_BOWL + v(0.5, 0.15, 0.5)),
+            Fitting::Shower => (SHOWER[0], SHOWER[1]),
+            Fitting::Stove | Fitting::FlatStove => (v(10.1, 0.1, 9.25), v(10.73, 1.12, 9.85)),
             Fitting::Fountain => (v(5.8, LOW, 18.7), v(7.2, LOW + 1.15, 20.1)),
             Fitting::Bath => (v(5.12, 0.0, 0.14), v(5.95, 0.8, 1.95)),
-            Fitting::Fridge => (v(12.05, 0.0, 9.12), v(12.86, 1.84, 9.3)),
+            Fitting::Fridge | Fitting::FlatFridge => (v(12.05, 0.0, 9.12), v(12.86, 1.84, 9.3)),
         };
-        (lo + self.site().origin(), hi + self.site().origin())
+        (lo + self.moved(), hi + self.moved())
     }
 
     /// Where it is, for whoever hears it or reaches for it.
@@ -65,16 +88,18 @@ impl Fitting {
     /// What can be done with it, if it is on or off.
     pub fn hint(self, on: bool) -> &'static str {
         match (self, on) {
-            (Fitting::WoodStove | Fitting::FirePit, false) => "LIGHT THE FIRE",
-            (Fitting::WoodStove | Fitting::FirePit, true) => "PUT THE FIRE OUT",
-            (Fitting::Stove, false) => "TURN THE STOVE ON",
-            (Fitting::Stove, true) => "TURN THE STOVE OFF",
+            (Fitting::WoodStove | Fitting::FirePit | Fitting::FireBowl, false) => "LIGHT THE FIRE",
+            (Fitting::WoodStove | Fitting::FirePit | Fitting::FireBowl, true) => "PUT THE FIRE OUT",
+            (Fitting::Stove | Fitting::FlatStove, false) => "TURN THE STOVE ON",
+            (Fitting::Stove | Fitting::FlatStove, true) => "TURN THE STOVE OFF",
             (Fitting::Fountain, false) => "TURN THE FOUNTAIN ON",
             (Fitting::Fountain, true) => "TURN THE FOUNTAIN OFF",
+            (Fitting::Shower, false) => "TURN THE SHOWER ON",
+            (Fitting::Shower, true) => "TURN THE SHOWER OFF",
             (Fitting::Bath, false) => "RUN A BATH",
             (Fitting::Bath, true) => "LET THE WATER OUT",
-            (Fitting::Fridge, false) => "OPEN THE FRIDGE",
-            (Fitting::Fridge, true) => "CLOSE THE FRIDGE",
+            (Fitting::Fridge | Fitting::FlatFridge, false) => "OPEN THE FRIDGE",
+            (Fitting::Fridge | Fitting::FlatFridge, true) => "CLOSE THE FRIDGE",
         }
     }
 
@@ -87,12 +112,16 @@ impl Fitting {
             Fitting::Fountain => "fountain",
             Fitting::Bath => "bath",
             Fitting::Fridge => "fridge",
+            Fitting::FlatStove => "flat-stove",
+            Fitting::FlatFridge => "flat-fridge",
+            Fitting::FireBowl => "fire-bowl",
+            Fitting::Shower => "shower",
         }
     }
 
     /// Whether it burns.
     pub fn burns(self) -> bool {
-        matches!(self, Fitting::WoodStove | Fitting::FirePit | Fitting::Stove)
+        matches!(self, Fitting::WoodStove | Fitting::FirePit | Fitting::Stove | Fitting::FlatStove | Fitting::FireBowl)
     }
 }
 
