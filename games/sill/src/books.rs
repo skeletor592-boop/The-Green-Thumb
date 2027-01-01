@@ -842,7 +842,7 @@ pub fn describe(item: Item, units: Units, clock: Clock) -> (String, String) {
         }
         Item::Pot(k) => (units.soil(k.litres()), format!("HOLDS {} OF SOIL. {} {}.", units.soil(k.litres()), if k.hangs() { "HANGS FROM A HOOK." } else if k.def().radius > 0.12 { "LARGE POTS STAY DAMP FOR LONGER." } else { "FITS ON ANY SHELF." }, units.size(Vec3::new(k.def().radius * 2.0, k.def().height, k.def().radius * 2.0)))),
         Item::Soil(e) => (format!("{} IN A BAG", units.soil(crate::stock::BAG)), format!("{} A BAG FILLS {:.0} TERRACOTTA POTS.", e.def().more, crate::stock::BAG / PotKind::Terracotta.litres())),
-        Item::Can(CanKind::Hose) => ("FOR THE SPIGOTS IN THE YARD".into(), format!("{}. IT HANGS ON EVERY SPIGOT OUTSIDE, AND FILLS CANS THERE.", CanKind::Hose.def().about)),
+        Item::Can(CanKind::Hose) => ("FOR THE SPIGOTS IN THE YARD".into(), format!("{}. IT FITS EVERY SPIGOT OUTSIDE, AND FILLS CANS THERE.", CanKind::Hose.def().about)),
         Item::Can(k) => (format!("HOLDS {:.1} TIMES THE FIRST ONE", k.def().holds), format!("{}. ONE IS ENOUGH FOR EVERYBODY IN THE HOUSE.", k.def().about)),
         Item::Cure(c) => (format!("KEEPS THEM AWAY FOR {:.0} DAYS", c.def().days), format!("{} KEEPS THEM AWAY FOR {:.0} DAYS. ONE PACKAGE IS FOR ONE POT.", c.def().more, c.def().days)),
         Item::Food(f) => (format!("WORKS FOR {:.0} DAYS", f.def().days), format!("{} WORKS FOR {:.0} DAYS. ONE PACKAGE FEEDS ONE POT.", f.def().more, f.def().days)),

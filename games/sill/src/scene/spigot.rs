@@ -1,7 +1,7 @@
-//! The hose on the spigots in the yard, once it has been bought: rolled up on its hook, joined to the tap, and
-//! in the hand of whoever fills a can with it.
+//! The hose on the spigots in the yard, once it has been bought: joined to the tap and over the can of whoever
+//! fills one with it. While nobody does, nothing of it is seen.
 
-use super::{Folk, Kit, Places, mesh, visible, water::{NOZZLE, Ropes}};
+use super::{Folk, Kit, Places, mesh, visible, water::NOZZLE};
 use crate::{
     cans::{CanKind, HOSE, HOSE_ENDS},
     game::{Game, Home},
@@ -125,9 +125,16 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home:
 /// The parts of the hoses at the spigots, each asked for on its own.
 type Parts<'w, 's> = (Query<'w, 's, (&'static Hung, &'static mut Visibility)>, Query<'w, 's, (&'static Gun, &'static mut Transform)>, Query<'w, 's, (&'static Jet, &'static mut Transform, &'static mut Visibility)>);
 
-/// Hangs them up for whoever has bought one, and lets everybody who fills a can take the nozzle.
+/// Whether a hose that has been taken so far is seen at its spigot. One that is put away is not. (Whoever walks
+/// about with it pulls one of their own behind them: `scene/water.rs`.)
+fn in_use(taken: f32) -> bool {
+    const PUT_BACK: f32 = 0.02;
+    taken > PUT_BACK
+}
+
+/// Brings them out for whoever has bought one, and lets everybody who fills a can take the nozzle.
 #[allow(clippy::too_many_arguments)]
-pub fn hang(time: Res<Time>, home: Res<Home>, game: Res<Game>, folk: Res<Folk>, ropes: Res<Ropes>, mut meshes: ResMut<Assets<Mesh>>, tails: Query<&Tail>, mut parts: ParamSet<Parts>, mut all: Local<Vec<Filling>>) {
+pub fn hang(time: Res<Time>, home: Res<Home>, game: Res<Game>, folk: Res<Folk>, mut meshes: ResMut<Assets<Mesh>>, tails: Query<&Tail>, mut parts: ParamSet<Parts>, mut all: Local<Vec<Filling>>) {
     /// How fast it is taken, and from where on water comes: then it is over the can.
     const FAST: f32 = 5.0;
     const THERE: f32 = 0.93;
@@ -151,10 +158,7 @@ pub fn hang(time: Res<Time>, home: Res<Home>, game: Res<Game>, folk: Res<Folk>, 
         runs[i] = who.is_some() && now.taken > THERE;
     }
     for (Hung(i), mut shown) in &mut parts.p0() {
-        // Whoever walks about with it has it all, unless somebody fills a can here meanwhile.
-        const PUT_BACK: f32 = 0.02;
-        let carried = ropes.0.values().any(|r| r.tap == taps[*i].spout) && all[*i].taken < PUT_BACK;
-        shown.set_if_neq(visible(has && !carried));
+        shown.set_if_neq(visible(has && in_use(all[*i].taken)));
     }
     for (Gun(i), mut at) in &mut parts.p1() {
         let Some(post) = taps[*i].hose else { continue };
@@ -197,6 +201,11 @@ pub fn dry(tap: &Tap, game: &Game, runs: Option<Transform>) -> Option<Transform>
 mod tests {
     use super::*;
     use crate::testing::home;
+
+    #[test]
+    fn a_hose_that_nobody_uses_is_not_seen() {
+        assert!(!in_use(Filling::default().taken) && in_use(0.5) && in_use(1.0));
+    }
 
     /// The nozzle hangs clear of the ground, comes before the tap, and points into the can.
     #[test]

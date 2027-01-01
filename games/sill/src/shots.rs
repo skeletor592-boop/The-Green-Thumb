@@ -423,7 +423,7 @@ fn hoses(g: &mut Game, on: bool) {
     look_from(p, v(3.6, LOW, if on { 19.4 } else { 18.8 }), v(3.6, 0.1, 17.0));
 }
 
-/// A friend stands in the house with what was the hose in their hand: it is seen on its spigot.
+/// A friend stands in the house with what was the hose in their hand: it is put away, and not seen.
 fn hose_home(g: &mut Game) {
     let body = Body { kind: crate::cans::CanKind::Hose as u8, tool: Tool::Water, feet: v(5.5, 0.0, 8.6), ..g.play.body() };
     g.play.others = vec![Person { seat: 1, name: "ROBIN".into(), body, holds: None }];

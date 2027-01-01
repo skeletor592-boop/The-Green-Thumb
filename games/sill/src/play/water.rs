@@ -84,7 +84,7 @@ impl Site {
 }
 
 impl Play {
-    /// The garden hose has been bought, and hangs on the spigots outside.
+    /// The garden hose has been bought, and fits the spigots outside.
     pub fn has_hose(&self) -> bool {
         self.stock.count(Item::Can(CanKind::Hose)) > 0
     }
@@ -99,13 +99,13 @@ impl Play {
         if self.hosing() { SPRAYS } else { super::REACH }
     }
 
-    /// Puts the hose back on its spigot: by hand, and by itself for whoever goes indoors, where it does not
+    /// Puts the hose away: by hand, and by itself for whoever goes indoors, where it does not
     /// reach. Its box in the bar keeps it, for the next time.
     pub(super) fn hang_up(&mut self) {
         self.bar.away = true;
         self.hold();
         self.heard.push(Heard::Choose);
-        self.tell("THE HOSE HANGS ON ITS SPIGOT");
+        self.tell("THE HOSE IS PUT AWAY");
     }
 
     /// Sprays where they look.

@@ -1344,7 +1344,7 @@ impl Play {
         }
         if self.hosing() {
             if self.aim.is_none() && self.at_tap(house).is_some_and(|t| t.hose.is_some()) {
-                self.hint = "HANG THE HOSE UP".into();
+                self.hint = "PUT THE HOSE AWAY".into();
                 if w.used {
                     self.hang_up();
                 }

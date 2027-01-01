@@ -54,9 +54,9 @@ since the last night. Whoever stays up gets to 5:00: then time stops, nothing gr
 sleep. The clock counts 24 hours, or AM and PM (UI SETTINGS).
 
 **Water** (`play/water.rs`, `scene/water.rs`): the garden hose is on the computer under WATER, $25. Once its
-parcel is open it hangs on every spigot outside, joined to the tap (`scene/spigot.rs`): cans are filled with it there, and
-taken along, by the spigot or from the bag, it sprays seven metres far and never runs empty. Whenever it is not in
-somebody's hand it hangs there, and it goes back by itself when they step into the house. Automatic watering is on the computer under WATER, $150 for each house: sprinklers in the
+parcel is open it fits every spigot outside (`scene/spigot.rs`): cans are filled with it there, and
+taken along, by the spigot or from the bag, it sprays seven metres far and never runs empty. While nobody
+uses it, it is not seen, and it is put away by itself when they step into the house. Automatic watering is on the computer under WATER, $150 for each house: sprinklers in the
 beds and a dripper in every pot, at 6 every morning. It can be turned off there. Water costs $1 for ten litres, from
 cans too; the bill comes in the morning, and is never more than there is.
 

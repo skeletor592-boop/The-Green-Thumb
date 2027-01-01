@@ -671,7 +671,7 @@ fn the_hose_waters_from_afar_and_never_runs_empty() {
     go(&mut p, HOLD, 60 * 4);
     assert!(p.pots.iter().rev().take(3).all(|x| x.wet > 0.6), "{:?} {} from {}", p.pots.iter().map(|x| x.wet).collect::<Vec<_>>(), p.hint, p.feet);
     assert!(p.water.meter > 0.0);
-    // It does not go into the house: it is back on its spigot, and stays there until it is taken outside.
+    // It does not go into the house: it is put away, and stays so until it is taken outside.
     let (meter, yard) = (p.water.meter, p.feet);
     p.feet = Vec3::new(4.0, 0.0, 6.0);
     go(&mut p, HOLD, 30);
@@ -922,7 +922,7 @@ fn p_with(p: &mut Play, kind: ShelfKind, h: &House, l: &Light) -> Play {
     p
 }
 
-/// The hose is ordered like everything else, comes in a parcel, and then hangs on the spigots for good.
+/// The hose is ordered like everything else, comes in a parcel, and then fits the spigots for good.
 #[test]
 fn a_hose_has_to_be_bought() {
     let (h, l) = world();
@@ -952,7 +952,7 @@ fn a_hose_has_to_be_bought() {
     go(&mut p, with(Tool::Hands), 1);
     go(&mut p, HOLD, 1);
     assert!(p.hosing(), "{}", p.hint);
-    // And once more at the spigot hangs it up.
+    // And once more at the spigot puts it away.
     go(&mut p, HOLD, 1);
     assert!(p.tool == Tool::Hands && p.pours == Pours::Nothing, "{}", p.hint);
 }
