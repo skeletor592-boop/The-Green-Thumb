@@ -160,7 +160,7 @@ impl Film {
         stage.time = 1.0 + mix(shot.hours[0], shot.hours[1], along) / 24.0;
 
         if (SHOWN..SET_DOWN).contains(&t) {
-            stage.ghost = Some(Ghost { kind: POT, at: SPOT, fits: true });
+            stage.ghost = Some(Ghost { kind: POT, at: SPOT, turn: 0.0, fits: true });
         }
         if now(SET_DOWN) {
             let pot = stage.fresh(POT, SPOT);

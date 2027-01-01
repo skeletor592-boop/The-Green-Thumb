@@ -17,7 +17,7 @@ fn go(p: &mut Play, w: Wish, frames: usize) {
 fn with(tool: Tool) -> Wish {
     Wish { pick: Some(Pick { tool, kind: None }), ..Default::default() }
 }
-const HOLD: Wish = Wish { using: true, used: true, turn: Vec2::ZERO, walk: Vec2::ZERO, hurry: false, crouch: false, pick: None, to_box: None, keep: None, kind_by: 0, snap: false, harvest: false, remove: false, undo: false, lamp: false, faster: false };
+const HOLD: Wish = Wish { using: true, used: true, turn: Vec2::ZERO, walk: Vec2::ZERO, hurry: false, crouch: false, pick: None, to_box: None, keep: None, kind_by: 0, snap: false, rotate: false, harvest: false, remove: false, undo: false, lamp: false, faster: false };
 
 #[test]
 fn from_an_empty_table_to_ripe_tomatoes() {
@@ -779,7 +779,7 @@ fn raised_beds_click_together_and_are_sown_in() {
         for x in [5.6, 7.35] {
             p.feet.x = x;
             look_at(&mut p, Vec3::new(x, LOW, 18.6));
-            go(&mut p, HOLD, 1);
+            go(&mut p, Wish { snap: true, ..HOLD }, 1);
             go(&mut p, Wish::default(), 1);
         }
         assert_eq!(p.shelves.len(), 2, "{rise:?}: {}", p.hint);
@@ -1012,7 +1012,7 @@ fn shades_keep_the_sun_off() {
         look_at(&mut p, Vec3::new(3.6, LOW, 17.9));
         p.take(Pick { tool: Tool::Shelves, kind: ShelfKind::ALL.iter().position(|k| *k == kind) });
         go(&mut p, Wish::default(), 1);
-        go(&mut p, HOLD, 1);
+        go(&mut p, Wish { snap: true, ..HOLD }, 1);
         assert_eq!(p.shelves.len(), 1, "{kind:?}: {}", p.hint);
         let now = p.light_on(&p.pots[0]);
         assert!(now < before * 0.6 && p.pots[0].troubles(now).is_empty(), "{kind:?} {now}");
@@ -1065,4 +1065,96 @@ fn every_fitting_can_be_looked_at_and_turned_on_and_off() {
     p.on.push(Fitting::Bath);
     p.step(&Wish::default(), &home.house, &home.light, FILLS * 0.5);
     assert!(p.bath > 0.4 && p.bath < 0.6);
+}
+
+/// Before the bare south side of a wall in the house, whose face is at this `z`, with everything in the bag.
+const WALL: f32 = 10.1;
+fn before_a_wall(tool: Tool, kind: usize) -> Play {
+    let (h, l) = world();
+    let mut p = Play::garden_house(h, l);
+    p.stock = crate::stock::Stock::plenty();
+    p.feet = Vec3::new(12.0, 0.0, 12.1);
+    go(&mut p, Wish { pick: Some(Pick { tool, kind: Some(kind) }), ..Default::default() }, 1);
+    p
+}
+
+#[test]
+fn a_pot_goes_where_one_looks_or_snaps_to_the_wall() {
+    let (free, close) = (Vec3::new(12.03, 0.0, WALL + 1.03), Vec3::new(12.03, 0.0, WALL + 0.06));
+    let look = |p: &mut Play, at: Vec3, snap: bool| {
+        look_at(p, at);
+        go(p, Wish { snap, ..Default::default() }, 1);
+    };
+    let mut p = before_a_wall(Tool::Pots, 0);
+    look(&mut p, free, false);
+    assert!(p.ghost.is_some_and(|g| g.fits && g.at.distance(free) < 0.01), "{:?} {}", p.ghost, p.hint);
+    // Into the wall: not without snapping, and beside it with that.
+    look(&mut p, close, false);
+    assert!(p.ghost.is_some_and(|g| !g.fits && g.at.distance(close) < 0.01) && p.hint.contains("WALL"), "{:?} {}", p.ghost, p.hint);
+    let many = p.pots.len();
+    go(&mut p, HOLD, 1);
+    assert_eq!(p.pots.len(), many);
+    look(&mut p, close, true);
+    assert!(p.ghost.is_some_and(|g| g.fits && g.at.z > WALL + g.kind.def().radius), "{:?} {}", p.ghost, p.hint);
+    // The same for the wall itself: only what snaps goes to its foot.
+    let wall = Vec3::new(12.03, 1.2, WALL);
+    look(&mut p, wall, false);
+    assert!(p.ghost.is_none() && p.hint.contains("STAND ON"), "{}", p.hint);
+    look(&mut p, wall, true);
+    assert!(p.ghost.is_some_and(|g| g.fits), "{}", p.hint);
+}
+
+#[test]
+fn what_is_put_down_can_be_turned_first() {
+    use std::f32::consts::FRAC_PI_4;
+    let turn = |p: &mut Play, snap: bool| go(p, Wish { rotate: true, snap, ..Default::default() }, 1);
+    // A new pot, as it then stands there.
+    let mut p = before_a_wall(Tool::Pots, 0);
+    look_at(&mut p, Vec3::new(12.0, 0.0, WALL + 1.0));
+    go(&mut p, Wish::default(), 1);
+    assert!(p.places());
+    turn(&mut p, true);
+    turn(&mut p, true);
+    assert!(p.ghost.is_some_and(|g| (g.turn - 2.0 * FRAC_PI_4).abs() < 1e-4));
+    go(&mut p, HOLD, 1);
+    assert!(p.pots.last().is_some_and(|x| (x.turn - 2.0 * FRAC_PI_4).abs() < 1e-4) && p.acts.iter().any(|a| matches!(a, Act::Put { turn, .. } if *turn > 1.0)));
+    // One that is carried.
+    let at = p.pots.last().expect("a pot").at;
+    look_at(&mut p, at + Vec3::Y * 0.1);
+    go(&mut p, with(Tool::Hands), 1);
+    assert!(!p.places());
+    go(&mut p, HOLD, 1);
+    turn(&mut p, true);
+    assert!(p.places() && p.carried.as_ref().is_some_and(|c| (c.pot.turn - 3.0 * FRAC_PI_4).abs() < 1e-4));
+    // Furniture, about its own middle; with another kind in the hand all begins anew.
+    let kind = |k: ShelfKind| ShelfKind::ALL.iter().position(|x| *x == k).expect("a kind");
+    let mut p = before_a_wall(Tool::Shelves, kind(ShelfKind::Bench));
+    look_at(&mut p, Vec3::new(12.0, 0.0, WALL + 1.0));
+    go(&mut p, Wish::default(), 1);
+    let middle = |p: &Play| p.shelf_ghost.map(|g| { let (lo, hi) = g.kind.hull(g.at, g.turn); ((lo + hi) * 0.5, g.turn) }).expect("one");
+    let (was, way) = middle(&p);
+    turn(&mut p, false);
+    let now = middle(&p);
+    assert!(now.1 == (way + 1) % 4 && now.0.distance(was) < 0.01, "{was} {now:?} {}", p.hint);
+    go(&mut p, Wish { pick: Some(Pick { tool: Tool::Shelves, kind: Some(kind(ShelfKind::Stand)) }), ..Default::default() }, 1);
+    assert_eq!(p.quarters(), 0);
+    // What hangs on a wall faces the room, and hangs where one looks with and without snapping.
+    let mut p = before_a_wall(Tool::Shelves, kind(ShelfKind::SmallWall));
+    let to = Vec3::new(12.03, 1.47, WALL);
+    look_at(&mut p, to);
+    go(&mut p, Wish::default(), 1);
+    assert!(!p.places() && p.shelf_ghost.is_some_and(|g| g.fits && g.at.distance(to) < 0.05), "{:?} {}", p.shelf_ghost, p.hint);
+}
+
+#[test]
+fn furniture_does_not_go_into_a_wall() {
+    let bench = ShelfKind::ALL.iter().position(|k| *k == ShelfKind::Bench).expect("one");
+    let mut p = before_a_wall(Tool::Shelves, bench);
+    look_at(&mut p, Vec3::new(12.0, 0.0, WALL + 0.05));
+    go(&mut p, Wish::default(), 1);
+    assert!(p.shelf_ghost.is_some_and(|g| !g.fits) && p.hint.contains("WALL"), "{:?} {}", p.shelf_ghost, p.hint);
+    for rotate in [false, true] {
+        go(&mut p, Wish { snap: true, rotate, ..Default::default() }, 1);
+        assert!(p.shelf_ghost.is_some_and(|g| g.fits && g.kind.hull(g.at, g.turn).0.z > WALL - 0.01), "{rotate}: {:?} {}", p.shelf_ghost, p.hint);
+    }
 }

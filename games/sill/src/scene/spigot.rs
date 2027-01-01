@@ -214,6 +214,7 @@ mod tests {
         assert_eq!(taps.len(), 3, "two at the house and one at the cabin");
         for tap in taps {
             let post = tap.hose.expect("a post");
+            assert!(post.distance(tap.spout) < 0.5, "its tap is on it, in both yards: {post} {}", tap.spout);
             for own in [false, true] {
                 for i in 0..=10 {
                     let at = swings(tap, post, i as f32 / 10.0, own);

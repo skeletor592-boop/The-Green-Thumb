@@ -129,8 +129,13 @@ const SCENES: &[Scene] = &[
     ("sow_raised", |g| { raised_beds(g); g.play.lens = None; has(g, Tool::Seeds, 0.5); look_from(&mut g.play, v(5.4, LOW, 19.1), v(5.0, 0.0, 18.0)) }, false),
     ("bag_days", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 1, 12); if let Some(b) = &mut g.bag { b.sort_by(Some(By::Days)) } }, false),
     ("bag_light", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 1, 12); if let Some(b) = &mut g.bag { b.sort_by(Some(By::Light)) } }, false),
-    ("shop_light", |g| { reads(g, Book::Computer, 1, 0); g.click = Some(Click::Sort(Some(By::Light))) }, false),
+    ("shop_light", |g| { reads(g, Book::Computer, 1, 0); if let Some(b) = &mut g.book { b.sort_by(Some(By::Light)) } }, false),
     ("shop_price", |g| { reads(g, Book::Computer, 1, 0); g.click = Some(Click::Sort(Some(By::Price))) }, false),
+    ("spigot_cabin", |g| cabin_spigot(g, Tool::Hands), false),
+    ("spigot_cabin_fill", |g| cabin_spigot(g, Tool::Water), true),
+    ("rotate_pot", |g| { has(g, Tool::Pots, 0.0); g.play.pot_turn = 0.5; look_from(&mut g.play, v(12.0, 0.0, 12.1), v(12.0, 0.0, 11.0)) }, false),
+    ("rotate_shelf", |g| places(g, ShelfKind::Tall, 1, v(12.0, 0.0, 12.4), v(12.0, 0.0, 11.0)), false),
+    ("rotate_wall", |g| places(g, ShelfKind::Tall, 0, v(12.0, 0.0, 12.1), v(12.0, 0.0, 10.15)), false),
     ("bag_beds", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 10, 12) }, false),
     ("shop_beds", |g| reads(g, Book::Computer, 10, 1), false),
     ("shop_hydro", |g| reads(g, Book::Computer, 11, 1), false),
@@ -411,6 +416,23 @@ fn spigot(g: &mut Game, hose: bool, fills: bool) {
         g.play.stock.add(Item::Can(crate::cans::CanKind::Hose), 1);
     }
     look_from(&mut g.play, v(5.5, LOW, 14.75), v(5.5, 0.15, 13.85));
+}
+
+/// The same by the cabin.
+fn cabin_spigot(g: &mut Game, tool: Tool) {
+    has(g, tool, 0.4);
+    g.play.stock.add(Item::Can(crate::cans::CanKind::Hose), 1);
+    let post = crate::house::CABIN + v(9.75, 0.0, 7.2);
+    look_from(&mut g.play, post + v(0.0, LOW, 1.05), post + v(0.0, 0.15, 0.13));
+}
+
+/// Something large in the hand, turned so often, where it would go without snapping.
+fn places(g: &mut Game, kind: ShelfKind, quarters: u8, from: Vec3, to: Vec3) {
+    g.play.stock = Stock::plenty();
+    let i = ShelfKind::ALL.iter().position(|k| *k == kind).unwrap_or(0);
+    g.play.take(Pick { tool: Tool::Shelves, kind: Some(i) });
+    g.play.shelf_turn = (i, quarters);
+    look_from(&mut g.play, from, to);
 }
 
 /// In the yard with the hose, before a few pots.

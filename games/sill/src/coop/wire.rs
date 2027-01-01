@@ -285,7 +285,7 @@ impl Reader<'_> {
     }
     fn act(&mut self) -> Option<Act> {
         Some(match self.u8()? {
-            0 => Act::Put { id: self.u32()?, kind: PotKind::numbered(self.u8()?)?, at: self.at()? },
+            0 => Act::Put { id: self.u32()?, kind: PotKind::numbered(self.u8()?)?, at: self.at()?, turn: self.share(TAU)? },
             1 => Act::Soil { id: self.u32()?, earth: self.one(&Earth::ALL)?, by: self.f32()? },
             2 => Act::Water { id: self.u32()?, by: self.f32()? },
             3 => Act::Sow { id: self.u32()?, species: self.one(&Species::ALL)?, seed: self.u32()? },
@@ -326,7 +326,7 @@ impl Says {
                 p.u8(2).u32(*seq).u16(acts.len() as u16);
                 for act in acts {
                     match act {
-                        Act::Put { id, kind, at } => p.u8(0).u32(*id).u8(kind.number()).at(*at),
+                        Act::Put { id, kind, at, turn } => p.u8(0).u32(*id).u8(kind.number()).at(*at).share(*turn, TAU),
                         Act::Soil { id, earth, by } => p.u8(1).u32(*id).u8(place(&Earth::ALL, earth)).f32(*by),
                         Act::Water { id, by } => p.u8(2).u32(*id).f32(*by),
                         Act::Sow { id, species, seed } => p.u8(3).u32(*id).u8(place(&Species::ALL, species)).u32(*seed),

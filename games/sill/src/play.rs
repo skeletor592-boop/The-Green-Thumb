@@ -156,8 +156,10 @@ pub struct Wish {
     pub keep: Option<(usize, Pick)>,
     /// The next kind of pot or seed (1), or the one before (-1).
     pub kind_by: i32,
-    /// What is put down lines up in rows, and turns by eighths.
+    /// What is put down lines up in rows, and turns by eighths. Without that it goes just where one looks.
     pub snap: bool,
+    /// What is about to be put down turns once.
+    pub rotate: bool,
     pub harvest: bool,
     pub remove: bool,
     pub undo: bool,
@@ -358,6 +360,8 @@ pub struct ShelfGhost {
 pub struct Ghost {
     pub kind: PotKind,
     pub at: Vec3,
+    /// Radians it is turned about the vertical.
+    pub turn: f32,
     pub fits: bool,
 }
 
@@ -437,6 +441,10 @@ pub struct Play {
     /// What shelves and parcels are in the way of, and whose number each box has.
     built: Vec<(u32, Solid)>,
     pub shelf_ghost: Option<ShelfGhost>,
+    /// How a new pot is turned, in radians.
+    pub(crate) pot_turn: f32,
+    /// Which kind of shelf was turned by hand, and by how many quarters.
+    pub(crate) shelf_turn: (usize, u8),
     /// The shelf looked at, and whatever else can be used.
     pub aim_shelf: Option<u32>,
     pub thing: Option<Thing>,
@@ -643,6 +651,26 @@ fn snapped(x: f32) -> f32 {
     (x / GRID).round() * GRID
 }
 
+/// The next way round for a pot: to the next eighth, or by a little.
+fn turned(turn: f32, by: i32, snap: bool) -> f32 {
+    use std::f32::consts::TAU;
+    const NOTCH: f32 = TAU / 24.0;
+    const EIGHTH: f32 = TAU / 8.0;
+    let to = if snap { ((turn / EIGHTH).round() + by as f32) * EIGHTH } else { turn + NOTCH * by as f32 };
+    to.rem_euclid(TAU)
+}
+
+/// Metres that something may be moved off what it touches, where it is to stand just where one looks.
+const SLACK: f32 = 0.02;
+
+/// Why there is no room for something between two corners.
+fn no_room(lo: Vec3, hi: Vec3, house: &House) -> &'static str {
+    /// What is as high as that is a wall.
+    const WALL: f32 = 1.5;
+    let wall = house.solids.iter().any(|s| !s.flat && s.hi.y - s.lo.y > WALL && lo.cmplt(s.hi).all() && hi.cmpgt(s.lo).all());
+    if wall { "IT WOULD GO INTO THE WALL" } else { "NO ROOM HERE" }
+}
+
 /// Plants that drink less than this store water, and mind drought little and wet feet a lot.
 const TOUGH: f32 = 0.5;
 
@@ -654,7 +682,7 @@ impl Play {
             pots: Vec::new(), carried: None, time: 1.0 + 9.5 / 24.0, speed: 0, still: false, can: 1.0, lamps: Vec::new(),
             feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, going: Vec2::ZERO, paces: 0.0,
             units: Default::default(), clock: Default::default(), told_late: false, bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), notices: Notices::default(), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
-            stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, aim_shelf: None, thing: None, called: None, typing: false,
+            stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, pot_turn: 0.0, shelf_turn: (0, 0), aim_shelf: None, thing: None, called: None, typing: false,
             deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, nights: 0, tally: Tally::default(), mode: Mode::Free, tale: Tale::default(), done: Done::default(), on: Vec::new(), bath: 0.0, counted: None, seat: 0, owns_house: true, trip: None, water: Water::default(), dawn: None,
         }
     }
@@ -997,8 +1025,31 @@ impl Play {
         if at.y < -0.01 { at.with_y(house.ground(at)) } else { at }
     }
 
-    /// Where a pot of a kind would stand if it were put where the player looks, or why not.
-    fn spot(&self, kind: PotKind, house: &House) -> Result<Vec3, &'static str> {
+    /// Something is about to be put down, and can be turned. (Not while something else is looked at that could
+    /// be taken away, and there is no room for what is in the hand.)
+    pub fn places(&self) -> bool {
+        let aims = self.aim.is_some() || self.aim_shelf.is_some();
+        self.carried.is_some() || match self.tool {
+            Tool::Pots => self.ghost.is_some_and(|g| g.fits || !aims),
+            Tool::Shelves => self.shelf_ghost.is_some_and(|g| g.kind.turns() && (g.fits || !aims)),
+            _ => false,
+        }
+    }
+
+    /// Where something in a place would stand. What snaps is moved off whatever it touches; without that it
+    /// stands there, or not at all.
+    fn stands(&self, kind: PotKind, at: Vec3, snap: bool, house: &House) -> Result<Vec3, &'static str> {
+        let to = self.fits(kind, at, house)?;
+        if snap || to.with_y(0.0).distance(at.with_y(0.0)) < SLACK {
+            return Ok(to);
+        }
+        let (r, high) = (kind.def().radius, kind.def().height);
+        Err(no_room(at - Vec3::new(r, 0.0, r), at + Vec3::new(r, high, r), house))
+    }
+
+    /// Where a pot of a kind would stand if it were put where the player looks, or why not. One that snaps
+    /// goes to the foot of a wall that is looked at.
+    fn spot(&self, kind: PotKind, snap: bool, house: &House) -> Result<Vec3, &'static str> {
         if kind.hangs() {
             return self.hook_spot(house);
         }
@@ -1008,6 +1059,9 @@ impl Play {
         }
         if hit.normal.y < -0.5 {
             return Err("LOOK AT SOMETHING IT CAN STAND ON");
+        }
+        if !snap {
+            return Err("LOOK AT WHAT IT SHOULD STAND ON");
         }
         // Against a wall: at the foot of it.
         let out = hit.at + hit.normal * (kind.def().radius + 0.02);
@@ -1222,12 +1276,16 @@ impl Play {
                 self.press_box(to);
             }
         }
-        if let Some(c) = self.carried.as_mut().filter(|_| w.kind_by != 0) {
-            /// Radians for one notch of the wheel.
-            const NOTCH: f32 = std::f32::consts::TAU / 24.0;
-            const EIGHTH: f32 = std::f32::consts::TAU / 8.0;
-            let to = if w.snap { ((c.pot.turn / EIGHTH).round() + w.kind_by as f32) * EIGHTH } else { c.pot.turn + NOTCH * w.kind_by as f32 };
-            c.pot.turn = to.rem_euclid(std::f32::consts::TAU);
+        let by = if w.rotate { 1 } else { w.kind_by };
+        if let Some(c) = self.carried.as_mut().filter(|_| by != 0) {
+            c.pot.turn = turned(c.pot.turn, by, w.snap);
+            self.heard.push(Heard::Choose);
+        } else if w.rotate {
+            match self.tool {
+                Tool::Pots => self.pot_turn = turned(self.pot_turn, 1, w.snap),
+                Tool::Shelves => self.shelf_turn = (self.shelf_kind, (self.quarters() + 1) % 4),
+                _ => return,
+            }
             self.heard.push(Heard::Choose);
         } else if w.kind_by != 0 {
             self.go_to_box(wrap(self.bar.at, w.kind_by, BOXES));
@@ -1268,19 +1326,20 @@ impl Play {
             }
             return;
         }
-        let place = self.spot(kind, house).map(|at| if w.snap { self.in_row(kind, at, house) } else { at }).map(|at| (at, self.fits(kind, at, house)));
+        let place = self.spot(kind, w.snap, house).map(|at| if w.snap { self.in_row(kind, at, house) } else { at }).map(|at| (at, self.stands(kind, at, w.snap, house)));
+        let turn = self.carried.as_ref().map_or(self.pot_turn, |c| c.pot.turn);
         let fits = match place {
             Err(why) => {
                 self.hint = why.into();
                 None
             }
             Ok((at, Err(why))) => {
-                self.ghost = Some(Ghost { kind, at, fits: false });
+                self.ghost = Some(Ghost { kind, at, turn, fits: false });
                 self.hint = why.into();
                 None
             }
             Ok((_, Ok(at))) => {
-                self.ghost = Some(Ghost { kind, at, fits: true });
+                self.ghost = Some(Ghost { kind, at, turn, fits: true });
                 self.hint = if self.carried.is_some() { if kind.hangs() { "HANG IT HERE" } else { "PUT IT DOWN HERE" }.into() } else { format!("{} THE {} HERE", if kind.hangs() { "HANG" } else { "PUT" }, kind.def().name) };
                 self.aim = None;
                 Some(at)
@@ -1298,8 +1357,8 @@ impl Play {
             None if self.pots.len() >= MOST_POTS => return self.tell("THE HOUSE IS FULL OF POTS"),
             None => {
                 self.stock.take(Item::Pot(kind));
-                let pot = self.fresh(kind, at);
-                self.acts.push(Act::Put { id: pot.id, kind, at: rounded(at) });
+                let pot = Pot { turn, ..self.fresh(kind, at) };
+                self.acts.push(Act::Put { id: pot.id, kind, at: rounded(at), turn });
                 pot
             }
         };
@@ -1315,8 +1374,8 @@ impl Play {
         let at = if w.snap { self.in_row(kind, at, house) } else { at };
         let name = species.def().name;
         let seeds = self.stock.count(Item::Seeds(species));
-        let place = if seeds == 0 { Err(format!("NO {name} SEEDS LEFT: ORDER SOME ON THE COMPUTER")) } else if self.pots.len() >= MOST_POTS { Err("THERE IS NO ROOM FOR MORE PLANTS".into()) } else { self.fits(kind, at, house).map_err(String::from) };
-        self.ghost = Some(Ghost { kind, at: *place.as_ref().unwrap_or(&at), fits: place.is_ok() });
+        let place = if seeds == 0 { Err(format!("NO {name} SEEDS LEFT: ORDER SOME ON THE COMPUTER")) } else if self.pots.len() >= MOST_POTS { Err("THERE IS NO ROOM FOR MORE PLANTS".into()) } else { self.stands(kind, at, w.snap, house).map_err(String::from) };
+        self.ghost = Some(Ghost { kind, at: *place.as_ref().unwrap_or(&at), turn: 0.0, fits: place.is_ok() });
         self.hint = match &place {
             Ok(_) => format!("SOW {name} HERE{}", self.stock.left(Item::Seeds(species))),
             Err(why) => why.clone(),

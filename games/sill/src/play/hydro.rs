@@ -53,7 +53,7 @@ impl Play {
             Some(at) => Ok(at),
         };
         if let Some(at) = at {
-            self.ghost = Some(Ghost { kind, at, fits: place.is_ok() });
+            self.ghost = Some(Ghost { kind, at, turn: 0.0, fits: place.is_ok() });
         }
         self.hint = match &place {
             Ok(_) => format!("SOW {name} HERE{}", self.stock.left(Item::Seeds(species))),
@@ -76,7 +76,7 @@ impl Play {
         let mut pot = self.fresh(kind, at);
         let seed = pot.id.wrapping_mul(977) + (self.time * 1000.0) as u32 % 9973;
         (pot.soil, pot.wet, pot.plant) = (1.0, wet, Some(Plant::new(species, 0.0, seed)));
-        self.acts.push(Act::Put { id: pot.id, kind, at: rounded(at) });
+        self.acts.push(Act::Put { id: pot.id, kind, at: rounded(at), turn: 0.0 });
         self.acts.push(Act::Sow { id: pot.id, species, seed });
         self.sown();
         self.stock.take(Item::Seeds(species));

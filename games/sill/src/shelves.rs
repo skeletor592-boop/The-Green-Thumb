@@ -539,6 +539,11 @@ impl ShelfKind {
     }
 
     /// The box about all of it.
+    /// Whether it can be turned by hand. What hangs on a wall or before a window faces the room.
+    pub fn turns(self) -> bool {
+        self.def().mount != Mount::Wall
+    }
+
     pub fn hull(self, at: Vec3, turn: u8) -> (Vec3, Vec3) {
         let s = self.def().size;
         let (low, high) = if matches!(self.def().mount, Mount::Floor | Mount::Ground) { (0.0, s.y) } else { (-s.y, 0.0) };

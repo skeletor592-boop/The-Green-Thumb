@@ -163,6 +163,9 @@ pub fn say(says: Says, g: &Game) -> String {
             // What is carried is turned with what goes along the boxes at other times.
             let along = if g.pad { format!("{} {}", g.prompt(Do::LastKind), g.prompt(Do::NextKind)) } else { "WHEEL".into() };
             all.push((along, if p.carried.is_some() { "TURN THE POT" } else { "NEXT BOX" }));
+            if p.places() {
+                all.push((g.prompt(Do::Rotate), "ROTATE"));
+            }
             let others = [(Do::Guide, "PLANT GUIDE"), (Do::Notices, "NOTIFICATIONS"), (Do::Harvest, "HARVEST"), (Do::Remove, "REMOVE"), (Do::Undo, "UNDO"), (Do::Snap, if g.settings.snap { "SNAP IS ON" } else { "SNAP IS OFF" }), (Do::Lamp, "LAMP"), (Do::Faster, "TIME")];
             all.extend(others.into_iter().filter(|x| !g.pad || g.settings.binds.pad(x.0).is_some()).map(|(what, word)| (g.prompt(what), word)));
             all.push((if g.pad { "START" } else { "ESC" }.into(), "MENU"));

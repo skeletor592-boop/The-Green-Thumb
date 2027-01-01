@@ -221,7 +221,7 @@ fn nonsense_from_outside_does_no_harm() {
     let mut d = Dice::new(99);
     let t = Table::new(1);
     let whole = Hears::World(t.hosting.world(1, "host", &t.host)).write();
-    let acts = Says::Acts { seq: 1, acts: vec![Act::Put { id: 5, kind: PotKind::Blue, at: Vec3::ONE }, Act::RestorePot(t.host.pots[0].clone()), Act::Lamp(Room::Kitchen, true)] }.write();
+    let acts = Says::Acts { seq: 1, acts: vec![Act::Put { id: 5, kind: PotKind::Blue, at: Vec3::ONE, turn: 0.0 }, Act::RestorePot(t.host.pots[0].clone()), Act::Lamp(Room::Kitchen, true)] }.write();
     let (house, light) = (t.house, t.light);
     let mut play = Play::garden_house(house, light);
     for i in 0..60_000 {

@@ -103,6 +103,9 @@ pub fn read(
     w.kind_by = one(wheel < 0.0 || hit(Do::NextKind), wheel > 0.0 || hit(Do::LastKind));
     (w.harvest, w.remove, w.undo) = (hit(Do::Harvest), hit(Do::Remove), hit(Do::Undo));
     (w.lamp, w.faster) = (hit(Do::Lamp), hit(Do::Faster));
+    w.rotate = hit(Do::Rotate) && game.play.places();
+    // One button of a controller is for both.
+    w.remove &= !w.rotate;
     // What was pressed to take something is let go of before it does anything else.
     *let_go &= w.using;
     if *let_go {

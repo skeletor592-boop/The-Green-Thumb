@@ -645,7 +645,7 @@ fn ghosts(game: Res<Game>, kit: Res<Kit>, mut all: Query<(&GhostOf, &mut Transfo
             continue;
         };
         shown.set_if_neq(Visibility::Inherited);
-        at.translation = g.at;
+        *at = Transform::from_translation(g.at).with_rotation(Quat::from_rotation_y(g.turn));
         tint(&kit, g.fits, parts, &mut looks);
     }
 }

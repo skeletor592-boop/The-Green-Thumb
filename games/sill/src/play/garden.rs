@@ -47,8 +47,8 @@ impl Play {
         let Some(at) = hit.map(|h| Self::level(h.at, house)).filter(|at| self.takes_root(*at, house)) else { return false };
         let (kind, name) = (PotKind::Tree, species.def().name);
         let at = if w.snap { self.in_row(kind, at, house) } else { at };
-        let place = self.fits(kind, at, house);
-        self.ghost = Some(Ghost { kind, at: place.unwrap_or(at), fits: place.is_ok() });
+        let place = self.stands(kind, at, w.snap, house);
+        self.ghost = Some(Ghost { kind, at: place.unwrap_or(at), turn: 0.0, fits: place.is_ok() });
         self.hint = place.map_or_else(String::from, |_| format!("PLANT THE {name} HERE"));
         if !w.used {
             return true;

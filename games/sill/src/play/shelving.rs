@@ -1,6 +1,6 @@
 //! Putting up shelves, hooks, lights, shades, raised beds and water systems, and taking them down again.
 
-use super::{Act, Deed, HIGH, Heard, Item, Play, REACH, ShelfGhost, Wish, snapped};
+use super::{Act, Deed, HIGH, Heard, Item, Play, REACH, ShelfGhost, Wish, SLACK, no_room, snapped};
 use crate::{coop::rounded, house::{House, LOW, Site}, plants::PotKind, shelves::{Family, Mount, Shelf, ShelfKind, front, turn_to}};
 use glam::{Vec2, Vec3};
 
@@ -112,15 +112,22 @@ impl Play {
         at + best
     }
 
-    /// Where a shelf would go if it were put where the player looks, and how it would be turned.
-    fn shelf_spot(&self, kind: ShelfKind, house: &House) -> Result<(Vec3, u8), &'static str> {
+    /// By how many quarters the one in the hand was turned.
+    pub(super) fn quarters(&self) -> u8 {
+        if self.shelf_turn.0 == self.shelf_kind && ShelfKind::ALL[self.shelf_kind].turns() { self.shelf_turn.1 } else { 0 }
+    }
+
+    /// Where a shelf would go if it were put where the player looks, and how it would be turned. One that
+    /// snaps goes right against a wall that is near.
+    fn shelf_spot(&self, kind: ShelfKind, snap: bool, house: &House) -> Result<(Vec3, u8), &'static str> {
         const LEVEL: f32 = 0.5;
         let hit = self.cast(house, self.eye(), self.ahead(), REACH + 0.4);
         let mount = kind.def().mount;
+        let turned = |way: Vec3| (turn_to(way) + self.quarters()) % 4;
         if mount == Mount::Ceiling {
             let hit = hit.filter(|h| h.normal.y < -LEVEL && h.at.y > HIGH - 0.1).ok_or("LOOK UP AND FIX IT TO THE CEILING")?;
             // Across the way one looks, about the place that is looked at.
-            let turn = turn_to((self.eye() - hit.at).with_y(0.0));
+            let turn = turned((self.eye() - hit.at).with_y(0.0));
             return Ok((hit.at - front(turn) * kind.def().size.z * 0.5, turn));
         }
         if kind.def().family == Family::Shades {
@@ -135,10 +142,19 @@ impl Play {
         }
         let hit = hit.ok_or("LOOK AT THE FLOOR NEARBY")?;
         let deep = kind.def().size.z;
+        // Right against a wall, with whichever side is turned to it.
+        let half = if self.quarters().is_multiple_of(2) { deep } else { kind.def().size.x } * 0.5;
+        let beside = |wall: Vec3, out: Vec3, y: f32| {
+            let turn = turned(out);
+            ((wall + out * (GAP + half) - front(turn) * deep * 0.5).with_y(y), turn)
+        };
         if hit.normal.y.abs() < LEVEL {
+            if !snap {
+                return Err("LOOK AT WHAT IT SHOULD STAND ON");
+            }
             // At the foot of the wall.
             let y = if mount == Mount::Ground { base(hit.at + hit.normal * 0.1) } else { 0.0 };
-            return Ok(((hit.at + hit.normal * GAP).with_y(y), turn_to(hit.normal)));
+            return Ok(beside(hit.at, hit.normal, y));
         }
         let y = if mount == Mount::Ground { base(hit.at) } else { 0.0 };
         if hit.at.y < -0.05 && mount == Mount::Floor {
@@ -147,12 +163,12 @@ impl Play {
         if hit.normal.y < 0.0 || hit.at.y > 0.05 {
             return Err(if mount == Mount::Floor { "IT STANDS ON THE FLOOR" } else { "LOOK AT THE GROUND BESIDE IT" });
         }
-        let turn = turn_to((self.eye() - hit.at).with_y(0.0));
-        let back = hit.at.with_y(y) - front(turn) * deep * 0.5;
+        let way = front(turn_to((self.eye() - hit.at).with_y(0.0)));
         // Near a wall, right against it.
         const NEAR: f32 = 0.35;
-        let wall = self.cast(house, hit.at.with_y(0.3), -front(turn), deep * 0.5 + NEAR).filter(|h| h.normal.dot(front(turn)) > LEVEL);
-        Ok((wall.map_or(back, |h| (h.at + h.normal * GAP).with_y(y)), turn))
+        let wall = self.cast(house, hit.at.with_y(0.3), -way, half + NEAR).filter(|h| snap && h.normal.dot(way) > LEVEL);
+        let turn = turned(way);
+        Ok(wall.map_or(((hit.at - front(turn) * deep * 0.5).with_y(y), turn), |h| beside(h.at, way, y)))
     }
 
     /// Over the window that is looked at, or that has most of it: in its middle, or anywhere along a wide one.
@@ -182,7 +198,7 @@ impl Play {
     /// Over whatever is looked at: what shades the yard may stand about beds and pots.
     fn ground_spot(&self, kind: ShelfKind, hit: Option<Vec3>) -> Result<(Vec3, u8), &'static str> {
         let at = hit.ok_or("LOOK AT THE GROUND NEARBY")?;
-        let turn = turn_to((self.eye() - at).with_y(0.0));
+        let turn = (turn_to((self.eye() - at).with_y(0.0)) + self.quarters()) % 4;
         Ok((at.with_y(base(at)) - front(turn) * kind.def().size.z * 0.5, turn))
     }
 
@@ -288,8 +304,12 @@ impl Play {
         } else if self.shelves.len() >= MOST_SHELVES {
             Err("THERE IS NO MORE ROOM FOR SUCH THINGS".into())
         } else {
-            self.shelf_spot(kind, house).map(|(at, turn)| (if w.snap { in_line(kind, at, turn) } else { at }, turn)).map(|(at, turn)| (self.beside_others(kind, at, turn), turn)).map_err(String::from).and_then(|(at, turn)| {
-                let fits = self.shelf_fits(kind, at, turn, house);
+            self.shelf_spot(kind, w.snap, house).map(|(at, turn)| (if w.snap { in_line(kind, at, turn) } else { at }, turn)).map(|(at, turn)| (if w.snap { self.beside_others(kind, at, turn) } else { at }, turn)).map_err(String::from).and_then(|(at, turn)| {
+                // (Without snapping it goes where one looks, or not at all.)
+                let fits = self.shelf_fits(kind, at, turn, house).and_then(|to| {
+                    let (lo, hi) = kind.hull(at, turn);
+                    if w.snap || to.distance(at) < SLACK { Ok(to) } else { Err(no_room(lo, hi, house)) }
+                });
                 self.shelf_ghost = Some(ShelfGhost { kind, at: fits.unwrap_or(at), turn, fits: fits.is_ok() });
                 fits.map(|at| (rounded(at), turn)).map_err(String::from)
             })

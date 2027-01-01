@@ -437,6 +437,7 @@ impl House {
         }
         for t in &mut self.taps {
             (t.lo, t.hi, t.spout, t.stand) = (t.lo + by, t.hi + by, t.spout + by, t.stand + by);
+            t.hose = t.hose.map(|post| post + by);
         }
         for b in self.computers.iter_mut().chain(&mut self.beds).chain(&mut self.racks) {
             *b = (b.0 + by, b.1 + by);

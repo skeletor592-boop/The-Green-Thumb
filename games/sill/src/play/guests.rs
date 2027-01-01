@@ -57,10 +57,10 @@ impl Play {
         let taken = |p: &Self, id: u32| there(p, id).is_some() || p.lifted.iter().any(|l| l.1.id == id) || p.carried.as_ref().is_some_and(|c| c.pot.id == id);
         let part = |x: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
         match act {
-            Act::Put { id, kind, at } => {
+            Act::Put { id, kind, at, turn } => {
                 if id >> SEAT_SHIFT == seat as u32 && !taken(self, id) && kind != PotKind::Tree && self.pots.len() < MOST_POTS && let Some(at) = self.fits(kind, at, house).ok().filter(|to| to.distance(at) < NEAR) && self.stock.take(Item::Pot(kind)) {
                     let (soil, wet) = if kind.rooted() { (1.0, FRESH_EARTH) } else { (0.0, 0.0) };
-                    self.stand(Pot { id, kind, at, turn: 0.0, soil, mix: Mix::default(), wet, plant: None, fed: None, light: 0.0, toward: Vec3::Z }, house, light);
+                    self.stand(Pot { id, kind, at, turn, soil, mix: Mix::default(), wet, plant: None, fed: None, light: 0.0, toward: Vec3::Z }, house, light);
                 }
             }
             Act::Soil { id, earth, by } => {

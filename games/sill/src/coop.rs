@@ -22,7 +22,7 @@ mod wire;
 pub use wire::rounded;
 
 /// Both sides must speak the same. Raise it whenever a message changes.
-pub const VERSION: u16 = 9;
+pub const VERSION: u16 = 10;
 /// With the host.
 pub const MOST_PEOPLE: usize = 4;
 /// Letters of a name.
@@ -33,7 +33,7 @@ pub const SEAT_SHIFT: u32 = 24;
 /// Something done to the house.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
-    Put { id: u32, kind: PotKind, at: Vec3 },
+    Put { id: u32, kind: PotKind, at: Vec3, turn: f32 },
     Soil { id: u32, earth: Earth, by: f32 },
     /// Into a pot, or into the tank of a water system.
     Water { id: u32, by: f32 },
