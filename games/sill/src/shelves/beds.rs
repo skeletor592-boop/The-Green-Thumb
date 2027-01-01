@@ -48,19 +48,19 @@ const fn bed(id: &'static str, name: &'static str, about: &'static str, size: Ve
 
 /// In the order of [`Bed::ALL`].
 static DEFS: [ShelfDef; 16] = [
-    bed("bed-timber-square-low", "TIMBER SQUARE, LOW HIGH", "ANKLE HIGH: A NEAT EDGE FOR FLOWERS. BEDS CLICK TOGETHER", Vec3::new(0.8, 0.25, 0.8), 9),
+    bed("bed-timber-square-low", "TIMBER SQUARE, ANKLE HIGH", "ANKLE HIGH: A NEAT EDGE FOR FLOWERS. BEDS CLICK TOGETHER", Vec3::new(0.8, 0.25, 0.8), 9),
     bed("bed-timber-square-knee", "TIMBER SQUARE, KNEE HIGH", "KNEE HIGH: DEEP SOIL FOR VEGETABLES. BEDS CLICK TOGETHER", Vec3::new(0.8, 0.45, 0.8), 13),
     bed("bed-timber-square-hip", "TIMBER SQUARE, HIP HIGH", "HIP HIGH: HARDLY ANY BENDING. BEDS CLICK TOGETHER", Vec3::new(0.8, 0.7, 0.8), 18),
     bed("bed-timber-square-waist", "TIMBER SQUARE, WAIST HIGH", "WAIST HIGH: GARDEN STANDING UP. BEDS CLICK TOGETHER", Vec3::new(0.8, 0.95, 0.8), 24),
-    bed("bed-timber-long-low", "TIMBER BED, LOW HIGH", "ANKLE HIGH: A NEAT EDGE FOR FLOWERS. BEDS CLICK TOGETHER", Vec3::new(1.6, 0.25, 0.8), 14),
+    bed("bed-timber-long-low", "TIMBER BED, ANKLE HIGH", "ANKLE HIGH: A NEAT EDGE FOR FLOWERS. BEDS CLICK TOGETHER", Vec3::new(1.6, 0.25, 0.8), 14),
     bed("bed-timber-long-knee", "TIMBER BED, KNEE HIGH", "KNEE HIGH: DEEP SOIL FOR VEGETABLES. BEDS CLICK TOGETHER", Vec3::new(1.6, 0.45, 0.8), 20),
     bed("bed-timber-long-hip", "TIMBER BED, HIP HIGH", "HIP HIGH: HARDLY ANY BENDING. BEDS CLICK TOGETHER", Vec3::new(1.6, 0.7, 0.8), 28),
     bed("bed-timber-long-waist", "TIMBER BED, WAIST HIGH", "WAIST HIGH: GARDEN STANDING UP. BEDS CLICK TOGETHER", Vec3::new(1.6, 0.95, 0.8), 36),
-    bed("bed-stone-square-low", "STONE SQUARE, LOW HIGH", "ANKLE HIGH: A NEAT EDGE FOR FLOWERS. BEDS CLICK TOGETHER", Vec3::new(0.8, 0.25, 0.8), 14),
+    bed("bed-stone-square-low", "STONE SQUARE, ANKLE HIGH", "ANKLE HIGH: A NEAT EDGE FOR FLOWERS. BEDS CLICK TOGETHER", Vec3::new(0.8, 0.25, 0.8), 14),
     bed("bed-stone-square-knee", "STONE SQUARE, KNEE HIGH", "KNEE HIGH: DEEP SOIL FOR VEGETABLES. BEDS CLICK TOGETHER", Vec3::new(0.8, 0.45, 0.8), 21),
     bed("bed-stone-square-hip", "STONE SQUARE, HIP HIGH", "HIP HIGH: HARDLY ANY BENDING. BEDS CLICK TOGETHER", Vec3::new(0.8, 0.7, 0.8), 29),
     bed("bed-stone-square-waist", "STONE SQUARE, WAIST HIGH", "WAIST HIGH: GARDEN STANDING UP. BEDS CLICK TOGETHER", Vec3::new(0.8, 0.95, 0.8), 38),
-    bed("bed-stone-long-low", "STONE BED, LOW HIGH", "ANKLE HIGH: A NEAT EDGE FOR FLOWERS. BEDS CLICK TOGETHER", Vec3::new(1.6, 0.25, 0.8), 22),
+    bed("bed-stone-long-low", "STONE BED, ANKLE HIGH", "ANKLE HIGH: A NEAT EDGE FOR FLOWERS. BEDS CLICK TOGETHER", Vec3::new(1.6, 0.25, 0.8), 22),
     bed("bed-stone-long-knee", "STONE BED, KNEE HIGH", "KNEE HIGH: DEEP SOIL FOR VEGETABLES. BEDS CLICK TOGETHER", Vec3::new(1.6, 0.45, 0.8), 32),
     bed("bed-stone-long-hip", "STONE BED, HIP HIGH", "HIP HIGH: HARDLY ANY BENDING. BEDS CLICK TOGETHER", Vec3::new(1.6, 0.7, 0.8), 45),
     bed("bed-stone-long-waist", "STONE BED, WAIST HIGH", "WAIST HIGH: GARDEN STANDING UP. BEDS CLICK TOGETHER", Vec3::new(1.6, 0.95, 0.8), 58),
