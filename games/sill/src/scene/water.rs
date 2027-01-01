@@ -132,7 +132,7 @@ pub fn hoses(mut commands: Commands, home: Res<Home>, game: Res<Game>, folk: Res
         let fresh = !ropes.contains_key(&who);
         let rope = ropes.entry(who).or_insert_with(|| {
             let mesh = meshes.add(Mesh::from(Rectangle::new(0.01, 0.01)));
-            let drawn = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(kit.looks[&Look::Paint].clone()), bevy::camera::visibility::NoFrustumCulling, Transform::default(), places.at(feet))).id();
+            let drawn = commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(kit.looks[&Look::Paint].clone()), bevy::camera::visibility::NoFrustumCulling, Transform::default(), places.here())).id();
             let (from, side) = (flat(tap.spout), (foot - flat(tap.spout)).perp().normalize_or_zero());
             // In a loose bend or two, for somebody has carried it here.
             let points = (0..=PIECES).map(|i| i as f32 / PIECES as f32).map(|t| from.lerp(foot, t) + side * (t * TAU).sin() * 0.35).collect();
@@ -296,18 +296,18 @@ fn reaches(at: Vec3) -> f32 {
 
 pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home: &Home, places: &Places) {
     let (drops, thin) = (meshes.add(mesh(ring())), meshes.add(mesh(veil())));
-    for site in Site::ALL {
-        let root = commands.spawn((Heads(site), Transform::default(), Visibility::Hidden, places.of(site))).id();
+    if let Some(site) = places.site {
+        let root = commands.spawn((Heads(site), Transform::default(), Visibility::Hidden, places.here())).id();
         let mut all = Pile::new();
         for at in home.house.sprinklers.iter().filter(|at| Site::at(**at) == site) {
             for (look, shape) in head(*at) {
                 all.entry(look).or_default().join(shape);
             }
             let far = reaches(*at);
-            commands.spawn((Veil(site), Mesh3d(thin.clone()), MeshMaterial3d(kit.mist.clone()), Transform::from_translation(*at).with_scale(Vec3::new(far, far.sqrt(), far)), Visibility::Hidden, NotShadowCaster, places.of(site)));
+            commands.spawn((Veil(site), Mesh3d(thin.clone()), MeshMaterial3d(kit.mist.clone()), Transform::from_translation(*at).with_scale(Vec3::new(far, far.sqrt(), far)), Visibility::Hidden, NotShadowCaster, places.here()));
             for i in 0..RINGS {
                 let jet = Jets { site, head: *at, far, behind: i as f32 / RINGS as f32 };
-                commands.spawn((jet, Mesh3d(drops.clone()), MeshMaterial3d(kit.drop.clone()), Transform::from_translation(*at), Visibility::Hidden, NotShadowCaster, places.of(site)));
+                commands.spawn((jet, Mesh3d(drops.clone()), MeshMaterial3d(kit.drop.clone()), Transform::from_translation(*at), Visibility::Hidden, NotShadowCaster, places.here()));
             }
         }
         dress(commands, meshes, kit, &home.light, Vec3::ZERO, 0.0, root, all);
@@ -355,33 +355,32 @@ type Standing = (IVec3, i32, PotKind);
 pub fn drippers(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, places: Res<Places>, mut meshes: ResMut<Assets<Mesh>>, old: Query<Entity, With<Drippers>>, mut was: Local<Vec<Standing>>) {
     const FINE: f32 = 200.0;
     let p = &game.play;
-    let pots = || p.pots.iter().filter(|x| !x.kind.rooted() && x.soil >= 0.1 && p.sprinklers(Site::at(x.at)) != Sprinklers::Missing);
+    let pots = || p.pots.iter().filter(|x| !x.kind.rooted() && x.soil >= 0.1 && places.holds(x.at) && p.sprinklers(Site::at(x.at)) != Sprinklers::Missing);
     let high = |x: &crate::play::Pot| x.kind.soil_height(x.soil);
     let now: Vec<Standing> = pots().map(|x| ((x.at * FINE).round().as_ivec3(), (high(x) * FINE) as i32, x.kind)).collect();
-    if *was == now {
+    // (Those of the map that was left went with it.)
+    if *was == now && !places.is_changed() {
         return;
     }
     *was = now;
     for e in &old {
         commands.entity(e).despawn();
     }
-    for site in Site::ALL {
-        let mut all = Pile::new();
-        for x in pots().filter(|x| Site::at(x.at) == site) {
-            let (soil, out) = (high(x), x.kind.inside(high(x)) * 0.72);
-            let foot = x.at + Vec3::new(out * 0.8, soil, out * 0.6);
-            let up = |by: f32| foot + Vec3::Y * by;
-            let s = all.entry(Look::Paint).or_default();
-            s.tube(&[up(-0.01), up(0.05)], 6, None, |_| 0.0032, |_| hex(0x2b2f2d));
-            // The thin hose to it, over the rim of the pot.
-            let rim = x.at + Vec3::new(x.kind.def().radius * 0.86, x.kind.def().height + 0.012, x.kind.def().radius * 0.645);
-            let down = rim + Vec3::new(0.02, -x.kind.def().height * 0.6, 0.015);
-            s.tube(&curve(&[up(0.045), up(0.055).lerp(rim, 0.6).max(rim), down], 5), 6, None, |_| 0.0022, |_| hex(0x2b2f2d));
-        }
-        if !all.is_empty() {
-            let root = commands.spawn((Drippers, Transform::default(), Visibility::Inherited, places.of(site))).id();
-            dress(&mut commands, &mut meshes, &kit, &home.light, Vec3::ZERO, 0.0, root, all);
-        }
+    let mut all = Pile::new();
+    for x in pots() {
+        let (soil, out) = (high(x), x.kind.inside(high(x)) * 0.72);
+        let foot = x.at + Vec3::new(out * 0.8, soil, out * 0.6);
+        let up = |by: f32| foot + Vec3::Y * by;
+        let s = all.entry(Look::Paint).or_default();
+        s.tube(&[up(-0.01), up(0.05)], 6, None, |_| 0.0032, |_| hex(0x2b2f2d));
+        // The thin hose to it, over the rim of the pot.
+        let rim = x.at + Vec3::new(x.kind.def().radius * 0.86, x.kind.def().height + 0.012, x.kind.def().radius * 0.645);
+        let down = rim + Vec3::new(0.02, -x.kind.def().height * 0.6, 0.015);
+        s.tube(&curve(&[up(0.045), up(0.055).lerp(rim, 0.6).max(rim), down], 5), 6, None, |_| 0.0022, |_| hex(0x2b2f2d));
+    }
+    if !all.is_empty() {
+        let root = commands.spawn((Drippers, Transform::default(), Visibility::Inherited, places.here())).id();
+        dress(&mut commands, &mut meshes, &kit, &home.light, Vec3::ZERO, 0.0, root, all);
     }
 }
 

@@ -111,8 +111,8 @@ fn tail(tap: &Tap, post: Vec3, gun: &Transform) -> Shape {
 
 pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home: &Home, places: &Places) {
     for (i, tap) in home.house.taps.iter().enumerate() {
-        let Some(post) = tap.hose else { continue };
-        let root = commands.spawn((Hung(i), Transform::default(), Visibility::Hidden, places.at(tap.spout))).id();
+        let Some(post) = tap.hose.filter(|_| places.holds(tap.spout)) else { continue };
+        let root = commands.spawn((Hung(i), Transform::default(), Visibility::Hidden, places.here())).id();
         super::dress(commands, meshes, kit, &home.light, Vec3::ZERO, 0.0, root, coil(tap, post));
         let gun = commands.spawn((Gun(i), rests(tap, post), Visibility::Inherited, ChildOf(root))).id();
         super::dress(commands, meshes, kit, &home.light, tap.spout, 0.0, gun, CanKind::Hose.pile());

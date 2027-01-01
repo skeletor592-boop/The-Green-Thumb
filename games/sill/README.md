@@ -177,7 +177,9 @@ on any computer. Plants go on growing in all; storage, money and parcels are the
 there was a cabin or an apartment, with the garden house, have all three. In co-op a house is bought for everybody, and each goes
 where they like.
 
-All stand in one world, 100 metres apart (`house/site.rs`), and only the one somebody is in is drawn.
+Each is a map of its own. Only the one a player is in is loaded (`scene.rs`, `maps`), with what stands in it; the one they left
+is taken out of memory in the dark of the way, so a full garden in one house does not slow down another. For the rules they
+stand 100 metres apart in one plan (`house/site.rs`).
 
 ## Money, parcels and the storage room
 

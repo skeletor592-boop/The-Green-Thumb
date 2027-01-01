@@ -132,6 +132,11 @@ them ran a machine with 16 GB out of memory. Its meshes now live on the graphics
 and are packed (`scene.rs`, `packed`). Do not pack the places of such a mesh with Bevy 0.20.1: it forgets their size on the way
 to the card and draws nothing, without a word in the log. Memory that fell by a lot is a reason to look at the picture.
 
+**What is hidden still weighs.** The Green Thumb had its three houses in one world and hid two of them, with every plant in
+them. Now only the map one is in exists (`scene.rs`, `maps`): all of it hangs from one root, which goes when one leaves, and
+the next is built in the dark of the way there, which lasts until the plants are drawn. The rules still know every house, for
+numbers are light, and what was planted goes on growing.
+
 **Do not draw a whole room again because one number in it changed.** The Green Thumb drew three storage rooms anew at
 every harvest, up to 430,000 points in one frame, and it was felt as a stutter. Now what lies together is a part of its own
 (`sill/src/scene/stores.rs`, `Part`), one is drawn in a frame, and the slow ones only when somebody is near.

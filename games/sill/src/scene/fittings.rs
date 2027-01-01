@@ -4,7 +4,7 @@
 use super::{Kit, Places, dress, mesh, visible};
 use crate::{
     game::{Game, Home},
-    house::{LOW, Site, fittings::{BATH, BATH_SPOUT, FILLS, FRIDGE, FRIDGE_WALL, FIRE_BOWL, Fitting, KETTLE, OVEN, PANE, RINGS, SHOWER_HEAD, SPOUT}},
+    house::{LOW, fittings::{BATH, BATH_SPOUT, FILLS, FRIDGE, FRIDGE_WALL, FIRE_BOWL, Fitting, KETTLE, OVEN, PANE, RINGS, SHOWER_HEAD, SPOUT}},
     plants::Pile,
     shape::{Dice, Look, Shape, hex, smooth},
 };
@@ -144,8 +144,8 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut 
     let spark = { let mut s = Shape::default(); s.ball(Vec3::ZERO, 0.006, Vec3::new(7.0, 2.6, 0.6), 6, 1.0); meshes.add(mesh(s)) };
     let puff = { let mut s = Shape::default(); s.ball(Vec3::ZERO, 1.0, Vec3::ONE, 20, 1.0); meshes.add(mesh(s)) };
     let mut dice = Dice::new(29);
-    for what in Fitting::ALL {
-        let root = commands.spawn((Runs(what), Transform::default(), Visibility::Hidden, places.of(what.site()))).id();
+    for what in Fitting::ALL.into_iter().filter(|w| places.is(w.site())) {
+        let root = commands.spawn((Runs(what), Transform::default(), Visibility::Hidden, places.here())).id();
         let origin = what.moved();
         let moves = |commands: &mut Commands, shape: &Handle<Mesh>, look: &Handle<StandardMaterial>, part: Part| {
             commands.spawn((Transform::from_translation(part.at).with_scale(part.size), part, Mesh3d(shape.clone()), MeshMaterial3d(look.clone()), NotShadowCaster, NotShadowReceiver, ChildOf(root)));
@@ -222,7 +222,7 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut 
                 let size = hi - lo;
                 let mut sheet = Shape::default();
                 sheet.block(Vec3::new(-0.5, -0.004, -0.5), Vec3::new(0.5, 0.0, 0.5), hex(0xa9c6c6) * IN_THE_ROOM, 0.0, false);
-                commands.spawn((Water::Bath, places.of(Site::House), Mesh3d(meshes.add(mesh(sheet))), MeshMaterial3d(kit.looks[&Look::Glaze].clone()), Transform::from_translation((lo + hi) * 0.5).with_scale(size.with_y(1.0)), Visibility::Hidden, NotShadowCaster));
+                commands.spawn((Water::Bath, places.here(), Mesh3d(meshes.add(mesh(sheet))), MeshMaterial3d(kit.looks[&Look::Glaze].clone()), Transform::from_translation((lo + hi) * 0.5).with_scale(size.with_y(1.0)), Visibility::Hidden, NotShadowCaster));
                 let mut run = Shape::default();
                 run.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.009, 0.0), (0.008, 1.0), (0.0, 1.0)], Vec3::ONE, 12);
                 commands.spawn((Water::Runs, Mesh3d(meshes.add(mesh(run))), MeshMaterial3d(kit.drop.clone()), Transform::from_translation(BATH_SPOUT), NotShadowCaster, ChildOf(root)));
@@ -244,7 +244,7 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut 
                     door.block(Vec3::new(-wide + 0.1, y, 0.0), Vec3::new(-0.1, y + 0.07, 0.07), hex(0xf0f0ec), 0.008, false);
                 }
                 pile.entry(Look::Metal).or_default().tube(&[Vec3::new(-wide + 0.08, 0.7, -0.05), Vec3::new(-wide + 0.08, 0.7, -0.085), Vec3::new(-wide + 0.08, 1.25, -0.085), Vec3::new(-wide + 0.08, 1.25, -0.05)], 10, None, |_| 0.009, |_| hex(0xc9cbcc));
-                let door = commands.spawn((Door(what, 0.0), places.of(what.site()), Transform::from_translation(hinge), Visibility::Inherited)).id();
+                let door = commands.spawn((Door(what, 0.0), places.here(), Transform::from_translation(hinge), Visibility::Inherited)).id();
                 dress(commands, meshes, kit, &home.light, hinge - Vec3::Z * 0.1, 0.0, door, pile);
             }
         }

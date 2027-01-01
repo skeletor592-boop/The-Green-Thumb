@@ -95,21 +95,28 @@ struct Sun;
 struct SunDisc;
 #[derive(Component)]
 struct SkyDome;
-/// All that is seen in one of the two places hangs from this, and is only drawn while one is there.
-#[derive(Component)]
-struct Place(Site);
-/// Those, in the order of [`Site::ALL`].
+/// The map one is in: the house and all that stands in and around it hangs from one root. The others are not there at all,
+/// neither seen nor in memory, until one goes there.
 #[derive(Resource)]
-struct Places([Entity; Site::ALL.len()]);
+struct Places {
+    /// None before the first one is built.
+    site: Option<Site>,
+    root: Entity,
+}
 
 impl Places {
-    /// To be the child of what is there.
-    fn at(&self, p: Vec3) -> ChildOf {
-        self.of(Site::at(p))
+    /// To be a part of the map.
+    fn here(&self) -> ChildOf {
+        ChildOf(self.root)
     }
 
-    fn of(&self, site: Site) -> ChildOf {
-        ChildOf(self.0[site as usize])
+    fn is(&self, site: Site) -> bool {
+        self.site == Some(site)
+    }
+
+    /// Whether a place is on it.
+    fn holds(&self, p: Vec3) -> bool {
+        self.is(Site::at(p))
     }
 }
 /// The windows of the city that are lit, which are seen after dark.
@@ -200,7 +207,7 @@ fn dimmed(light: &Light, p: Vec3, n: Vec3) -> Vec3 {
     tint * level.sqrt().clamp(0.2, 1.05)
 }
 
-fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
+fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>) {
     let looks: HashMap<Look, Handle<StandardMaterial>> = Look::ALL.into_iter().map(|l| (l, materials.add(grain::material(l, &mut images)))).collect();
     let ghost = |c: Color| StandardMaterial { base_color: c, unlit: true, alpha_mode: AlphaMode::Blend, ..default() };
     let bright = |c: Vec3| StandardMaterial { base_color: Color::linear_rgb(c.x, c.y, c.z), unlit: true, cull_mode: None, fog_enabled: false, ..default() };
@@ -221,49 +228,6 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         names: packets::names(&mut meshes),
         looks,
     };
-
-    // (Hidden at first: `day` shows the one that is needed.)
-    let places = Places(Site::ALL.map(|site| commands.spawn((Place(site), Transform::default(), Visibility::Hidden)).id()));
-    let mut models = Vec::new();
-    for site in Site::ALL {
-        let h = &home.house;
-        let (looks, garden, roof) = match site {
-            Site::Cabin => (&h.cabin.looks, &h.cabin.garden, &h.cabin.roof),
-            Site::House => (&h.looks, &h.garden, &h.roof),
-            Site::Apartment => (&h.flat.looks, &h.flat.garden, &h.flat.roof),
-        };
-        let mut model = Vec::new();
-        for (look, shape) in looks {
-            let mut shape = shape.clone();
-            shape.lit(|p, n| dimmed(&home.light, p, n));
-            let part = (Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.looks[look].clone()));
-            model.push(part.clone());
-            commands.spawn((part, Transform::default(), places.of(site)));
-        }
-        for (look, shape) in roof {
-            let part = (Mesh3d(meshes.add(mesh(shape.clone()))), MeshMaterial3d(kit.looks[look].clone()));
-            model.push(part.clone());
-            commands.spawn((part, Transform::default(), places.of(site)));
-        }
-        for (look, shape) in garden {
-            commands.spawn((Mesh3d(meshes.add(mesh(shape.clone()))), MeshMaterial3d(kit.looks[look].clone()), Transform::default(), places.of(site)));
-        }
-        models.push((site, model));
-    }
-    // (So far off that their shadows would fall on nothing that is looked at.)
-    for (look, shape) in &home.house.city.houses {
-        commands.spawn((Mesh3d(meshes.add(mesh(shape.clone()))), MeshMaterial3d(kit.looks[look].clone()), Transform::default(), places.of(Site::Apartment), NotShadowCaster));
-    }
-    commands.spawn((Evening, Mesh3d(meshes.add(mesh(home.house.city.lit.clone()))), MeshMaterial3d(kit.screen.clone()), Transform::default(), Visibility::Hidden, places.of(Site::Apartment), NotShadowCaster, NotShadowReceiver));
-    for (room, shape) in &home.house.bulbs {
-        let Some(at) = room.lamp() else { continue };
-        commands.spawn((LampOf(*room), places.at(at), Mesh3d(meshes.add(mesh(shape.clone()))), MeshMaterial3d(kit.bulb.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, NotShadowReceiver));
-    }
-    for room in Room::ALL {
-        if let Some(at) = room.lamp() {
-            commands.spawn((LampOf(room), places.at(at), PointLight { color: Color::srgb(1.0, 0.82, 0.62), intensity: LAMP_LUMENS, range: 9.0, radius: 0.06, shadow_maps_enabled: true, ..default() }, Transform::from_translation(at - Vec3::Y * 0.1), Visibility::Hidden));
-        }
-    }
 
     // The dome of the sky, and the sun on it.
     let mut dome = Shape::default();
@@ -318,16 +282,79 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         packets::stick(&mut commands, &kit, &held, root);
     }
     things::make(&mut commands, &mut meshes, &kit, eye);
-    things::models(&mut commands, models, eye);
-    stores::build(&mut commands, &mut meshes, &kit, &home, &places);
-    spigot::make(&mut commands, &mut meshes, &kit, &home, &places);
-    water::make(&mut commands, &mut meshes, &kit, &home, &places);
-    fittings::make(&mut commands, &mut meshes, &mut materials, &kit, &home, &places);
+    stores::ghosts(&mut commands, &mut meshes, &kit);
     commands.spawn((Stream, Mesh3d(meshes.add(mesh(running()))), MeshMaterial3d(kit.drop.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster));
     commands.spawn(oz_engine::small::words(20));
     ready::rehearse(&mut commands, &mut meshes, &kit, eye);
     commands.insert_resource(kit);
-    commands.insert_resource(places);
+    // (Nothing of a map yet: `maps` builds the one that is needed.)
+    let root = commands.spawn_empty().id();
+    commands.insert_resource(Places { site: None, root });
+}
+
+/// The walls of a house and all that always stands in it, and its roof.
+fn walls(site: Site, home: &Home, kit: &Kit, meshes: &mut Assets<Mesh>) -> things::Parts {
+    let h = &home.house;
+    let (looks, roof) = match site {
+        Site::Cabin => (&h.cabin.looks, &h.cabin.roof),
+        Site::House => (&h.looks, &h.roof),
+        Site::Apartment => (&h.flat.looks, &h.flat.roof),
+    };
+    let lit = looks.iter().map(|(look, shape)| {
+        let mut shape = shape.clone();
+        shape.lit(|p, n| dimmed(&home.light, p, n));
+        (*look, shape)
+    });
+    lit.chain(roof.iter().map(|(look, shape)| (*look, shape.clone()))).map(|(look, shape)| (Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.looks[&look].clone()))).collect()
+}
+
+/// Builds the map one comes to, and takes away the one that was left with all that stood in it. It is dark before the eyes
+/// meanwhile.
+#[allow(clippy::too_many_arguments)]
+fn maps(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, mut places: ResMut<Places>, (mut drawn, mut fitted, mut ropes): (ResMut<Pots>, ResMut<stores::Fitted>, ResMut<water::Ropes>), mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let site = game.play.site();
+    if places.is(site) {
+        return;
+    }
+    commands.entity(places.root).despawn();
+    // (They went with it.)
+    drawn.0.clear();
+    fitted.0.clear();
+    ropes.0.clear();
+    *places = Places { site: Some(site), root: commands.spawn((Transform::default(), Visibility::Inherited)).id() };
+    let (places, h) = (&*places, &home.house);
+    for part in walls(site, &home, &kit, &mut meshes) {
+        commands.spawn((part, Transform::default(), places.here()));
+    }
+    let garden = match site {
+        Site::Cabin => &h.cabin.garden,
+        Site::House => &h.garden,
+        Site::Apartment => &h.flat.garden,
+    };
+    for (look, shape) in garden {
+        commands.spawn((Mesh3d(meshes.add(mesh(shape.clone()))), MeshMaterial3d(kit.looks[look].clone()), Transform::default(), places.here()));
+    }
+    if site == Site::Apartment {
+        // (So far off that their shadows would fall on nothing that is looked at.)
+        for (look, shape) in &h.city.houses {
+            commands.spawn((Mesh3d(meshes.add(mesh(shape.clone()))), MeshMaterial3d(kit.looks[look].clone()), Transform::default(), places.here(), NotShadowCaster));
+        }
+        commands.spawn((Evening, Mesh3d(meshes.add(mesh(h.city.lit.clone()))), MeshMaterial3d(kit.screen.clone()), Transform::default(), Visibility::Hidden, places.here(), NotShadowCaster, NotShadowReceiver));
+    }
+    for (room, shape) in &h.bulbs {
+        if room.lamp().is_some_and(|at| places.holds(at)) {
+            commands.spawn((LampOf(*room), places.here(), Mesh3d(meshes.add(mesh(shape.clone()))), MeshMaterial3d(kit.bulb.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster, NotShadowReceiver));
+        }
+    }
+    for room in Room::ALL {
+        if let Some(at) = room.lamp().filter(|at| places.holds(*at)) {
+            commands.spawn((LampOf(room), places.here(), PointLight { color: Color::srgb(1.0, 0.82, 0.62), intensity: LAMP_LUMENS, range: 9.0, radius: 0.06, shadow_maps_enabled: true, ..default() }, Transform::from_translation(at - Vec3::Y * 0.1), Visibility::Hidden));
+        }
+    }
+    stores::screens(&mut commands, &mut meshes, &kit, &home, places);
+    spigot::make(&mut commands, &mut meshes, &kit, &home, places);
+    water::make(&mut commands, &mut meshes, &kit, &home, places);
+    fittings::make(&mut commands, &mut meshes, &mut materials, &kit, &home, places);
 }
 
 /// The water that stands in a can.
@@ -440,16 +467,12 @@ fn day(
     mut sun: Query<(&mut DirectionalLight, &mut Transform), With<Sun>>,
     mut disc: Query<&mut Transform, (With<SunDisc>, Without<Sun>, Without<SkyDome>)>,
     mut dome: Query<&mut Transform, (With<SkyDome>, Without<Sun>)>,
-    mut lamps: Query<(&LampOf, &mut Visibility), Without<Place>>,
-    mut places: Query<(&Place, &mut Visibility)>,
-    mut evening: Query<&mut Visibility, (With<Evening>, Without<Place>, Without<LampOf>)>,
+    mut lamps: Query<(&LampOf, &mut Visibility)>,
+    mut evening: Query<&mut Visibility, (With<Evening>, Without<LampOf>)>,
     mut eyes: Query<(&mut EnvironmentMapLight, &mut DistanceFog), With<Eye>>,
     (mut last, mut shown_at): (Local<Option<(f32, Site)>>, Local<Option<f32>>),
 ) {
     let site = game.play.site();
-    for (place, mut shown) in &mut places {
-        shown.set_if_neq(visible(place.0 == site));
-    }
     for (lamp, mut shown) in &mut lamps {
         shown.set_if_neq(visible(game.play.lamps.contains(&lamp.0)));
     }
@@ -564,13 +587,18 @@ fn pots(
             commands.entity(d.root).despawn();
         }
     }
+    /// Seconds of a frame that go to what was never drawn before, while it is dark on the way to another house. It stays
+    /// dark until all of it is there.
+    const FILLS: f32 = 0.03;
+    let (begun, dark, mut waits) = (std::time::Instant::now(), game.play.asleep(), false);
     let p = &game.play;
     // What is carried shows where it would stand, or before the player.
     let mine = p.carried.as_ref().map(|c| Pot { at: p.ghost.filter(|g| g.fits && g.kind == c.pot.kind).map_or(p.eye() + p.ahead() * 0.75 - Vec3::Y * 0.35, |g| g.at), ..c.pot.clone() });
     // And what others carry is before them.
     let theirs = p.others.iter().filter_map(|o| Some(Pot { at: folk.0.get(&o.seat)?.before(), ..o.holds.clone()? }));
     let held: Vec<Pot> = mine.into_iter().chain(theirs).collect();
-    let all: Vec<&Pot> = p.pots.iter().chain(&held).collect();
+    // (What stands in the other houses grows there, and is drawn when one comes back.)
+    let all: Vec<&Pot> = p.pots.iter().chain(&held).filter(|pot| there.holds(pot.at)).collect();
     let ids: HashSet<u32> = all.iter().map(|pot| pot.id).collect();
     drawn.0.retain(|id, d| {
         let there = ids.contains(id);
@@ -589,8 +617,12 @@ fn pots(
         let pot = all[(i + *turn) % many];
         let held = held.iter().any(|h| h.id == pot.id);
         let light = &home.light;
+        if dark && !drawn.0.contains_key(&pot.id) && begun.elapsed().as_secs_f32() > FILLS {
+            waits = true;
+            continue;
+        }
         let d = drawn.0.entry(pot.id).or_insert_with(|| {
-            let root = commands.spawn((Transform::from_translation(pot.at), Visibility::Inherited, there.at(pot.at))).id();
+            let root = commands.spawn((Transform::from_translation(pot.at), Visibility::Inherited, there.here())).id();
             dress(&mut commands, &mut meshes, &kit, light, pot.at, pot.turn, root, plants::pot(pot.kind));
             Drawn { root, soil: None, plant: None, turn: pot.turn, turning: pot.turn, was_soil: (0, 0, 0), was_plant: None, at: pot.at }
         });
@@ -605,7 +637,7 @@ fn pots(
         if settled {
             (d.at, d.turn) = (pot.at, pot.turn);
             commands.entity(d.root).despawn();
-            d.root = commands.spawn((Transform::from_translation(pot.at).with_rotation(Quat::from_rotation_y(d.turning)), Visibility::Inherited, there.at(pot.at))).id();
+            d.root = commands.spawn((Transform::from_translation(pot.at).with_rotation(Quat::from_rotation_y(d.turning)), Visibility::Inherited, there.here())).id();
             dress(&mut commands, &mut meshes, &kit, light, pot.at, d.turn, d.root, plants::pot(pot.kind));
             (d.soil, d.plant, d.was_soil, d.was_plant) = (None, None, (0, 0, 0), None);
         }
@@ -647,6 +679,7 @@ fn pots(
             }
         }
     }
+    game.play.settles = waits;
 }
 
 /// One of the gnats over a pot: which, and how high and wide the soil is.
@@ -954,7 +987,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(ClearColor(Color::BLACK))
         .add_systems(Startup, build)
-        .add_systems(Update, (picture, widen, day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, (fittings::shows, fittings::flames, fittings::waters, fittings::doors), people::people, mirror::mirror, pots, ghosts, stores::ghost, hand, things::show, pour, spray::pull, (spray::mist, water::hoses, spigot::hang, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
+        .add_systems(Update, ((maps, picture, widen).chain(), day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, (fittings::shows, fittings::flames, fittings::waters, fittings::doors), people::people, mirror::mirror, pots, ghosts, stores::ghost, hand, (things::model, things::show).chain(), pour, spray::pull, (spray::mist, water::hoses, spigot::hang, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
         .add_systems(Update, (ready::dismiss, gnats, packets::print))
         .add_systems(Update, (keep_smooth, oz_engine::small::keep_pace.run_if(|game: Res<Game>| !game.paused)).chain());
 }

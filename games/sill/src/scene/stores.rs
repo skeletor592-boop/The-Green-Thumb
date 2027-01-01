@@ -23,7 +23,7 @@ const TAPE: u32 = 0xd9b98a;
 
 /// A shelf as it is drawn, by its number.
 #[derive(Resource, Default)]
-pub struct Fitted(HashMap<u32, Entity>);
+pub struct Fitted(pub(super) HashMap<u32, Entity>);
 
 /// The shop on the computer's screen while nobody here uses it, and what is there while they do.
 #[derive(Component)]
@@ -65,12 +65,17 @@ pub fn bag(earth: Earth) -> Pile {
     Pile::from([(Look::Paint, bag)])
 }
 
-pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home: &Home, places: &Places) {
+/// What shows where furniture would stand.
+pub fn ghosts(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit) {
     for kind in ShelfKind::ALL {
         let root = commands.spawn((ShelfGhostOf(kind), Transform::default(), Visibility::Hidden)).id();
         super::outline(commands, meshes, kit, root, kind.pile(0));
     }
-    for screen in &home.house.screens {
+}
+
+/// The computer of the map.
+pub fn screens(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home: &Home, places: &Places) {
+    for screen in home.house.screens.iter().filter(|s| s.pos.first().is_some_and(|p| places.holds(Vec3::from_array(*p)))) {
         shop_window(commands, meshes, kit, screen.clone(), places);
     }
 }
@@ -96,7 +101,7 @@ fn shop_window(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, mu
         tile(2, [x + 0.05, x + 0.15], [y + 0.05, y + 0.2], Species::ALL[i * 2].def().packet);
         tile(2, [x + 0.03, x + 0.13], [y + 0.25, y + 0.29], 0x8a8270);
     }
-    let mut lit = |shape: Shape| (Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.screen.clone()), Transform::default(), NotShadowCaster, NotShadowReceiver, places.at(lo));
+    let mut lit = |shape: Shape| (Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.screen.clone()), Transform::default(), NotShadowCaster, NotShadowReceiver, places.here());
     commands.spawn(lit(screen));
     commands.spawn((Idle, lit(idle)));
     // What is behind the page while somebody sits before it: darker, not to dazzle.
@@ -105,9 +110,9 @@ fn shop_window(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, mu
     commands.spawn((InUse, lit(desk), Visibility::Hidden));
 }
 
-/// Shelves and lights that have been put up.
+/// Shelves and lights that have been put up on this map.
 pub fn shelves(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, places: Res<Places>, mut fitted: ResMut<Fitted>, mut meshes: ResMut<Assets<Mesh>>) {
-    let ids: HashSet<u32> = game.play.shelves.iter().map(|s| s.id).collect();
+    let ids: HashSet<u32> = game.play.shelves.iter().filter(|s| places.holds(s.at)).map(|s| s.id).collect();
     fitted.0.retain(|id, root| {
         let there = !game.fresh && ids.contains(id);
         if !there {
@@ -115,9 +120,9 @@ pub fn shelves(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Re
         }
         there
     });
-    for s in &game.play.shelves {
+    for s in game.play.shelves.iter().filter(|s| places.holds(s.at)) {
         fitted.0.entry(s.id).or_insert_with(|| {
-            let root = commands.spawn((Transform::from_translation(s.at), Visibility::Inherited, places.at(s.at))).id();
+            let root = commands.spawn((Transform::from_translation(s.at), Visibility::Inherited, places.here())).id();
             dress(&mut commands, &mut meshes, &kit, &home.light, s.at, 0.0, root, s.kind.pile(s.turn));
             if let Some(shine) = s.kind.shine(s.turn) {
                 commands.spawn((Shine, Mesh3d(meshes.add(mesh(shine))), MeshMaterial3d(kit.grow_off.clone()), Transform::default(), NotShadowCaster, NotShadowReceiver, ChildOf(root)));
@@ -219,7 +224,7 @@ pub fn parcels(
     }
     for p in all {
         let Some(at) = p.at(site).filter(|_| game.fresh || !boxes.iter().any(|b| b.1.0 == p.id && b.1.1 == site)) else { continue };
-        let root = commands.spawn((Parcelled(p.id, site), Transform::from_translation(at), Visibility::Inherited, places.at(at))).id();
+        let root = commands.spawn((Parcelled(p.id, site), Transform::from_translation(at), Visibility::Inherited, places.here())).id();
         dress(&mut commands, &mut meshes, &kit, &home.light, at, 0.0, root, cardboard());
         for side in [-1.0_f32, 1.0] {
             // Turned about the edge that it hangs on.
@@ -471,6 +476,10 @@ fn soil_laid_out(s: &Stock, pallet: &(Vec3, Vec3)) -> Pile {
 pub fn storage(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, places: Res<Places>, mut meshes: ResMut<Assets<Mesh>>, old: Query<(Entity, &Lying)>, mut was: Local<[Option<Seen>; Part::ALL.len()]>) {
     let (stock, site) = (&game.play.stock, game.play.site());
     let Some(racks) = home.house.racks.chunks(RACKS).find(|r| Site::at(r[0].0) == site) else { return };
+    // (What lay there went with the map that was left.)
+    if places.is_changed() {
+        *was = Default::default();
+    }
     /// Metres from the racks within which everything on them is as it is.
     const NEAR: f32 = 6.0;
     let far = !game.filmed && game.play.eye().distance((racks[0].0 + racks[0].1) * 0.5) > NEAR;
@@ -485,7 +494,7 @@ pub fn storage(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Re
         for (e, _) in old.iter().filter(|(_, l)| l.0 == part) {
             commands.entity(e).despawn();
         }
-        let root = commands.spawn((Lying(part), Transform::default(), Visibility::Inherited, places.at(racks[0].0))).id();
+        let root = commands.spawn((Lying(part), Transform::default(), Visibility::Inherited, places.here())).id();
         dress(&mut commands, &mut meshes, &kit, &home.light, Vec3::ZERO, 0.0, root, laid_out(stock, racks, part));
         if part == Part::Seeds {
             // The foremost packet in each tray shows what it is.

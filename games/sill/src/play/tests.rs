@@ -665,6 +665,14 @@ fn everybody_begins_in_the_cabin_and_buys_one_house_after_the_other() {
         assert!(p.site() == to && !p.asleep() && darkest > 0.99 && p.dark() == 0.0);
         assert!(!h.solids.iter().any(|s| s.hi.y > 0.2 && p.feet.with_y(1.0).cmpgt(s.lo).all() && p.feet.with_y(1.0).cmplt(s.hi).all()), "in a wall");
     }
+    // It stays dark for as long as the picture of the house is being made.
+    assert!(p.travel(Site::House));
+    p.settles = true;
+    go(&mut p, Wish::default(), 400);
+    assert!(p.site() == Site::House && p.asleep() && p.dark() > 0.95);
+    p.settles = false;
+    go(&mut p, Wish::default(), 200);
+    assert!(!p.asleep() && p.dark() == 0.0);
 }
 
 #[test]

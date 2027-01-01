@@ -247,7 +247,8 @@ impl Play {
     /// Lets a little of the way go by. False if nobody is on it.
     pub(super) fn go_on(&mut self, dt: f32) -> bool {
         let Some((to, before)) = self.trip else { return false };
-        let now = before + dt;
+        // (Nobody opens their eyes before all is there.)
+        let now = if self.settles && before >= TRIP * 0.5 { before } else { before + dt };
         self.trip = (now < TRIP).then_some((to, now));
         if before < TRIP * 0.5 && now >= TRIP * 0.5 {
             self.arrive(to);

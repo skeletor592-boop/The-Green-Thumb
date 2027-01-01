@@ -5,7 +5,7 @@ use super::{Kit, bare_hand, mesh};
 use crate::{
     bag::Held,
     face::PICTURE,
-    game::Game,
+    game::{Game, Home},
     house::{HIGH, Site},
     plants::{self, Pile, PotKind, Species},
     shape::{Look, Shape},
@@ -34,7 +34,7 @@ pub struct Behind;
 pub struct Model(Site);
 
 /// Parts of the houses as they are drawn.
-type Parts = Vec<(Mesh3d, MeshMaterial3d<StandardMaterial>)>;
+pub type Parts = Vec<(Mesh3d, MeshMaterial3d<StandardMaterial>)>;
 
 /// A thing about its own middle, `to` metres large.
 struct Sized {
@@ -137,18 +137,22 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, eye: 
     }
 }
 
-/// The houses, small, for the pages where they are for sale. They are the very same meshes.
-pub fn models(commands: &mut Commands, houses: Vec<(Site, Parts)>, eye: Entity) {
-    for (site, parts) in houses {
-        let root = commands.spawn((Model(site), Transform::default(), Visibility::Hidden, ChildOf(eye))).id();
-        let [w, n, e, s] = site.roofed().iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
-        let middle = Vec3::new((w + e) * 0.5, HIGH * 0.85, (n + s) * 0.5);
-        let by = 1.0 / (e - w);
-        for part in parts {
-            commands.spawn((part, Transform::from_translation(-middle * by).with_scale(Vec3::splat(by)), NotShadowCaster, NotShadowReceiver, ChildOf(root)));
-        }
-        commands.spawn((PointLight { color: Color::srgb(1.0, 0.95, 0.88), intensity: GLEAM, range: 0.8, radius: 0.03, shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.6, 1.2, 1.9), ChildOf(root)));
+/// The house that a page offers, small. It is built when its page opens, and gone when it closes.
+#[allow(clippy::too_many_arguments)]
+pub fn model(mut commands: Commands, game: Res<Game>, home: Res<Home>, kit: Res<Kit>, mut meshes: ResMut<Assets<Mesh>>, eye: Single<Entity, With<super::Eye>>, old: Query<(Entity, &Model)>) {
+    let wanted = game.reads().and_then(|b| b.shows_home(&game.play, &game.cart));
+    for (e, _) in old.iter().filter(|(_, m)| wanted != Some(m.0)) {
+        commands.entity(e).despawn();
     }
+    let Some(site) = wanted.filter(|w| old.iter().all(|(_, m)| m.0 != *w)) else { return };
+    let root = commands.spawn((Model(site), Transform::default(), Visibility::Hidden, ChildOf(*eye))).id();
+    let [w, n, e, s] = site.roofed().iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |a, b| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]);
+    let middle = Vec3::new((w + e) * 0.5, HIGH * 0.85, (n + s) * 0.5);
+    let by = 1.0 / (e - w);
+    for part in super::walls(site, &home, &kit, &mut meshes) {
+        commands.spawn((part, Transform::from_translation(-middle * by).with_scale(Vec3::splat(by)), NotShadowCaster, NotShadowReceiver, ChildOf(root)));
+    }
+    commands.spawn((PointLight { color: Color::srgb(1.0, 0.95, 0.88), intensity: GLEAM, range: 0.8, radius: 0.03, shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.6, 1.2, 1.9), ChildOf(root)));
 }
 
 /// What the open book is about, in the window it leaves for it.

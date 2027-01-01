@@ -243,6 +243,7 @@ const SCENES: &[Scene] = &[
     ("bag_type", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 1, 0); if let Some(b) = &mut g.bag { for _ in 0..3 { b.sort_by(Some(By::Kind)) } } }, false),
     ("shop_type", |g| { reads(g, Book::Computer, 1, 0); if let Some(b) = &mut g.book { for _ in 0..4 { b.sort_by(Some(By::Kind)) } } }, false),
     ("crowded", |g| crowded(g, 200), false),
+    ("travelled", |g| { crowded(g, 60); g.play.lens = None; g.play.arrive(Site::Cabin); g.play.travel(Site::House); }, false),
     ("ui_page", |g| { g.saves = some_saves(); g.title = None; (g.paused, g.page, g.row, g.drop) = (true, Page::Interface, 2, Some((Row::Tips, 1))) }, false),
     ("ui_bare", |g| { (g.settings.keys_listed, g.settings.tips) = (false, crate::settings::Tips::On); look_from(&mut g.play, v(1.2, 0.0, 4.86), v(0.42, 0.25, 4.62)) }, false),
     ("ui_us", |g| { g.settings.units = crate::units::Units::Us; reads(g, Book::Computer, 10, 1) }, false),
@@ -600,6 +601,14 @@ pub fn direct(mut commands: Commands, home: Res<Home>, curtain: Res<Curtain>, mu
         }
     }
     game.wish = Wish { using: holds, ..default() };
+    // (Whoever is on the way is seen once they are there, and looks at the garden.)
+    if name == "travelled" && since == SETTLES / 2 {
+        if game.play.asleep() {
+            roll.frame -= 1;
+        } else {
+            look_from(&mut game.play, v(6.5, 0.0, 12.9), v(5.0, 0.0, 17.5));
+        }
+    }
     if since == SETTLES - 4 {
         commands.spawn(Screenshot::primary_window()).observe(oz_engine::capture::save_ppm(format!("{folder}/{name}.png")));
     }
