@@ -130,6 +130,15 @@ impl WinitWindows {
                 winit_window_attributes.with_skip_taskbar(window.skip_taskbar);
             winit_window_attributes =
                 winit_window_attributes.with_clip_children(window.clip_children);
+            // Opnix Zone: the program's own icon (resource 1) from before the window is seen, as the taskbar
+            // asks for it then, and gets no answer while the program is busy.
+            use winit::{dpi::PhysicalSize, platform::windows::IconExtWindows, window::Icon};
+            let icon = |across: u32| {
+                Icon::from_resource(1, Some(PhysicalSize::new(across, across))).ok()
+            };
+            winit_window_attributes = winit_window_attributes
+                .with_window_icon(icon(32))
+                .with_taskbar_icon(icon(64));
         }
 
         #[cfg(target_os = "macos")]

@@ -105,6 +105,8 @@ pub fn mode(fullscreen: bool) -> WindowMode {
 pub fn window(title: &str) -> Window {
     let shared = Shared::load();
     let title = if launched() { TITLE } else { title };
+    #[cfg(windows)]
+    crate::icon::named(title);
     Window {
         title: title.into(),
         name: Some(title.to_ascii_lowercase().replace(' ', "-")),
