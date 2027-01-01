@@ -69,10 +69,10 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::Likes => String::new(),
         Says::CardName => pot.map_or(String::new(), |x| x.plant.as_ref().map_or(x.kind.def().name, |p| p.species.def().name).into()),
         Says::CardStage => pot.map_or(String::new(), |x| match &x.plant {
-            Some(p) if p.dead => "WITHERED".into(),
-            Some(p) => format!("{}, {}{}", p.species.stage(p.age), x.mood(), match (x.fed.is_some(), p.guard.is_some()) { (true, true) => ", FED, TREATED", (true, _) => ", FED", (_, true) => ", TREATED", _ => "" }),
-            None if x.soil > 0.0 => format!("{} {:.0}%, {}", x.mix.name(), x.soil * 100.0, x.mood()),
-            None => x.mood().into(),
+            Some(plant) if plant.dead => "WITHERED".into(),
+            Some(plant) => format!("{}, {}{}", plant.species.stage(plant.age), x.mood(p.light_on(x)), match (x.fed.is_some(), plant.guard.is_some()) { (true, true) => ", FED, TREATED", (true, _) => ", FED", (_, true) => ", TREATED", _ => "" }),
+            None if x.soil > 0.0 => format!("{} {:.0}%, {}", x.mix.name(), x.soil * 100.0, x.mood(p.light_on(x))),
+            None => x.mood(p.light_on(x)).into(),
         }),
         Says::CardWater => pot.map_or(String::new(), |x| match &x.plant {
             _ if x.kind == PotKind::Cup => p.aimed_system().map_or(String::new(), |s| format!("{}, TANK {:.0}% FULL", damp(x.wet), s.tank * 100.0)),

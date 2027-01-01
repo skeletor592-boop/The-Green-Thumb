@@ -93,8 +93,8 @@ const SCENES: &[Scene] = &[
     ("c_desk", |g| at_cabin(g, 13.0, v(8.0, 1.6, 3.8), v(6.0, 0.9, 5.7)), false),
     ("c_porch", |g| at_cabin(g, 9.0, v(8.6, 1.6, 8.0), v(1.0, 0.9, 6.6)), false),
     ("c_begin", |_| {}, false),
-    ("c_homes", |g| reads(g, Book::Computer, 12, 1), false),
-    ("c_homes_rich", |g| { reads(g, Book::Computer, 12, 0); g.play.arrive(Site::Cabin); g.play.owns_house = false; g.play.stock.money = 1300; if let Some(b) = &mut g.book { b.choose(1) } }, false),
+    ("c_homes", |g| reads(g, Book::Computer, 13, 1), false),
+    ("c_homes_rich", |g| { reads(g, Book::Computer, 13, 0); g.play.arrive(Site::Cabin); g.play.owns_house = false; g.play.stock.money = 1300; if let Some(b) = &mut g.book { b.choose(1) } }, false),
     ("menu", |g| g.paused = true, false),
     ("title_new", |g| g.begun = false, false),
     ("title_named", |g| { g.begun = true; g.play.name = "GRANDMAS GARDENS".into(); g.play.harvests = 1234; g.play.time = 128.4; }, false),
@@ -156,6 +156,10 @@ const SCENES: &[Scene] = &[
     ("view_wide", |g| g.settings.picture.view = 110.0, false),
     ("guide_wide", |g| { g.settings.picture.view = 110.0; reads(g, Book::Guide, 4, 1) }, false),
     ("graphics_ui", |g| (g.paused, g.page, g.row) = (true, Page::Interface, 0), false),
+    ("shades", |g| shaded(g), true),
+    ("shades_in", |g| { put_up(g, &[]); hung(g, ShelfKind::Blind, v(2.5, 2.3, 0.104), 0); hung(g, ShelfKind::WideBlind, v(0.104, 2.35, 7.0), 1); g.play.lens = None; look_from(&mut g.play, v(3.6, 0.0, 3.4), v(2.4, 1.4, 0.0)) }, false),
+    ("shop_shades", |g| reads(g, Book::Computer, 12, 1), false),
+    ("bag_shades", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 12, 1) }, false),
     ("wrong", |g| { grown_house(g); let pot = &mut g.play.pots[2]; pot.wet = 0.05; pot.plant.as_mut().expect("it").sick = Some(Sick { ail: Ail::Mildew, much: 0.8 }); pot.plant.as_mut().expect("it").health = 0.4; has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2)) }, false),
     ("up_late", |g| { has(g, Tool::Hands, 0.0); g.settings.clock = crate::units::Clock::Halves; g.play.time = 5.0 + 4.9999 / 24.0; look_from(&mut g.play, v(3.9, 0.0, 3.2), v(2.4, 0.5, 1.6)) }, false),
     ("night", |g| { g.play.time = 4.9; g.play.tally = crate::play::Tally { since: 3.3, harvests: 4, sown: 6, grown: 3, died: 1, earned: 86, spent: 41, litres: 23.4 }; g.play.night = Some(crate::play::Night { number: 1, who: 0, at: g.play.feet, gone: 1.2, tally: None }); }, false),
@@ -179,7 +183,7 @@ const SCENES: &[Scene] = &[
     ("sell", |g| { grown_house(g); reads(g, Book::Computer, 0, 1) }, false),
     ("shop", |g| { g.cart = vec![(Item::Seeds(Species::ALL[2]), 3)]; reads(g, Book::Computer, 1, 2) }, false),
     ("shop_lights", |g| reads(g, Book::Computer, 9, 1), false),
-    ("cart", |g| { g.cart = vec![(Item::Seeds(Species::Tomato), 3), (Item::Soil(Earth::Potting), 1)]; reads(g, Book::Computer, 13, 0) }, false),
+    ("cart", |g| { g.cart = vec![(Item::Seeds(Species::Tomato), 3), (Item::Soil(Earth::Potting), 1)]; reads(g, Book::Computer, 14, 0) }, false),
     ("shop_search", |g| { reads(g, Book::Computer, 2, 0); looks_for(g, "TREE", true) }, false),
     ("shop_nothing", |g| { reads(g, Book::Computer, 2, 0); g.pad = true; looks_for(g, "XYZ", true) }, false),
     ("guide_search", |g| { reads(g, Book::Guide, 5, 0); looks_for(g, "MI", false) }, false),
@@ -199,6 +203,8 @@ const SCENES: &[Scene] = &[
     ("spigot", |g| spigot(g, true, false), false),
     ("spigot_fill", |g| spigot(g, true, true), true),
     ("spigot_friend", |g| { spigot(g, true, false); let body = Body { feet: v(5.5, LOW, 14.62), yaw: 0.0, pitch: -0.5, tool: Tool::Water, pours: Pours::Tap, onto: v(5.5, LOW + 0.05, 13.89), can: 0.5, ..g.play.body() }; g.play.others = vec![Person { seat: 1, name: "ROBIN".into(), body, holds: None }]; look_from(&mut g.play, v(7.2, LOW, 15.0), v(5.6, 0.45, 14.2)) }, false),
+    ("hose_hung", |g| { spigot(g, true, false); hose_home(g) }, false),
+    ("shades_wide", |g| { hung(g, ShelfKind::WideBlind, v(0.104, 2.35, 7.0), 1); look_from(&mut g.play, v(3.4, 0.0, 5.6), v(0.0, 1.4, 7.0)) }, false),
     ("hose_rest", |g| hoses(g, false), false),
     ("hose_friend", |g| { hoses(g, false); let feet = g.play.feet; let body = Body { pours: Pours::Water, deeds: 1, onto: v(3.6, LOW, 17.0), ..g.play.body() }; g.play.others = vec![Person { seat: 1, name: "ROBIN".into(), body, holds: None }]; g.play.take(Pick { tool: Tool::Hands, kind: None }); look_from(&mut g.play, feet + v(-2.3, 0.0, 0.4), feet + v(0.2, 0.7, -1.4)) }, false),
     ("sprinklers", |g| { sprinkles(g); look_from(&mut g.play, v(6.5, LOW, 19.0), v(3.5, 0.2, 14.3)) }, false),
@@ -206,8 +212,8 @@ const SCENES: &[Scene] = &[
     ("sprinklers_cabin", |g| { sprinkles(g); at_cabin(g, 6.8, v(5.0, 2.2, 13.0), v(4.5, 0.3, 5.0)) }, false),
     ("shop_water", |g| reads(g, Book::Computer, 6, 1), false),
     ("shop_water_have", |g| { sprinkles(g); reads(g, Book::Computer, 6, 0) }, false),
-    ("cart_order", |g| { g.cart = vec![(Item::Seeds(Species::Basil), 2), (Item::Pot(PotKind::Terracotta), 1)]; reads(g, Book::Computer, 13, 1) }, false),
-    ("cart_empty", |g| reads(g, Book::Computer, 13, 0), false),
+    ("cart_order", |g| { g.cart = vec![(Item::Seeds(Species::Basil), 2), (Item::Pot(PotKind::Terracotta), 1)]; reads(g, Book::Computer, 14, 1) }, false),
+    ("cart_empty", |g| reads(g, Book::Computer, 14, 0), false),
     ("sound_devices", |g| { g.speakers = vec!["Speakers (Realtek(R) Audio)".into(), "Headset (USB Audio)".into(), "LG TV (NVIDIA High Definition Audio)".into()]; g.shared.speaker = "Headset (USB Audio)".into(); (g.paused, g.page, g.row) = (true, Page::Sound, 5); g.drop = Some((Row::Speaker, 2)) }, false),
     ("toasts", |g| { has(g, Tool::Hands, 0.0); happens(g) }, false),
     ("notices", |g| { happens(g); reads(g, Book::Notices, 0, 2) }, false),
@@ -390,6 +396,12 @@ fn hoses(g: &mut Game, on: bool) {
     look_from(p, v(3.6, LOW, if on { 19.4 } else { 18.8 }), v(3.6, 0.1, 17.0));
 }
 
+/// A friend stands in the house with what was the hose in their hand: it is seen on its spigot.
+fn hose_home(g: &mut Game) {
+    let body = Body { kind: crate::cans::CanKind::Hose as u8, tool: Tool::Water, feet: v(5.5, 0.0, 8.6), ..g.play.body() };
+    g.play.others = vec![Person { seat: 1, name: "ROBIN".into(), body, holds: None }];
+}
+
 fn sprinkles(g: &mut Game) {
     sown(g);
     g.play.water.sprinklers = [crate::play::Sprinklers::On; 2];
@@ -489,6 +501,30 @@ fn new_pots(g: &mut Game) {
         g.play.pots.push(pot);
     }
     from_outside(g, v(3.2, 1.7, 14.2), v(3.2, 0.45, 11.2));
+}
+
+/// One shade more.
+fn hung(g: &mut Game, kind: ShelfKind, at: Vec3, turn: u8) {
+    let id = 700 + g.play.shelves.len() as u32;
+    g.play.shelves.push(Shelf { id, kind, at, turn, tank: 1.0 });
+    g.play.rebuild();
+}
+
+/// The three shades for the yard, one of them over a raised bed.
+fn shaded(g: &mut Game) {
+    has(g, Tool::Hands, 0.0);
+    g.play.time = 2.0 + 13.0 / 24.0;
+    let bed = ShelfKind::ALL.into_iter().find(|k| k.def().id == "bed-timber-long-hip").expect("a bed");
+    hung(g, ShelfKind::ShadeSail, v(1.9, LOW, 17.2), 0);
+    hung(g, ShelfKind::ShadeFrame, v(4.7, LOW, 17.5), 0);
+    hung(g, bed, v(4.7, LOW, 17.65), 0);
+    hung(g, ShelfKind::Parasol, v(7.0, LOW, 17.0), 0);
+    for (i, s) in [Species::Calathea, Species::Fern, Species::Hydrangea].into_iter().enumerate() {
+        let mut pot = g.play.fresh(PotKind::Terracotta, v(1.2 + i as f32 * 0.6, LOW, 18.4));
+        (pot.soil, pot.wet, pot.light, pot.plant) = (1.0, 0.7, 1.0, Some(Plant::new(s, 1.0, 3)));
+        g.play.pots.push(pot);
+    }
+    from_outside(g, v(4.6, 1.7, 23.2), v(4.4, 0.9, 18.0));
 }
 
 /// Things that are put up, each before the living room's north wall or under its ceiling, with something in

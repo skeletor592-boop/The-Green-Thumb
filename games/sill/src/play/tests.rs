@@ -671,11 +671,21 @@ fn the_hose_waters_from_afar_and_never_runs_empty() {
     go(&mut p, HOLD, 60 * 4);
     assert!(p.pots.iter().rev().take(3).all(|x| x.wet > 0.6), "{:?} {} from {}", p.pots.iter().map(|x| x.wet).collect::<Vec<_>>(), p.hint, p.feet);
     assert!(p.water.meter > 0.0);
-    // Not in the house: it does not get there.
-    let meter = p.water.meter;
+    // It does not go into the house: it is back on its spigot, and stays there until it is taken outside.
+    let (meter, yard) = (p.water.meter, p.feet);
     p.feet = Vec3::new(4.0, 0.0, 6.0);
     go(&mut p, HOLD, 30);
-    assert!(p.water.meter == meter && p.hint.contains("OUTSIDE"), "{}", p.hint);
+    assert!(p.water.meter == meter && p.tool == Tool::Hands && p.has_hose(), "{}", p.hint);
+    let hose = Pick { tool: Tool::Water, kind: Some(CanKind::Hose as usize) };
+    p.take(hose);
+    go(&mut p, Wish::default(), 1);
+    assert_eq!(p.tool, Tool::Hands);
+    p.feet = yard;
+    go(&mut p, Wish::default(), 1);
+    assert!(!p.hosing());
+    p.take(hose);
+    go(&mut p, Wish::default(), 1);
+    assert!(p.hosing());
 }
 
 #[test]
@@ -942,6 +952,9 @@ fn a_hose_has_to_be_bought() {
     go(&mut p, with(Tool::Hands), 1);
     go(&mut p, HOLD, 1);
     assert!(p.hosing(), "{}", p.hint);
+    // And once more at the spigot hangs it up.
+    go(&mut p, HOLD, 1);
+    assert!(p.tool == Tool::Hands && p.pours == Pours::Nothing, "{}", p.hint);
 }
 
 /// Whoever does not sleep gets no further than five in the morning, and neither do the plants.
@@ -982,4 +995,48 @@ fn what_is_wrong_is_told() {
     assert!(bad.troubles(0.8)[0].contains("AT WORK"));
     (bad.wet, bad.plant.as_mut().expect("a plant").dead) = (0.6, true);
     assert!(bad.troubles(0.1).is_empty(), "nothing helps it any more");
+}
+
+/// Shades go over beds and before windows, and what is there gets less sun, but no less lamp.
+#[test]
+fn shades_keep_the_sun_off() {
+    let (h, l) = world();
+    let mut p = Play::bare();
+    let fern = Pot { soil: 1.0, wet: 0.6, plant: Some(Plant::new(Species::Fern, 0.5, 1)), ..p.fresh(PotKind::Terracotta, Vec3::new(3.6, LOW, 17.4)) };
+    p.stand(fern, h, l);
+    let before = p.light_on(&p.pots[0]);
+    assert!(p.pots[0].troubles(before).iter().any(|t| t.contains("BRIGHT")), "{before}");
+    for kind in [ShelfKind::Parasol, ShelfKind::ShadeFrame, ShelfKind::ShadeSail] {
+        p.stock.add(Item::Shelf(kind), 1);
+        p.feet = Vec3::new(3.6, LOW, 19.4);
+        look_at(&mut p, Vec3::new(3.6, LOW, 17.9));
+        p.take(Pick { tool: Tool::Shelves, kind: ShelfKind::ALL.iter().position(|k| *k == kind) });
+        go(&mut p, Wish::default(), 1);
+        go(&mut p, HOLD, 1);
+        assert_eq!(p.shelves.len(), 1, "{kind:?}: {}", p.hint);
+        let now = p.light_on(&p.pots[0]);
+        assert!(now < before * 0.6 && p.pots[0].troubles(now).is_empty(), "{kind:?} {now}");
+        assert_eq!(Play::load(&p.save(), h, l).expect("a house").shelves.len(), 1, "{kind:?} is kept");
+        p.shelves.clear();
+        p.rebuild();
+    }
+    // At every window of both houses, but for the small ones up high that racks and the like stand before.
+    const SMALL: f32 = 0.32;
+    for o in h.openings.iter().filter(|o| o.axis != 1 && o.half.y > SMALL && o.at.y - o.half.y > 0.3) {
+        let mut out = Vec3::ZERO;
+        out[o.axis] = 1.3;
+        if !(House::indoors(o.at + out) && Site::at(o.at).covers(o.at + out)) {
+            out = -out;
+        }
+        p.feet = (o.at + out).with_y(0.0);
+        look_at(&mut p, o.at);
+        p.stock.add(Item::Shelf(ShelfKind::Blind), 1);
+        p.take(Pick { tool: Tool::Shelves, kind: ShelfKind::ALL.iter().position(|k| *k == ShelfKind::Blind) });
+        go(&mut p, Wish::default(), 1);
+        assert!(p.shelf_ghost.is_some_and(|g| g.fits && (g.at - o.at).dot(out) > 0.0), "{:?}: {}", o.at, p.hint);
+    }
+    p.feet = Vec3::new(3.6, LOW, 19.4);
+    look_at(&mut p, Vec3::new(3.6, LOW, 17.9));
+    go(&mut p, Wish::default(), 1);
+    assert!(p.hint.contains("WINDOW"), "{}", p.hint);
 }

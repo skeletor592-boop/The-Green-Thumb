@@ -22,7 +22,7 @@ mod wire;
 pub use wire::rounded;
 
 /// Both sides must speak the same. Raise it whenever a message changes.
-pub const VERSION: u16 = 7;
+pub const VERSION: u16 = 8;
 /// With the host.
 pub const MOST_PEOPLE: usize = 4;
 /// Letters of a name.

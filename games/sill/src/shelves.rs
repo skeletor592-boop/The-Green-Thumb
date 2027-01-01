@@ -1,11 +1,13 @@
 //! What the player puts up in the house and the yard: shelves to stand pots on, hooks to hang them from,
-//! grow lights, raised beds (`shelves/beds.rs`) and hydroponics (`shelves/hydro.rs`). Each is boxes along the axes, so that they are in the way, and hold pots, as the furniture
+//! grow lights, shades (`shelves/shades.rs`), raised beds (`shelves/beds.rs`) and hydroponics (`shelves/hydro.rs`). Each is boxes along the axes, so that they are in the way, and hold pots, as the furniture
 //! of the house does.
 
 mod beds;
 mod hydro;
+mod shades;
 
 pub use beds::{Bed, Make, Rise, Span};
+pub use shades::Shade;
 
 use crate::{house::Solid, plants::Pile, shape::{Look, Shape, Stand, hex}};
 use glam::Vec3;
@@ -49,6 +51,11 @@ pub enum ShelfKind {
     WaterTub,
     WaterTower,
     Channels,
+    Parasol,
+    ShadeFrame,
+    ShadeSail,
+    Blind,
+    WideBlind,
     /// A raised bed.
     Bed(Bed),
 }
@@ -63,6 +70,8 @@ pub enum Family {
     Beds,
     /// Hydroponics: plants without soil.
     Hydro,
+    /// Against too much sun.
+    Shades,
 }
 
 impl Family {
@@ -73,6 +82,7 @@ impl Family {
             Family::Lights => "GROW LIGHTS",
             Family::Beds => "RAISED BEDS",
             Family::Hydro => "HYDROPONICS",
+            Family::Shades => "SHADES",
         }
     }
 }
@@ -134,16 +144,17 @@ const SAGE: u32 = 0x8fa58a;
 
 impl ShelfKind {
     /// (Their order goes over the wire. New ones go last.)
-    const PLAIN: [ShelfKind; 36] = [
+    const PLAIN: [ShelfKind; 41] = [
         ShelfKind::SmallWall, ShelfKind::LongWall, ShelfKind::Stand, ShelfKind::Bench, ShelfKind::Steps, ShelfKind::Rack, ShelfKind::Tall,
         ShelfKind::CeilingHook, ShelfKind::WallHook, ShelfKind::Rail, ShelfKind::LampStrip, ShelfKind::LampStand, ShelfKind::LampBar,
         ShelfKind::Ledge, ShelfKind::Cubes, ShelfKind::PlantWall, ShelfKind::SideTable, ShelfKind::TallStand, ShelfKind::Console, ShelfKind::Ladder, ShelfKind::Trolley,
         ShelfKind::LongArm, ShelfKind::Twin, ShelfKind::LongRail, ShelfKind::Lattice, ShelfKind::Tree, ShelfKind::Clip, ShelfKind::Halo, ShelfKind::Pendant,
         ShelfKind::LitShelf, ShelfKind::Panel, ShelfKind::Tripod, ShelfKind::WaterGarden, ShelfKind::WaterTub, ShelfKind::WaterTower, ShelfKind::Channels,
+        ShelfKind::Parasol, ShelfKind::ShadeFrame, ShelfKind::ShadeSail, ShelfKind::Blind, ShelfKind::WideBlind,
     ];
     /// All of them, and every raised bed after that.
-    pub const ALL: [ShelfKind; 52] = {
-        let mut all = [ShelfKind::SmallWall; 52];
+    pub const ALL: [ShelfKind; 57] = {
+        let mut all = [ShelfKind::SmallWall; 57];
         let mut i = 0;
         while i < all.len() {
             all[i] = if i < Self::PLAIN.len() { Self::PLAIN[i] } else { ShelfKind::Bed(Bed::ALL[i - Self::PLAIN.len()]) };
@@ -170,6 +181,7 @@ impl ShelfKind {
             ShelfKind::LampStrip => const { &ShelfDef { id: "strip", name: "GROW LIGHT STRIP", about: "ON A WALL, FOR THE SHELF UNDER IT", size: v(0.7, 0.05, 0.14), family: Family::Lights, mount: Mount::Wall, price: 18, hooks: &[], glow: Some(Glow { at: v(0.0, -0.055, 0.1), reach: 1.3 }), sites: &[], tank: 0.0 } },
             ShelfKind::LampStand => const { &ShelfDef { id: "lamp", name: "GROW LIGHT STAND", about: "STANDS ON THE FLOOR AND SHINES DOWN BEFORE IT", size: v(0.32, 1.56, 0.62), family: Family::Lights, mount: Mount::Floor, price: 30, hooks: &[], glow: Some(Glow { at: v(0.0, 1.49, 0.4), reach: 1.9 }), sites: &[], tank: 0.0 } },
             ShelfKind::Bed(bed) => bed.def(),
+            ShelfKind::Parasol | ShelfKind::ShadeFrame | ShelfKind::ShadeSail | ShelfKind::Blind | ShelfKind::WideBlind => self.shade_def(),
             ShelfKind::LampBar => const { &ShelfDef { id: "bar", name: "GROW LIGHT BAR", about: "HANGS FROM THE CEILING, OVER A WHOLE TABLE", size: v(1.1, 0.72, 0.18), family: Family::Lights, mount: Mount::Ceiling, price: 42, hooks: &[], glow: Some(Glow { at: v(0.0, -0.73, 0.09), reach: 2.4 }), sites: &[], tank: 0.0 } },
             ShelfKind::Ledge => const { &ShelfDef { id: "ledge", name: "FLOATING LEDGE", about: "A WHITE BOARD WITH NOTHING UNDER IT, FOR THREE SMALL POTS", size: v(0.9, 0.05, 0.2), family: Family::Shelves, mount: Mount::Wall, price: 11, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
             ShelfKind::Cubes => const { &ShelfDef { id: "cubes", name: "CUBE SHELF", about: "TWO OPEN BOXES ON A WALL: POTS STAND IN THEM AND ON TOP", size: v(0.8, 0.4, 0.26), family: Family::Shelves, mount: Mount::Wall, price: 22, hooks: &[], glow: None, sites: &[], tank: 0.0 } },
@@ -434,6 +446,7 @@ impl ShelfKind {
             }
             ShelfKind::WaterGarden | ShelfKind::WaterTub | ShelfKind::WaterTower | ShelfKind::Channels => self.tanks(&mut out),
             ShelfKind::Bed(bed) => bed.boxes(&mut out),
+            ShelfKind::Parasol | ShelfKind::ShadeFrame | ShelfKind::ShadeSail | ShelfKind::Blind | ShelfKind::WideBlind => self.poles(&mut out),
         }
         out
     }
@@ -520,6 +533,7 @@ impl ShelfKind {
             }),
             ShelfKind::WaterGarden | ShelfKind::WaterTub | ShelfKind::WaterTower | ShelfKind::Channels => self.plumbing(&mut of),
             ShelfKind::Bed(bed) => bed.adorn(&mut of),
+            ShelfKind::Parasol | ShelfKind::ShadeFrame | ShelfKind::ShadeSail => self.cloth(&mut of),
             _ => {}
         }
     }
@@ -610,6 +624,11 @@ impl Shelf {
         let ShelfKind::Bed(bed) = self.kind else { return None };
         let (lo, hi) = bed.soil();
         Some(turned(lo, hi, self.at, self.turn))
+    }
+
+    /// The plants that it keeps out of the sun.
+    pub fn shade(&self) -> Option<Shade> {
+        self.kind.shade().map(|s| s.turned(self.at, self.turn))
     }
 
     pub fn glow(&self) -> Option<Glow> {

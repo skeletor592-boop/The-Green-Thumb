@@ -569,8 +569,8 @@ impl Pot {
         self.fed.map_or(1, |f| f.food.def().picks)
     }
 
-    /// In a word, how it is doing.
-    pub fn mood(&self) -> &'static str {
+    /// In a word, how it is doing in the light that it has there.
+    pub fn mood(&self, light: f32) -> &'static str {
         match &self.plant {
             None if self.soil < SOIL_FOR_SEED => "NEEDS SOIL",
             None => "READY FOR A SEED",
@@ -580,7 +580,8 @@ impl Pot {
             Some(p) if p.health < 0.6 => "SUFFERING",
             Some(_) if self.wet < DRY => "THIRSTY",
             Some(_) if self.outgrown() => "WANTS TO BE PLANTED OUTSIDE",
-            Some(p) if p.age > 0.03 && self.light < p.species.def().light.0 * 0.8 => "WANTS MORE LIGHT",
+            Some(p) if p.age > 0.03 && light > p.species.def().light.1 => "WANTS SHADE",
+            Some(p) if p.age > 0.03 && light < p.species.def().light.0 * 0.8 => "WANTS MORE LIGHT",
             Some(_) => "HAPPY",
         }
     }
@@ -605,7 +606,7 @@ impl Pot {
             (self.wet < DRY, "TOO DRY: WATER IT"),
             (self.wet > SWAMP, "TOO WET: LET IT DRY"),
             (p.age > LOOKS_FOR_LIGHT && light < least * 0.8, "TOO DARK: GIVE IT MORE LIGHT"),
-            (p.age > LOOKS_FOR_LIGHT && light > most, "TOO BRIGHT: GIVE IT SOME SHADE"),
+            (p.age > LOOKS_FOR_LIGHT && light > most, "TOO BRIGHT: PUT IT UNDER A SHADE"),
             (self.outgrown(), "TOO LARGE FOR A POT: PLANT IT OUTSIDE"),
         ];
         all.extend(simple.into_iter().filter(|x| x.0).map(|x| x.1.to_string()));
@@ -724,8 +725,16 @@ impl Play {
     /// Light where it stands over the day, with the lamps of the sunroom and grow lights.
     pub fn light_on(&self, p: &Pot) -> f32 {
         let own = if self.lamps.contains(&Room::Sunroom) && Room::at(p.at) == Some(Room::Sunroom) { p.light.max((p.light + 0.25).min(1.0)) } else { p.light };
+        // (Cloth keeps out the sun, and not the lamps.)
+        let own = own - p.light * (1.0 - self.shade_on(p));
         // What a grow light adds counts for as much as the sun that is missing.
         own + (1.0 - own) * self.grow_light(p)
+    }
+
+    /// The part of its sunlight that the shades leave a pot, 0 to 1.
+    fn shade_on(&self, p: &Pot) -> f32 {
+        let leaves = p.at + Vec3::Y * p.kind.def().height;
+        self.shelves.iter().filter_map(Shelf::shade).filter(|s| s.covers(leaves)).map(|s| s.lets).fold(1.0, f32::min)
     }
 
     /// How much light the grow lights give a pot while they are on, 0 to 1.
@@ -1100,6 +1109,9 @@ impl Play {
         self.pass(dt);
         self.deliver(dt);
         self.choose(w);
+        if self.hosing() && self.site().covers(self.feet) {
+            self.hang_up();
+        }
         self.pours = Pours::Nothing;
         (self.ghost, self.shelf_ghost, self.called) = (None, None, None);
         self.since_deed += dt;
@@ -1294,6 +1306,13 @@ impl Play {
             return;
         }
         if self.hosing() {
+            if self.aim.is_none() && self.at_tap(house).is_some_and(|t| t.hose.is_some()) {
+                self.hint = "HANG THE HOSE UP".into();
+                if w.used {
+                    self.hang_up();
+                }
+                return;
+            }
             return self.hose(w, house, dt);
         }
         if self.tool == Tool::Hands && self.aim.is_none() && self.at_tap(house).is_some_and(|t| t.hose.is_some()) {

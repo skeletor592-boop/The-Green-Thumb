@@ -45,7 +45,8 @@ sleep. The clock counts 24 hours, or AM and PM (UI SETTINGS).
 
 **Water** (`play/water.rs`, `scene/water.rs`): the garden hose is on the computer under WATER, $25. Once its
 parcel is open it hangs on every spigot outside, joined to the tap (`scene/spigot.rs`): cans are filled with it there, and
-taken along, by the spigot or from the bag, it sprays seven metres far and never runs empty. Automatic watering is on the computer under WATER, $150 for each house: sprinklers in the
+taken along, by the spigot or from the bag, it sprays seven metres far and never runs empty. Whenever it is not in
+somebody's hand it hangs there, and it goes back by itself when they step into the house. Automatic watering is on the computer under WATER, $150 for each house: sprinklers in the
 beds and a dripper in every pot, at 6 every morning. It can be turned off there. Water costs $1 for ten litres, from
 cans too; the bill comes in the morning, and is never more than there is.
 
@@ -71,6 +72,10 @@ were fully grown in pots before this was so stay as they are.
 from a low frame up to waist level (0.25, 0.45, 0.7 and 0.95 m). Put up near one another they click together, flush
 and in line, so rows, corners and steps of different heights can be made of them. Seeds go straight into
 their soil, in the yard, on the deck or indoors; trees take root in them under the sky.
+
+**Shades** (`shelves/shades.rs`) are under SHADES: a parasol, a frame that fits over a raised bed and a large sail for the
+yard, and two widths that hang at a window. What stands under or behind one gets about half the sunlight, and all of its
+lamps. The button of everything in the shop is PLACE THE ORDER: it orders that, with whatever is in the cart.
 
 **Hydroponics** (`shelves/hydro.rs`, `play/hydro.rs`) is under HYDRO: a counter garden with its own lamp, a tub,
 a tower and a rack of channels. Herbs, greens and small fruit are sown into the cups without soil or food. As long as there is

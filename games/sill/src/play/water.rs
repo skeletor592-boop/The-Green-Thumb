@@ -99,15 +99,17 @@ impl Play {
         if self.hosing() { SPRAYS } else { super::REACH }
     }
 
-    /// Sprays where they look, as long as they are out in the yard.
+    /// Puts the hose back on its spigot: by hand, and by itself for whoever goes indoors, where it does not
+    /// reach. Its box in the bar keeps it, for the next time.
+    pub(super) fn hang_up(&mut self) {
+        self.bar.away = true;
+        self.hold();
+        self.heard.push(Heard::Choose);
+        self.tell("THE HOSE HANGS ON ITS SPIGOT");
+    }
+
+    /// Sprays where they look.
     pub(super) fn hose(&mut self, w: &Wish, house: &House, dt: f32) {
-        if self.site().covers(self.feet) {
-            self.hint = "THE HOSE IS FOR THE YARD: GO OUTSIDE".into();
-            if w.used {
-                self.heard.push(Heard::Refuse);
-            }
-            return;
-        }
         if self.fill_tank(w, CanKind::Hose.def().pours, None, dt) {
             return;
         }

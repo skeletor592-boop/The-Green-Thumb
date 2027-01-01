@@ -81,6 +81,8 @@ pub enum Goods {
     Lights,
     Beds,
     Hydro,
+    /// Against too much sun.
+    Shades,
 }
 
 impl Item {
@@ -105,6 +107,7 @@ impl Goods {
             Goods::Lights => "LIGHTS",
             Goods::Beds => "BEDS",
             Goods::Hydro => "HYDRO",
+            Goods::Shades => "SHADES",
         }
     }
 
@@ -122,6 +125,7 @@ impl Goods {
                 Family::Lights => Goods::Lights,
                 Family::Beds => Goods::Beds,
                 Family::Hydro => Goods::Hydro,
+                Family::Shades => Goods::Shades,
             },
         }
     }
@@ -244,10 +248,10 @@ impl Book {
     pub fn tabs(self) -> &'static [Tab] {
         match self {
             Book::Computer => &[
-                Tab::Sell, Tab::Shop(Goods::Seeds), Tab::Shop(Goods::Pots), Tab::Shop(Goods::Soils), Tab::Shop(Goods::Foods), Tab::Shop(Goods::Cures), Tab::Shop(Goods::Cans), Tab::Shop(Goods::Shelves), Tab::Shop(Goods::Hooks), Tab::Shop(Goods::Lights), Tab::Shop(Goods::Beds), Tab::Shop(Goods::Hydro), Tab::Homes, Tab::Cart,
+                Tab::Sell, Tab::Shop(Goods::Seeds), Tab::Shop(Goods::Pots), Tab::Shop(Goods::Soils), Tab::Shop(Goods::Foods), Tab::Shop(Goods::Cures), Tab::Shop(Goods::Cans), Tab::Shop(Goods::Shelves), Tab::Shop(Goods::Hooks), Tab::Shop(Goods::Lights), Tab::Shop(Goods::Beds), Tab::Shop(Goods::Hydro), Tab::Shop(Goods::Shades), Tab::Homes, Tab::Cart,
             ],
             Book::Storage => &[
-                Tab::Have(Goods::Seeds), Tab::Have(Goods::Pots), Tab::Have(Goods::Soils), Tab::Have(Goods::Foods), Tab::Have(Goods::Cures), Tab::Have(Goods::Cans), Tab::Have(Goods::Shelves), Tab::Have(Goods::Hooks), Tab::Have(Goods::Lights), Tab::Have(Goods::Beds), Tab::Have(Goods::Hydro), Tab::Harvest, Tab::Parcels,
+                Tab::Have(Goods::Seeds), Tab::Have(Goods::Pots), Tab::Have(Goods::Soils), Tab::Have(Goods::Foods), Tab::Have(Goods::Cures), Tab::Have(Goods::Cans), Tab::Have(Goods::Shelves), Tab::Have(Goods::Hooks), Tab::Have(Goods::Lights), Tab::Have(Goods::Beds), Tab::Have(Goods::Hydro), Tab::Have(Goods::Shades), Tab::Harvest, Tab::Parcels,
             ],
             Book::Guide => &[
                 Tab::Plants(Chapter::Trees), Tab::Plants(Chapter::Shrubs), Tab::Plants(Chapter::Herbs), Tab::Plants(Chapter::Climbers), Tab::Plants(Chapter::Grasses), Tab::Plants(Chapter::Succulents), Tab::Plants(Chapter::Bulbs), Tab::Plants(Chapter::Vegetables), Tab::Plants(Chapter::Flowers), Tab::Plants(Chapter::Ferns), Tab::Plants(Chapter::Exotic), Tab::Ails,
@@ -520,11 +524,19 @@ impl Reading {
                 let (under, text) = describe(item, p.units, p.clock);
                 let have = p.stock.amount(item, p.units);
                 let under = if shop { format!("${} EACH.  YOU HAVE {have}", item.price()) } else { format!("IN STORAGE: {have}.  {under}") };
-                let does = match item {
-                    _ if shop => "PUT ONE IN THE CART",
-                    _ => "TAKE IT IN HAND",
+                if !shop {
+                    return card(&item.name(), under, text, "TAKE IT IN HAND");
+                }
+                // (It always says what the button is about to order: what is in the cart comes along.)
+                let order = self.the_order(p, cart);
+                let (all, many) = (cost(&order), order.iter().map(|x| x.1 as u32).sum::<u32>());
+                let sum = match many {
+                    0 => "ONE IS ENOUGH, AND YOU HAVE IT OR IT IS ON ITS WAY.".into(),
+                    _ if all > p.stock.money => format!("YOUR ORDER: ${all}. THAT IS ${} MORE THAN THERE IS.", all - p.stock.money),
+                    1 => format!("YOUR ORDER: THIS, FOR ${all}."),
+                    _ => format!("YOUR ORDER: {many} THINGS FOR ${all}."),
                 };
-                card(&item.name(), under, text, does)
+                card(&item.name(), under, format!("{text}\n\n{sum}"), if many == 0 { "" } else { "PLACE THE ORDER" })
             }
             Line::Parcel(id) => match p.parcels.iter().find(|x| x.id == id) {
                 Some(x) => {
@@ -703,6 +715,15 @@ impl Reading {
         self.said = if by > 0 && has_one(p, item) { "ONE IS ENOUGH, AND YOU HAVE IT OR IT IS ON ITS WAY".into() } else { format!("{now} X {} IN THE CART", item.name()) };
     }
 
+    /// What the button orders: all that is in the cart, and one of what is chosen if that is not among it.
+    fn the_order(&self, p: &Play, cart: &List) -> List {
+        let mut all = cart.clone();
+        if let (false, Line::Item(item)) = (self.in_cart(), self.chosen(p, cart)) && wanted(cart, item) == 0 && !has_one(p, item) {
+            all.push((item, 1));
+        }
+        all
+    }
+
     /// How many are wanted of what a line is about, if that can be changed there.
     pub fn steps(&self, line: Line, cart: &List) -> Option<u8> {
         match line {
@@ -713,12 +734,20 @@ impl Reading {
 
     /// Does what the chosen line is for. False if that closes the book.
     fn press(&mut self, p: &mut Play, cart: &mut List) -> bool {
-        if self.in_cart() {
-            let before = p.parcels.len();
-            self.said = p.trade(Act::Buy(cart.clone()));
+        let shops = self.book == Book::Computer && matches!(self.chosen(p, cart), Line::Item(_));
+        if self.in_cart() || shops {
+            let (before, order) = (p.parcels.len(), self.the_order(p, cart));
+            if shops && order.is_empty() {
+                p.heard.push(crate::play::Heard::Refuse);
+                self.said = "ONE IS ENOUGH, AND YOU HAVE IT OR IT IS ON ITS WAY".into();
+                return true;
+            }
+            self.said = p.trade(Act::Buy(order));
             if p.parcels.len() > before {
                 cart.clear();
-                (self.row, self.top) = (0, 0);
+                if !shops {
+                    (self.row, self.top) = (0, 0);
+                }
             }
             return true;
         }
@@ -741,10 +770,6 @@ impl Reading {
             }),
             // On the way there the book is closed.
             Line::Home(site) => return !p.travel(site),
-            Line::Item(item) if self.book == Book::Computer => {
-                self.put(item, 1, p, cart);
-                return true;
-            }
             Line::Item(item) => {
                 if p.carried.is_some() {
                     return true;
@@ -796,7 +821,7 @@ pub fn describe(item: Item, units: Units, clock: Clock) -> (String, String) {
         Item::Shelf(k) => {
             let d = k.def();
             let lit = format!(" ON A TIMER FROM {} TO {}: PLANTS UNDER IT GROW AS IF THEY STOOD IN THE SUN.", clock.at(6.0), clock.at(22.0));
-            let more = if d.tank > 0.0 { " FOR HERBS, GREENS AND SMALL FRUIT. KEEP THE TANK FULL: THEY GROW MUCH FASTER." } else if d.family == Family::Beds { " STANDS IN THE YARD OR ON THE DECK. SOW STRAIGHT INTO ITS SOIL." } else if d.family == Family::Lights { &lit } else { "" };
+            let more = if d.tank > 0.0 { " FOR HERBS, GREENS AND SMALL FRUIT. KEEP THE TANK FULL: THEY GROW MUCH FASTER." } else if d.family == Family::Beds { " STANDS IN THE YARD OR ON THE DECK. SOW STRAIGHT INTO ITS SOIL." } else if d.family == Family::Lights { &lit } else if d.family == Family::Shades { " IT KEEPS OUT ABOUT HALF THE SUN, FOR PLANTS THAT HAVE TOO MUCH." } else { "" };
             (d.family.name().into(), format!("{}.{more}\n\n{}.", d.about, units.size(d.size)))
         }
     }
@@ -828,7 +853,7 @@ mod tests {
         r.go(1);
         r.choose(r.lines(&p, &cart).iter().position(|l| *l == Line::Item(Item::Seeds(Species::Basil))).expect("it is sold"));
         r.turn(&UiNav { right: true, ..Default::default() }, &mut p, &mut cart);
-        r.turn(&accept(), &mut p, &mut cart);
+        r.turn(&UiNav { right: true, ..Default::default() }, &mut p, &mut cart);
         assert_eq!(cart, [(Item::Seeds(Species::Basil), 2)]);
         r.turn(&UiNav { tab_prev: true, ..Default::default() }, &mut p, &mut cart);
         r.turn(&UiNav { tab_prev: true, ..Default::default() }, &mut p, &mut cart);
@@ -866,8 +891,9 @@ mod tests {
             assert_eq!(wanted(&cart, Item::Can(can)), most);
         }
         show(&mut r, Item::Soil(Earth::Compost));
-        r.turn(&accept(), &mut p, &mut cart);
-        r.turn(&accept(), &mut p, &mut cart);
+        for _ in 0..2 {
+            r.turn(&UiNav { right: true, ..Default::default() }, &mut p, &mut cart);
+        }
         r.turn(&UiNav { left: true, ..Default::default() }, &mut p, &mut cart);
         assert_eq!(r.steps(r.chosen(&p, &cart), &cart), Some(1));
     }
@@ -916,7 +942,7 @@ mod tests {
         let lemon = Line::Item(Item::Seeds(Species::Lemon));
         assert_eq!((r.lines(&p, &cart), r.sorts()), (vec![lemon], true));
         assert!(r.says(lemon, &p, &cart).1.contains(&format!("${}", Species::Lemon.def().seed_price)));
-        assert!(r.turn(&accept(), &mut p, &mut cart));
+        assert!(r.turn(&UiNav { right: true, ..Default::default() }, &mut p, &mut cart));
         assert_eq!(cart, [(Item::Seeds(Species::Lemon), 1)]);
         look_for(&mut r, "REMEDIES");
         assert_eq!(r.lines(&p, &cart).len(), Cure::ALL.len());
@@ -943,6 +969,36 @@ mod tests {
         assert_eq!(r.lines(&p, &cart), [Line::Ail(Ail::Mildew)]);
         r.turn(&UiNav { tab_next: true, ..Default::default() }, &mut p, &mut cart);
         assert!(!r.search.on() && r.tab == 1);
+    }
+
+    /// Every thing in the shop has the button that orders it, with what is in the cart already.
+    #[test]
+    fn whatever_is_looked_at_can_be_ordered_at_once() {
+        let Home { house, light } = home();
+        let (mut p, mut cart) = (Play::garden_house(house, light), List::new());
+        p.stock.money = 500;
+        let mut r = Reading::open(Book::Computer);
+        for (tab, what) in r.book.tabs().iter().enumerate().filter(|(_, t)| matches!(t, Tab::Shop(_))) {
+            r.go(tab);
+            for row in 0..r.lines(&p, &cart).len() {
+                r.choose(row);
+                if let Line::Item(item) = r.chosen(&p, &cart) {
+                    assert_eq!(r.card(&p, &cart).does == "PLACE THE ORDER", !has_one(&p, item), "{what:?} {item:?}");
+                }
+            }
+        }
+        r.go(1);
+        let Line::Item(first) = r.chosen(&p, &cart) else { panic!("something to buy") };
+        r.turn(&accept(), &mut p, &mut cart);
+        assert_eq!(p.parcels[0].holds, [(first, 1)]);
+        // What is counted already is not ordered once more, and the rest of the cart comes along.
+        cart = vec![(Item::Soil(Earth::Potting), 2), (first, 3)];
+        r.turn(&accept(), &mut p, &mut cart);
+        assert!(cart.is_empty() && p.parcels[1].holds == [(Item::Soil(Earth::Potting), 2), (first, 3)]);
+        // A second one of what is enough for everybody is not sold.
+        r.search.find = "WATERING CAN".into();
+        r.turn(&accept(), &mut p, &mut cart);
+        assert!(p.parcels.len() == 2 && r.said.contains("ENOUGH"), "{}", r.said);
     }
 
     #[test]

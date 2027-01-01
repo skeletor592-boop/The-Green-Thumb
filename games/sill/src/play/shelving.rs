@@ -1,4 +1,4 @@
-//! Putting up shelves, hooks, lights, raised beds and water systems, and taking them down again.
+//! Putting up shelves, hooks, lights, shades, raised beds and water systems, and taking them down again.
 
 use super::{Act, Deed, HIGH, Heard, Item, Play, REACH, ShelfGhost, Wish, snapped};
 use crate::{coop::rounded, house::{House, LOW, Site}, plants::PotKind, shelves::{Family, Mount, Shelf, ShelfKind, front, turn_to}};
@@ -123,6 +123,9 @@ impl Play {
             let turn = turn_to((self.eye() - hit.at).with_y(0.0));
             return Ok((hit.at - front(turn) * kind.def().size.z * 0.5, turn));
         }
+        if kind.def().family == Family::Shades {
+            return if mount == Mount::Wall { self.window_spot(kind, hit.map(|h| h.far), house) } else { self.ground_spot(kind, hit.map(|h| h.at)) };
+        }
         if mount == Mount::Wall {
             // How low and how high one can hang. A pot on a hook needs room under it.
             let lowest = if kind.def().family == Family::Hooks { 1.3 } else { 0.35 };
@@ -152,10 +155,69 @@ impl Play {
         Ok((wall.map_or(back, |h| (h.at + h.normal * GAP).with_y(y)), turn))
     }
 
+    /// Over the window that is looked at, or that has most of it: in its middle, or anywhere along a wide one.
+    fn window_spot(&self, kind: ShelfKind, far: Option<f32>, house: &House) -> Result<(Vec3, u8), &'static str> {
+        /// From the middle of a wall to its face, and how far over the glass it is fixed.
+        const HALF_WALL: f32 = 0.1;
+        const OVER: f32 = 0.15;
+        /// The frame is there as well to be looked at. Under that height it is a door.
+        const AROUND: f32 = 0.35;
+        const DOOR: f32 = 0.3;
+        let (eye, way, far) = (self.eye(), self.ahead(), far.unwrap_or(REACH + 0.4).min(REACH + 0.4) + HALF_WALL * 2.0);
+        let found = house.openings.iter().filter(|o| o.axis != 1 && o.at.y - o.half.y > DOOR).filter_map(|o| {
+            let t = (o.at[o.axis] - eye[o.axis]) / way[o.axis];
+            let q = eye + way * t;
+            let along = 2 - o.axis;
+            let near = t.is_finite() && t > 0.0 && t < far && (q[along] - o.at[along]).abs() < o.half[along] + AROUND && (q.y - o.at.y).abs() < o.half.y + AROUND;
+            near.then_some((t, o, q))
+        }).min_by(|a, b| a.0.total_cmp(&b.0));
+        let (_, o, q) = found.ok_or("LOOK AT A WINDOW TO HANG IT UP")?;
+        let (along, mut out, mut at) = (2 - o.axis, Vec3::ZERO, o.at);
+        out[o.axis] = (eye[o.axis] - o.at[o.axis]).signum();
+        let free = (o.half[along] - kind.def().size.x * 0.5).max(0.0);
+        at[along] += (q[along] - o.at[along]).clamp(-free, free);
+        Ok(((at + out * (HALF_WALL + GAP)).with_y(o.at.y + o.half.y + OVER), turn_to(out)))
+    }
+
+    /// Over whatever is looked at: what shades the yard may stand about beds and pots.
+    fn ground_spot(&self, kind: ShelfKind, hit: Option<Vec3>) -> Result<(Vec3, u8), &'static str> {
+        let at = hit.ok_or("LOOK AT THE GROUND NEARBY")?;
+        let turn = turn_to((self.eye() - at).with_y(0.0));
+        Ok((at.with_y(base(at)) - front(turn) * kind.def().size.z * 0.5, turn))
+    }
+
+    /// The place nearest to `at` where none of its legs stands on anything, in a doorway or on somebody.
+    fn legs_fit(&self, kind: ShelfKind, at: Vec3, turn: u8, house: &House) -> Result<Vec3, &'static str> {
+        const STEP: f32 = 0.1;
+        const STEPS: i32 = 5;
+        /// Somebody's middle stays so far from a leg.
+        const ROOM: f32 = 0.24;
+        let flat = |p: Vec3| Vec2::new(p.x, p.z);
+        let site = Site::at(at);
+        let clear = |to: Vec3| {
+            let (lo, hi) = kind.hull(to, turn);
+            let inside = [lo, hi, lo.with_x(hi.x), lo.with_z(hi.z)].into_iter().all(|c| base(c) == to.y && site.within(flat(c), 0.0).distance(flat(c)) < TOUCH);
+            inside && Shelf { id: 0, kind, at: to, turn, tank: 0.0 }.solids().all(|leg| {
+                let (a, b) = (flat(leg.lo), flat(leg.hi));
+                let apart = |p: Vec3| flat(p).clamp(a, b).distance(flat(p));
+                !self.solids(house).any(|s| !s.flat && overlap((leg.lo, leg.hi), (s.lo, s.hi)))
+                    && !house.doorways.iter().any(|d| leg.lo.y < 1.0 && a.cmplt(d.hi).all() && b.cmpgt(d.lo).all())
+                    && !self.pots.iter().any(|p| p.at.y < leg.hi.y && p.at.y + p.kind.def().height > leg.lo.y && apart(p.at) < p.kind.def().radius)
+                    && (self.eye().y <= 0.0 || leg.lo.y > 1.0 || !self.others.iter().map(|o| o.body.feet).chain([self.feet]).any(|p| apart(p) < ROOM))
+            })
+        };
+        let mut ways: Vec<Vec3> = (-STEPS..=STEPS).flat_map(|x| (-STEPS..=STEPS).map(move |z| Vec3::new(x as f32, 0.0, z as f32) * STEP)).collect();
+        ways.sort_by(|a, b| a.length().total_cmp(&b.length()));
+        ways.into_iter().map(|by| at + by).find(|to| clear(*to)).ok_or("NO ROOM FOR ITS LEGS HERE")
+    }
+
     /// Moves a shelf off whatever it touches, if it can go there at all.
     pub(crate) fn shelf_fits(&self, kind: ShelfKind, at: Vec3, turn: u8, house: &House) -> Result<Vec3, &'static str> {
         const FURTHEST: f32 = 0.6;
         const PASSES: usize = 8;
+        if kind.def().family == Family::Shades && kind.def().mount == Mount::Ground {
+            return self.legs_fit(kind, at, turn, house);
+        }
         let (mut to, out, mount) = (at, front(turn), kind.def().mount);
         let along = Vec3::new(out.z.abs(), 0.0, out.x.abs());
         for pass in 0..=PASSES {

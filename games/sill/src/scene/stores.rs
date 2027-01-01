@@ -374,7 +374,7 @@ fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
         let z = side.0.z + 0.17 + col as f32 * 0.277;
         for n in 0..s.count(Item::Shelf(kind)).min(FLAT_PACKS) {
             let y = board(side, 3, 1 + row) + n as f32 * 0.055;
-            let stripe = match kind.def().family { Family::Shelves => 0x6e4a30, Family::Hooks => 0x4a4c4e, Family::Lights => 0xc46aa8, Family::Beds => 0x5f8a44, Family::Hydro => 0x3f8fa8 };
+            let stripe = match kind.def().family { Family::Shelves => 0x6e4a30, Family::Hooks => 0x4a4c4e, Family::Lights => 0xc46aa8, Family::Beds => 0x5f8a44, Family::Hydro => 0x3f8fa8, Family::Shades => 0xc8704a };
             paint.block(v(side.0.x + 0.04, y, z - 0.115), v(side.1.x - 0.03, y + 0.05, z + 0.115), hex(CARDBOARD), 0.003, false);
             paint.block(v(side.0.x + 0.038, y + 0.012, z - 0.07), v(side.0.x + 0.042, y + 0.038, z + 0.07), hex(stripe), 0.0, false);
         }
