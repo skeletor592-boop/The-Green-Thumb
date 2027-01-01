@@ -10,7 +10,7 @@ const MOST_OWED: f32 = 1000.0;
 impl Play {
     /// Everything worth keeping, as text.
     pub fn save(&self) -> String {
-        let mut out = format!("version=2\ntime={}\ncan={}\nharvests={}\nat={},{},{},{}\n", self.time, self.can, self.harvests, self.feet.x, self.feet.z, self.yaw, self.pitch);
+        let mut out = format!("version=3\ntime={}\ncan={}\nharvests={}\nat={},{},{},{}\n", self.time, self.can, self.harvests, self.feet.x, self.feet.z, self.yaw, self.pitch);
         out += &format!("owns={}\n", self.owns_house as u8);
         out += &format!("water={},{}\n", self.water.meter, self.water.sprinklers.map(|s| (s as u8).to_string()).join(","));
         let t = &self.tally;
@@ -19,6 +19,7 @@ impl Play {
         if !self.name.is_empty() {
             out += &format!("name={}\n", self.name);
         }
+        out += &self.keep_story();
         for r in &self.lamps {
             out += &format!("lamp={}\n", Room::ALL.iter().position(|x| x == r).unwrap_or(0));
         }
@@ -65,9 +66,11 @@ impl Play {
     pub fn load(text: &str, house: &House, light: &Light) -> Option<Self> {
         let mut lines = text.lines().filter_map(|l| l.split_once('='));
         // (The first version knew nothing of money: those houses begin with what a new one has.)
-        let kept_stock = match lines.next() {
-            Some(("version", "1")) => false,
-            Some(("version", "2")) => true,
+        // (In the second, a packet of seeds held one and not a few: nobody has less now than they had packets.)
+        let (kept_stock, packets) = match lines.next() {
+            Some(("version", "1")) => (false, false),
+            Some(("version", "2")) => (true, true),
+            Some(("version", "3")) => (true, false),
             _ => return None,
         };
         let mut p = Self::bare();
@@ -82,6 +85,9 @@ impl Play {
             }
             if key == "notice" {
                 p.notices.load(value);
+                continue;
+            }
+            if p.recall_story(key, value) {
                 continue;
             }
             if key == "bar" {
@@ -187,7 +193,7 @@ impl Play {
                         }
                     }
                 }
-                _ => p.recall_stock(key, value),
+                _ => p.recall_stock(key, value, packets),
             }
         }
         if !p.owns(p.site()) {
@@ -222,7 +228,7 @@ impl Play {
         out
     }
 
-    fn recall_stock(&mut self, key: &str, value: &str) {
+    fn recall_stock(&mut self, key: &str, value: &str, packets: bool) {
         let of = stock::called;
         let pair = value.split_once(',').and_then(|(what, n)| Some((what, n.parse::<u16>().ok()?.min(MOST_KEPT))));
         match (key, pair) {
@@ -237,7 +243,7 @@ impl Play {
             ("has", Some((what, _))) if matches!(of(what), Some(Item::Can(k)) if k == CanKind::Classic || k == CanKind::Hose) => {}
             ("has", Some((what, n))) => {
                 if let Some(item) = of(what) {
-                    self.stock.add(item, n);
+                    if packets { self.stock.unpack(item, n) } else { self.stock.add(item, n) }
                 }
             }
             ("goods", Some((what, n))) => {

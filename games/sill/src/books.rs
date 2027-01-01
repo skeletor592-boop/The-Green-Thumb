@@ -470,6 +470,8 @@ impl Reading {
             }
             Line::SellAll => ("SELL ALL HARVESTS".into(), format!("${}", Species::ALL.iter().zip(p.stock.goods).map(|(s, n)| s.def().harvest_sells * n as u32).sum::<u32>())),
             // How many there are already, and what one costs; in the cart, what all of them do.
+            Line::Item(item) if self.book == Book::Computer && has_one(p, item) => (item.name(), if p.stock.count(item) > 0 { "YOURS" } else { "ON ITS WAY" }.into()),
+            Line::Item(item) if self.book == Book::Computer && item.once() => (item.name(), format!("${}", item.price())),
             Line::Item(item) if self.book == Book::Computer => {
                 let dollars = item.price() * if self.now() == Tab::Cart && !self.search.on() { wanted(cart, item) as u32 } else { 1 };
                 (item.name(), format!("HAVE {}  {:>4}", p.stock.amount(item, p.units), format!("${dollars}")))
@@ -523,7 +525,11 @@ impl Reading {
             Line::Item(item) => {
                 let (under, text) = describe(item, p.units, p.clock);
                 let have = p.stock.amount(item, p.units);
-                let under = if shop { format!("${} EACH.  YOU HAVE {have}", item.price()) } else { format!("IN STORAGE: {have}.  {under}") };
+                let under = if shop && item.once() {
+                    if has_one(p, item) { "YOURS FOR GOOD".into() } else { format!("${}.  BOUGHT ONCE, YOURS FOR GOOD", item.price()) }
+                } else if shop && item.uses() > 1 {
+                    format!("${} FOR {} {}.  YOU HAVE {have}", item.price(), item.uses(), if matches!(item, Item::Seeds(_)) { "SEEDS" } else { "USES" })
+                } else if shop { format!("${} EACH.  YOU HAVE {have}", item.price()) } else { format!("IN STORAGE: {have}.  {under}") };
                 if !shop {
                     return card(&item.name(), under, text, "TAKE IT IN HAND");
                 }
@@ -531,7 +537,8 @@ impl Reading {
                 let order = self.the_order(p, cart);
                 let (all, many) = (cost(&order), order.iter().map(|x| x.1 as u32).sum::<u32>());
                 let sum = match many {
-                    0 => "ONE IS ENOUGH, AND YOU HAVE IT OR IT IS ON ITS WAY.".into(),
+                    0 if p.stock.count(item) > 0 => "YOU HAVE IT. IT NEVER WEARS OUT.".into(),
+                    0 => "IT IS ON ITS WAY TO THE FRONT DOOR.".into(),
                     _ if all > p.stock.money => format!("YOUR ORDER: ${all}. THAT IS ${} MORE THAN THERE IS.", all - p.stock.money),
                     1 => format!("YOUR ORDER: THIS, FOR ${all}."),
                     _ => format!("YOUR ORDER: {many} THINGS FOR ${all}."),
@@ -700,7 +707,7 @@ impl Reading {
             self.said.clear();
             p.heard.push(crate::play::Heard::Choose);
         }
-        if nav.left != nav.right && let (Book::Computer, Line::Item(item)) = (self.book, self.chosen(p, cart)) {
+        if nav.left != nav.right && let (Book::Computer, Line::Item(item)) = (self.book, self.chosen(p, cart)) && !item.once() {
             self.put(item, if nav.right { 1 } else { -1 }, p, cart);
         }
         !nav.accept || self.press(p, cart)
@@ -727,8 +734,29 @@ impl Reading {
     /// How many are wanted of what a line is about, if that can be changed there.
     pub fn steps(&self, line: Line, cart: &List) -> Option<u8> {
         match line {
-            Line::Item(item) if self.book == Book::Computer => Some(wanted(cart, item)),
+            // (What is bought once is not counted.)
+            Line::Item(item) if self.book == Book::Computer && !item.once() => Some(wanted(cart, item)),
             _ => None,
+        }
+    }
+
+    /// Whether a line is something to buy: a click on it only chooses it, and the button buys.
+    pub fn sells(&self, line: Line) -> bool {
+        self.book == Book::Computer && matches!(line, Line::Item(_))
+    }
+
+    /// Scrolls so that the list begins at a share of the way, 0 to 1. What is chosen stays in sight.
+    pub fn scroll_to(&mut self, share: f32, many: usize) {
+        let most = many.saturating_sub(SHOWN);
+        self.top = (share.clamp(0.0, 1.0) * most as f32).round() as usize;
+        self.row = self.row.clamp(self.top, (self.top + SHOWN - 1).min(many.max(1) - 1));
+    }
+
+    /// Scrolls by so many lines.
+    pub fn scroll(&mut self, by: i32, many: usize) {
+        let most = many.saturating_sub(SHOWN) as i32;
+        if most > 0 {
+            self.scroll_to((self.top as i32 + by).clamp(0, most) as f32 / most as f32, many);
         }
     }
 
@@ -870,7 +898,7 @@ mod tests {
         assert_eq!(p.stock.count(Item::Seeds(Species::Basil)), had);
         crate::testing::look_from(&mut p, at - glam::Vec3::new(0.9, 0.0, 0.0), at + glam::Vec3::Y * 0.17);
         p.step(&Wish { using: true, used: true, ..Default::default() }, house, light, 0.05);
-        assert_eq!(p.stock.count(Item::Seeds(Species::Basil)), had + 2, "{}", p.hint);
+        assert_eq!(p.stock.count(Item::Seeds(Species::Basil)), had + 2 * crate::stock::USES as u32, "{}", p.hint);
     }
 
     #[test]
@@ -883,13 +911,15 @@ mod tests {
             r.choose(r.lines(&Play::bare(), &List::new()).iter().position(|l| *l == Line::Item(item)).expect("it is sold"));
         };
         assert!(r.says(Line::Item(Item::Soil(Earth::Potting)), &p, &cart).1.contains("HAVE 50L"));
-        for (can, most) in [(CanKind::Classic, 0), (CanKind::Copper, 1)] {
+        for (can, most) in [(CanKind::Classic, 0), (CanKind::Copper, 0)] {
             show(&mut r, Item::Can(can));
             for _ in 0..3 {
                 r.turn(&UiNav { right: true, ..Default::default() }, &mut p, &mut cart);
             }
-            assert_eq!(wanted(&cart, Item::Can(can)), most);
+            // (Bought once, and so without a number.)
+            assert!(wanted(&cart, Item::Can(can)) == most && r.steps(r.chosen(&p, &cart), &cart).is_none());
         }
+        assert_eq!([CanKind::Classic, CanKind::Copper].map(|k| r.says(Line::Item(Item::Can(k)), &p, &cart).1), ["YOURS".to_string(), format!("${}", CanKind::Copper.def().price)]);
         show(&mut r, Item::Soil(Earth::Compost));
         for _ in 0..2 {
             r.turn(&UiNav { right: true, ..Default::default() }, &mut p, &mut cart);
@@ -899,9 +929,27 @@ mod tests {
     }
 
     #[test]
+    fn a_long_list_scrolls_and_keeps_its_line_in_sight() {
+        let (p, cart) = (Play::bare(), List::new());
+        let mut r = Reading { tab: 1, ..Reading::open(Book::Computer) };
+        let many = r.lines(&p, &cart).len();
+        assert!(many > SHOWN);
+        for (to, top) in [(1.0, many - SHOWN), (7.0, many - SHOWN), (0.0, 0), (-1.0, 0)] {
+            r.scroll_to(to, many);
+            assert!(r.top == top && (r.top..r.top + SHOWN).contains(&r.row));
+        }
+        r.scroll(5, many);
+        assert!(r.top == 5 && (5..5 + SHOWN).contains(&r.row));
+        r.scroll(-99, many);
+        assert_eq!(r.top, 0);
+        r.scroll_to(1.0, 3);
+        assert!(r.top == 0 && r.row < 3);
+    }
+
+    #[test]
     fn the_shop_can_be_put_in_order() {
         let mut p = Play::bare();
-        p.stock.add(Item::Seeds(Species::Rose), 9);
+        p.stock.add(Item::Seeds(Species::Rose), 30);
         let mut r = Reading { tab: 1, ..Reading::open(Book::Computer) };
         let items = |r: &Reading, p: &Play| r.lines(p, &List::new()).into_iter().map(|l| if let Line::Item(i) = l { i } else { panic!("{l:?}") }).collect::<Vec<_>>();
         assert!(items(&r, &p).iter().map(|i| i.name()).is_sorted());

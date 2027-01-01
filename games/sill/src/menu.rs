@@ -9,6 +9,7 @@ use crate::{
     books::{Book, Reading},
     keys::Do,
     notices::Shown,
+    play::Mode,
     settings::{BRIGHTNESS, Shadows, Tips, UI_SIZE, VIEW},
     units::{Clock, Units},
 };
@@ -28,6 +29,8 @@ const MOST_FOUND: usize = 6;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Page {
     Main,
+    /// How a new game is to be played.
+    Modes,
     Files(Why),
     /// To give save files names, on the way to one of the pages for them.
     Names(Why),
@@ -53,6 +56,7 @@ impl Page {
     pub fn title(self) -> &'static str {
         match self {
             Page::Main => NAME_OF_GAME,
+            Page::Modes => "HOW DO YOU WANT TO PLAY?",
             Page::Files(Why::New) => "NEW GAME",
             Page::Files(Why::Save) => "SAVE GAME",
             Page::Files(Why::Load) => "LOAD GAME",
@@ -77,6 +81,10 @@ impl Page {
 pub enum Row {
     Continue,
     New,
+    /// A new game, played so.
+    Begin(Mode),
+    /// The last letter of the story.
+    Letter,
     /// A save file by its number, and one that is not there yet.
     File(usize),
     NewFile,
@@ -179,6 +187,8 @@ impl Row {
             Row::Continue if g.lesson.is_some() => "BACK TO THE TUTORIAL".into(),
             Row::Continue => "CONTINUE GAME".into(),
             Row::New => "NEW GAME".into(),
+            Row::Begin(mode) => mode.name().into(),
+            Row::Letter => "READ THE LETTER".into(),
             Row::File(slot) => {
                 let now = if g.begun && g.settings.slot == slot { " (NOW)" } else { "" };
                 let verb = match g.page {
@@ -268,7 +278,7 @@ impl Row {
         }
         match self {
             Row::File(slot) => g.saves.iter().find(|s| s.slot == slot).map_or(String::new(), |s| match s.holds {
-                Some((day, plants)) => format!("DAY {day}, {plants} PLANT{}", if plants == 1 { "" } else { "S" }),
+                Some((day, plants)) => format!("{}, DAY {day}, {plants} PLANT{}", s.mode.name(), if plants == 1 { "" } else { "S" }),
                 None => "CANNOT BE READ".into(),
             }),
             Row::Master | Row::Effects | Row::Nature | Row::Music => format!("{:.0}%", g.slider(self) * 100.0),
@@ -416,6 +426,7 @@ impl Game {
                     (self.can_play(), Row::Continue),
                     (self.begun && !self.is_out(), Row::Open(Page::Files(Why::Save))),
                     (alone && !self.saves.is_empty(), Row::Open(Page::Files(Why::Load))),
+                    (self.can_play() && !learning && self.play.mode == Mode::Story, Row::Letter),
                     (self.can_play() && !learning, Row::Notices),
                     (learning, Row::SkipStep),
                     (!learning, Row::Open(Page::Coop)),
@@ -427,6 +438,7 @@ impl Game {
                     (true, Row::Exit),
                 ].into_iter().filter(|r| r.0).map(|r| r.1).collect()
             }
+            Page::Modes => Mode::ALL.into_iter().map(Row::Begin).chain([Row::Back]).collect(),
             Page::Files(why) => {
                 let new = (why != Why::Load && self.free_slot().is_some()).then_some(Row::NewFile);
                 let names = (why != Why::New && !self.saves.is_empty()).then_some(Row::Open(Page::Names(why)));
@@ -464,11 +476,16 @@ impl Game {
             return;
         }
         let from = match self.page {
-            Page::Files(Why::New) => Row::New,
+            Page::Modes => Row::New,
+            Page::Files(Why::New) => Row::Begin(self.wants),
             Page::Pad => Row::Open(Page::Controls),
             page => Row::Open(page),
         };
-        self.page = if let Page::Names(why) = self.page { Page::Files(why) } else { Page::Main };
+        self.page = match self.page {
+            Page::Names(why) => Page::Files(why),
+            Page::Files(Why::New) => Page::Modes,
+            _ => Page::Main,
+        };
         self.row = self.rows().iter().position(|r| *r == from).unwrap_or(0);
     }
 
@@ -521,8 +538,15 @@ impl Game {
                 self.paused = false;
             }
             // With nothing saved yet there is nothing to choose.
-            Row::New if self.saves.is_empty() => self.take_file(1, Why::New, home),
-            Row::New => self.open_page(Page::Files(Why::New), home),
+            Row::New => self.open_page(Page::Modes, home),
+            Row::Begin(mode) => {
+                self.wants = mode;
+                if self.saves.is_empty() { self.take_file(1, Why::New, home) } else { self.open_page(Page::Files(Why::New), home) }
+            }
+            Row::Letter => {
+                self.paused = false;
+                self.read_letter();
+            }
             Row::NewFile => {
                 // Its name first. Nothing is made before that is done.
                 (self.text, self.typing) = (String::new(), Some(Row::NewFile));

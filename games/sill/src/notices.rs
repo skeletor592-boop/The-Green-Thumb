@@ -16,10 +16,12 @@ pub enum Kind {
     People,
     House,
     Sleep,
+    /// The story goes on.
+    Story,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 10] = [Kind::Thirst, Kind::Sick, Kind::Dead, Kind::Grown, Kind::Well, Kind::Money, Kind::Parcel, Kind::People, Kind::House, Kind::Sleep];
+    pub const ALL: [Kind; 11] = [Kind::Thirst, Kind::Sick, Kind::Dead, Kind::Grown, Kind::Well, Kind::Money, Kind::Parcel, Kind::People, Kind::House, Kind::Sleep, Kind::Story];
 
     /// In a word. A save calls it that too: never change one.
     pub fn name(self) -> &'static str {
@@ -34,6 +36,7 @@ impl Kind {
             Kind::People => "FRIENDS",
             Kind::House => "HOUSE",
             Kind::Sleep => "BEDTIME",
+            Kind::Story => "STORY",
         }
     }
 
@@ -48,6 +51,7 @@ impl Kind {
             Kind::People => 0xc49ae0,
             Kind::House => 0xf0e6d0,
             Kind::Sleep => 0x9aa8f0,
+            Kind::Story => 0xf2b47a,
         }
     }
 

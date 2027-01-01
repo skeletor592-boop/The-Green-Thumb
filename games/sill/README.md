@@ -39,6 +39,16 @@ while the host has the menu open. T makes it quicker. How bright a spot is count
 dark grow long and pale, dry ones hang and die, and soaked roots suffer too. The lamp in the
 sunroom is one for plants. Cans are filled at a sink, or at a tap outside.
 
+**Three ways to play** (`play/story.rs`) are asked for by NEW GAME, and kept in the save. **STORY** begins in Wren's cold
+cabin: letters from a neighbor come in seven chapters, with one thing to do after the other and something for each. What is
+next stands under the clock, and the last letter can be read again in the menu. **FREE PLAY** is the same without goals.
+**CREATIVE** has both houses and endless supplies: nothing costs, falls ill or dies, time does not stop at night, and
+fertilizer makes a plant grow up at once. Friends play in the host's way.
+
+**Things in the houses** (`house/fittings.rs`, `scene/fittings.rs`) can be used with the same button as everything: the wood
+stove and the fire outside at the cabin; the kitchen stove, the bath, the fridge and the fountain at the house with the garden.
+Friends see and hear them, and they stay on until somebody turns them off.
+
 **Nights** (`play/night.rs`, `face/report.rs`): from 16:00 on one can sleep till 7:00, and reads in the dark what was done
 since the last night. Whoever stays up gets to 5:00: then time stops, nothing grows, and a notification says so, until they
 sleep. The clock counts 24 hours, or AM and PM (UI SETTINGS).
@@ -76,6 +86,8 @@ their soil, in the yard, on the deck or indoors; trees take root in them under t
 **Shades** (`shelves/shades.rs`) are under SHADES: a parasol, a frame that fits over a raised bed and a large sail for the
 yard, and two widths that hang at a window. What stands under or behind one gets about half the sunlight, and all of its
 lamps. The button of everything in the shop is PLACE THE ORDER: it orders that, with whatever is in the cart.
+What is bought only once, as cans and the hose, has no number to choose and says YOURS afterwards. A packet of seeds, a
+fertilizer and a remedy can be used three times each (`stock::USES`). Long lists scroll with the wheel or by the bar beside them.
 
 **Hydroponics** (`shelves/hydro.rs`, `play/hydro.rs`) is under HYDRO: a counter garden with its own lamp, a tub,
 a tower and a rack of channels. Herbs, greens and small fruit are sown into the cups without soil or food. As long as there is
@@ -119,7 +131,7 @@ its own, and stand in the list by the names of their files. At most eight are re
 
 ## Fertilizer
 
-Bought in the shop, one package for one pot, and only one at a time in a pot. Each works for some days
+Bought in the shop, a package is enough for three pots, and only one works at a time in a pot. Each works for some days
 (`foods.rs`): plant food and slow pellets make a plant grow faster, bloom booster doubles what is picked,
 seaweed tonic makes a sick plant well, and worm castings also keep the soil damp.
 

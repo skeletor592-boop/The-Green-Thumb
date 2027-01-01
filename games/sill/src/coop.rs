@@ -4,11 +4,11 @@
 
 use crate::{ails::Cure, foods::Food, soils::Earth};
 use crate::{
-    house::{House, Room, Site},
+    house::{fittings::Fitting, House, Room, Site},
     light::Light,
     plants::{PotKind, Species},
     notices::Kind,
-    play::{Night, Body, Play, Plant, Pot, Water},
+    play::{Mode, Night, Body, Play, Plant, Pot, Water},
     shelves::Shelf,
     stock::{List, Parcel, Stock},
 };
@@ -22,7 +22,7 @@ mod wire;
 pub use wire::rounded;
 
 /// Both sides must speak the same. Raise it whenever a message changes.
-pub const VERSION: u16 = 8;
+pub const VERSION: u16 = 9;
 /// With the host.
 pub const MOST_PEOPLE: usize = 4;
 /// Letters of a name.
@@ -56,6 +56,8 @@ pub enum Act {
     RestorePot(Pot),
     RestorePlant(u32, Plant),
     Lamp(Room, bool),
+    /// Something else that is turned on or off.
+    Fitting(Fitting, bool),
     PutUp(Shelf),
     TakeDown { id: u32 },
     Buy(List),
@@ -82,7 +84,7 @@ impl Act {
 
     /// Whether it takes something out of the storage room or puts something in.
     fn trades(&self) -> bool {
-        !matches!(self, Act::Water { .. } | Act::Prune { .. } | Act::Lift { .. } | Act::Down { .. } | Act::Lamp(..) | Act::RestorePlant(..))
+        !matches!(self, Act::Water { .. } | Act::Prune { .. } | Act::Lift { .. } | Act::Down { .. } | Act::Lamp(..) | Act::Fitting(..) | Act::RestorePlant(..))
     }
 }
 
@@ -107,6 +109,10 @@ pub struct World {
     /// How fast the clock runs, or [`STILL`].
     pub speed: u8,
     pub lamps: Vec<Room>,
+    pub on: Vec<Fitting>,
+    pub mode: Mode,
+    /// How far the story is: goals that are reached, and how much of the next one is done.
+    pub tale: (u8, u32),
     /// The house with the garden has been bought.
     pub owns_house: bool,
     pub water: Water,
@@ -233,6 +239,9 @@ impl Hosting {
             time: play.time,
             speed: if play.still { STILL } else { play.speed as u8 },
             lamps: play.lamps.clone(),
+            on: play.on.clone(),
+            mode: play.mode,
+            tale: (play.tale.step, play.tale.have),
             owns_house: play.owns_house,
             water: play.water,
             harvests: play.harvests,
@@ -308,7 +317,7 @@ impl Visiting {
                 self.stock_touched = next;
             }
             match act {
-                Act::Lamp(..) => self.lamps_touched = next,
+                Act::Lamp(..) | Act::Fitting(..) => self.lamps_touched = next,
                 Act::PutUp(_) | Act::TakeDown { .. } => self.shelves_touched = next,
                 Act::Water { id, .. } if play.shelves.iter().any(|s| s.id == id) => self.shelves_touched = next,
                 Act::Buy(_) | Act::Open { .. } => self.parcels_touched = next,
@@ -361,12 +370,14 @@ impl Visiting {
         }
         play.pots.extend(old.into_values().filter(|p| self.touched.contains_key(&p.id)));
         if known(self.lamps_touched) {
-            play.lamps = world.lamps;
+            (play.lamps, play.on) = (world.lamps, world.on);
         }
         if known(self.stock_touched) {
             // (It goes with the money that was paid for it.)
             (play.stock, play.owns_house, play.water) = (world.stock, world.owns_house, world.water);
         }
+        play.set_mode(world.mode);
+        play.tale.hears(world.tale.0, world.tale.1);
         let mut moved = false;
         if known(self.shelves_touched) && play.shelves != world.shelves {
             (play.shelves, moved) = (world.shelves, true);

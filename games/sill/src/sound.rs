@@ -1,7 +1,7 @@
 //! Everything heard. The sounds of the house are recordings that anybody may use for anything:
 //! `sounds/SOURCES.md` says whose they are. The tune under the film is made when the game starts.
 
-use crate::{game::{Game, Home, Rules}, house::House, menu::Page, notices::Kind, play::{Deed, Floor, Heard, Pours}, shape::{Dice, smooth}};
+use crate::{game::{Game, Home, Rules}, house::{House, fittings::Fitting}, menu::Page, notices::Kind, play::{Deed, Floor, Heard, Pours}, shape::{Dice, smooth}};
 use oz_shell::speaker::Speaker;
 use bevy::{audio::Volume, platform::collections::HashMap, prelude::*};
 
@@ -37,6 +37,8 @@ struct Clips {
     sow: Takes,
     harvest: Takes,
     lamp: Takes,
+    light: Takes,
+    put_out: Takes,
     refuse: Takes,
     boards: Takes,
     tiles: Takes,
@@ -72,6 +74,8 @@ enum Goer {
     Pours(Pours),
     /// The sprinklers in the yard.
     Sprinklers,
+    /// A fire, a fountain and so on.
+    Fitting(Fitting),
 }
 
 /// A sound that goes on for ever, and is only turned up and down.
@@ -278,6 +282,120 @@ fn creak(seed: u32) -> Vec<f32> {
     faded(out)
 }
 
+/// Seconds of the sounds that go on, before they begin again.
+const ROUND: f32 = 7.0;
+
+/// A sound that ends as it begins, out of one that is a little longer than it has to be.
+fn round(mut long: Vec<f32>) -> Vec<f32> {
+    /// Seconds in which the end goes over into the beginning.
+    const OVER: f32 = 0.5;
+    let over = (OVER * RATE as f32) as usize;
+    let n = long.len() - over;
+    for i in 0..over {
+        let t = i as f32 / over as f32;
+        // (As loud in the middle as before and after: it is noise.)
+        long[i] = long[i] * t.sqrt() + long[n + i] * (1.0 - t).sqrt();
+    }
+    long.truncate(n);
+    long
+}
+
+/// Wood that burns: it breathes, and cracks now and then. Out in the open it is wider and cracks more.
+fn crackle(seed: u32, open: bool) -> Vec<f32> {
+    let mut out = blank(ROUND + 0.5);
+    let mut dice = Dice::new(seed);
+    let (mut low, mut mid) = (0.0_f32, 0.0_f32);
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let noise = dice.roll() * 2.0 - 1.0;
+        low += (noise - low) * 0.012;
+        mid += (noise - mid) * 0.12;
+        let breath = 0.75 + 0.25 * (t * 2.3).sin() * (t * 0.9 + 1.0).sin();
+        *x = low * breath * if open { 1.5 } else { 1.9 } + mid * if open { 0.05 } else { 0.02 };
+    }
+    let cracks = if open { 95 } else { 60 };
+    for _ in 0..cracks {
+        let start = (dice.roll() * (ROUND + 0.4) * RATE as f32) as usize;
+        // Most are small; a few are heard across the room.
+        let (loud, dies) = (0.05 + dice.roll().powi(5) * 0.6, 260.0 + dice.roll() * 900.0);
+        let (mut was, soft) = (0.0_f32, 0.25 + dice.roll() * 0.5);
+        for (j, x) in out.iter_mut().skip(start).take(RATE / 20).enumerate() {
+            let t = j as f32 / RATE as f32;
+            was += (dice.roll() * 2.0 - 1.0 - was) * soft;
+            *x += was * loud * (-t * dies).exp();
+        }
+    }
+    round(out)
+}
+
+/// Gas that burns, and water that simmers over it.
+fn simmer() -> Vec<f32> {
+    let mut out = blank(ROUND + 0.5);
+    let mut dice = Dice::new(71);
+    let (mut low, mut high) = (0.0_f32, 0.0_f32);
+    for x in out.iter_mut() {
+        let noise = dice.roll() * 2.0 - 1.0;
+        low += (noise - low) * 0.16;
+        high += (low - high) * 0.03;
+        *x = (low - high) * 0.28;
+    }
+    for _ in 0..90 {
+        let start = (dice.roll() * (ROUND + 0.4) * RATE as f32) as usize;
+        let (hertz, loud) = (240.0 + dice.roll() * 380.0, 0.02 + dice.roll() * 0.05);
+        for (j, x) in out.iter_mut().skip(start).take(RATE / 12).enumerate() {
+            let t = j as f32 / RATE as f32;
+            // A bubble goes up in pitch as it comes up.
+            *x += (std::f32::consts::TAU * hertz * (1.0 + 4.0 * t) * t).sin() * loud * (t * 400.0).min(1.0) * (-t * 55.0).exp();
+        }
+    }
+    round(out)
+}
+
+/// A fridge that stands open.
+fn hum() -> Vec<f32> {
+    let mut out = blank(ROUND + 0.5);
+    let mut dice = Dice::new(81);
+    let mut low = 0.0_f32;
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        low += (dice.roll() * 2.0 - 1.0 - low) * 0.05;
+        let tone = |hertz: f32| (std::f32::consts::TAU * hertz * t).sin();
+        *x = (tone(100.0) * 0.12 + tone(200.0) * 0.07 + tone(300.0) * 0.03) * (0.9 + 0.1 * tone(0.5)) + low * 0.12;
+    }
+    round(out)
+}
+
+/// A match, and what it is held to catches fire.
+fn flares(seed: u32) -> Vec<f32> {
+    let mut out = blank(1.1);
+    let mut dice = Dice::new(seed);
+    let (mut low, mut mid) = (0.0_f32, 0.0_f32);
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let noise = dice.roll() * 2.0 - 1.0;
+        low += (noise - low) * 0.03;
+        mid += (noise - mid) * 0.4;
+        let scratch = mid * 0.35 * smooth(t / 0.02) * smooth((0.16 - t) / 0.05);
+        let whoosh = low * 3.0 * smooth((t - 0.14) / 0.16) * (-(t - 0.3).max(0.0) * 4.5).exp();
+        *x = scratch + whoosh;
+    }
+    faded(out)
+}
+
+/// A fire that is put out.
+fn hiss(seed: u32) -> Vec<f32> {
+    let mut out = blank(1.0);
+    let mut dice = Dice::new(seed);
+    let mut low = 0.0_f32;
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let noise = dice.roll() * 2.0 - 1.0;
+        low += (noise - low) * (0.5 - 0.35 * t);
+        *x = low * 0.45 * smooth(t / 0.03) * (-t * 4.2).exp();
+    }
+    faded(out)
+}
+
 /// What is left of a sound from the yard in the house.
 const WALLS: f32 = 0.3;
 
@@ -304,6 +422,8 @@ fn make(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
         sow: takes!(sources, "sow"),
         harvest: takes!(sources, "leaf"),
         lamp: takes!(sources, "lamp"),
+        light: Takes { all: vec![sources.add(wav(&flares(41), 1)), sources.add(wav(&flares(42), 1))], last: 0 },
+        put_out: Takes { all: vec![sources.add(wav(&hiss(51), 1)), sources.add(wav(&hiss(52), 1))], last: 0 },
         refuse: takes!(sources, "refuse"),
         boards: takes!(sources, "boards1", "boards2", "boards3", "boards4", "boards5", "boards6"),
         tiles: takes!(sources, "tiles1", "tiles2", "tiles3", "tiles4", "tiles5", "tiles6"),
@@ -326,7 +446,11 @@ fn make(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
     };
     commands.insert_resource(clips);
     let endless = [(Pours::Water, takes!(sources, "water"), 0.55), (Pours::Tap, takes!(sources, "tap"), 0.6), (Pours::Soil, takes!(sources, "soil"), 0.5), (Pours::Nothing, takes!(sources, "air"), 0.16)].map(|(with, clip, loud)| (Goer::Pours(with), clip, loud));
-    for (with, clip, loud) in endless.into_iter().chain([(Goer::Sprinklers, takes!(sources, "water"), 0.7)]) {
+    let mut made = |samples: Vec<f32>| Takes { all: vec![sources.add(wav(&samples, 1))], last: 0 };
+    let fires = [(Fitting::WoodStove, made(crackle(61, false)), 0.5), (Fitting::FirePit, made(crackle(62, true)), 0.75), (Fitting::Stove, made(simmer()), 0.4), (Fitting::Fridge, made(hum()), 0.25)];
+    let waters = [(Fitting::Fountain, takes!(sources, "water"), 0.5), (Fitting::Bath, takes!(sources, "tap"), 0.6)];
+    let fittings = fires.into_iter().chain(waters).map(|(with, clip, loud)| (Goer::Fitting(with), clip, loud));
+    for (with, clip, loud) in endless.into_iter().chain([(Goer::Sprinklers, takes!(sources, "water"), 0.7)]).chain(fittings) {
         commands.spawn((Goes { with, loud, up: 0.0, near: 1.0 }, AudioPlayer(clip.all[0].clone()), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0))));
     }
 }
@@ -347,6 +471,12 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, home: 
             Goer::Sprinklers => {
                 let near = home.house.sprinklers.iter().map(|at| from_afar(at.distance(ear))).fold(0.0, f32::max);
                 if House::indoors(ear) { near * WALLS } else { near }
+            }
+            // (A bath is only heard until it is full.)
+            Goer::Fitting(what) if !game.play.on.contains(&what) || what == Fitting::Bath && game.play.bath >= 1.0 => 0.0,
+            Goer::Fitting(what) => {
+                let near = from_afar(what.at().distance(ear));
+                if House::indoors(ear) != House::indoors(what.at()) { near * WALLS } else { near }
             }
             Goer::Pours(with) if air || with == game.play.pours => 1.0,
             Goer::Pours(with) => game.play.others.iter().filter(|o| o.body.pours == with).map(|o| from_afar(o.body.onto.distance(ear))).fold(0.0, f32::max),
@@ -393,6 +523,8 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, home: 
             Heard::Spray => (&mut clips.spray, 0.4),
             Heard::Harvest => (&mut clips.harvest, 0.45),
             Heard::Lamp => (&mut clips.lamp, 0.40),
+            Heard::Light => (&mut clips.light, 0.5),
+            Heard::PutOut => (&mut clips.put_out, 0.4),
             Heard::Refuse => (&mut clips.refuse, 0.30),
             Heard::Bell => (&mut clips.bell, 0.45),
             Heard::Open => (&mut clips.open, 0.55),

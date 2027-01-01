@@ -13,11 +13,11 @@ use crate::{
     bag::Bag,
     coop::Person,
     game::{Click, Game, Home},
-    house::{CABIN, HIGH, LOW, Room, Site},
+    house::{CABIN, HIGH, LOW, Room, Site, fittings::Fitting},
     menu::{Page, Row, Why},
     notices::Kind,
     plants::{PotKind, Species},
-    play::{Body, Deed, Pick, Plant, Play, Pot, Pours, Tool, Wish, chevrons},
+    play::{Body, Deed, Mode, Pick, Plant, Play, Pot, Pours, Tool, Wish, chevrons},
     shelves::{Shelf, ShelfKind},
     search::Search,
     stock::{Item, Parcel, Stock},
@@ -44,7 +44,7 @@ pub fn look_from(p: &mut Play, from: Vec3, at: Vec3) {
 
 /// A few save files, some of them with a name.
 fn some_saves() -> Vec<Save> {
-    [("ROSE HOUSE", 12, 9), ("", 3, 4), ("WINTER GARDEN 24", 128, 31)].into_iter().zip(1..).map(|((name, day, plants), slot)| Save { slot, name: name.into(), holds: Some((day, plants)) }).collect()
+    [("ROSE HOUSE", 12, 9), ("", 3, 4), ("WINTER GARDEN 24", 128, 31)].into_iter().zip(1..).map(|((name, day, plants), slot)| Save { slot, name: name.into(), holds: Some((day, plants)), mode: [Mode::Story, Mode::Free, Mode::Creative][slot % 3] }).collect()
 }
 
 /// One scene: its name, how it is set up, and whether the main button is held.
@@ -162,6 +162,26 @@ const SCENES: &[Scene] = &[
     ("bag_shades", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 12, 1) }, false),
     ("wrong", |g| { grown_house(g); let pot = &mut g.play.pots[2]; pot.wet = 0.05; pot.plant.as_mut().expect("it").sick = Some(Sick { ail: Ail::Mildew, much: 0.8 }); pot.plant.as_mut().expect("it").health = 0.4; has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2)) }, false),
     ("up_late", |g| { has(g, Tool::Hands, 0.0); g.settings.clock = crate::units::Clock::Halves; g.play.time = 5.0 + 4.9999 / 24.0; look_from(&mut g.play, v(3.9, 0.0, 3.2), v(2.4, 0.5, 1.6)) }, false),
+    ("menu_modes", |g| { (g.paused, g.page, g.row) = (true, Page::Modes, 0); }, false),
+    ("menu_creative", |g| { (g.paused, g.page, g.row) = (true, Page::Modes, 2); }, false),
+    ("letter", |g| { g.play.set_mode(Mode::Story); g.read_letter(); }, false),
+    ("letter_long", |g| { g.play.set_mode(Mode::Story); g.play.tale.step = 13; g.read_letter(); }, false),
+    ("letter_last", |g| { g.play.set_mode(Mode::Story); g.play.tale.step = 18; g.read_letter(); }, false),
+    ("story", |g| { has(g, Tool::Hands, 0.0); g.play.set_mode(Mode::Story); (g.play.tale.step, g.play.tale.have) = (1, 2); }, false),
+    ("creative", |g| { has(g, Tool::Seeds, 0.0); g.play.set_mode(Mode::Creative); }, false),
+    ("bag_creative", |g| { g.play.set_mode(Mode::Creative); opens_bag(g, 1, 12) }, false),
+    ("shop_cans", |g| { g.book = Some(Reading { tab: 6, row: 2, ..Reading::open(Book::Computer) }) }, false),
+    ("shop_scrolled", |g| { g.book = Some(Reading { tab: 1, row: 24, top: 18, ..Reading::open(Book::Computer) }) }, false),
+    ("fire_stove", |g| { lights(g, 20.5, Fitting::WoodStove); look_from(&mut g.play, CABIN + v(1.7, 0.0, 2.2), CABIN + v(0.5, 0.5, 0.8)); }, false),
+    ("fire_stove_day", |g| { lights(g, 11.0, Fitting::WoodStove); look_from(&mut g.play, CABIN + v(1.0, 0.0, 1.9), CABIN + v(0.53, 0.5, 0.9)); }, false),
+    ("fire_pit", |g| { lights(g, 20.8, Fitting::FirePit); look_from(&mut g.play, CABIN + v(4.6, 0.0, 16.4), CABIN + v(5.9, 0.3, 13.8)); }, false),
+    ("fire_pit_out", |g| { lights(g, 15.0, Fitting::WoodStove); look_from(&mut g.play, CABIN + v(5.4, 0.0, 15.4), CABIN + v(5.9, 0.0, 13.8)); }, false),
+    ("stove", |g| { lights(g, 18.9, Fitting::Stove); look_from(&mut g.play, v(10.1, 0.0, 8.2), v(10.45, 0.8, 9.5)); }, false),
+    ("stove_out", |g| { lights(g, 12.0, Fitting::Bath); look_from(&mut g.play, v(10.1, 0.0, 8.0), v(10.45, 0.75, 9.5)); }, false),
+    ("fountain", |g| { lights(g, 15.0, Fitting::Fountain); look_from(&mut g.play, v(4.9, 0.0, 17.6), v(6.5, 0.7, 19.4)); }, false),
+    ("bath", |g| { lights(g, 14.0, Fitting::Bath); g.play.bath = 0.5; look_from(&mut g.play, v(6.6, 0.0, 1.7), v(5.5, 0.35, 0.7)); }, false),
+    ("fridge", |g| { lights(g, 19.0, Fitting::Fridge); look_from(&mut g.play, v(11.9, 0.0, 7.7), v(12.4, 0.95, 9.4)); }, false),
+    ("fridge_shut", |g| { lights(g, 13.0, Fitting::Bath); look_from(&mut g.play, v(11.9, 0.0, 7.7), v(12.4, 0.95, 9.4)); }, false),
     ("night", |g| { g.play.time = 4.9; g.play.tally = crate::play::Tally { since: 3.3, harvests: 4, sown: 6, grown: 3, died: 1, earned: 86, spent: 41, litres: 23.4 }; g.play.night = Some(crate::play::Night { number: 1, who: 0, at: g.play.feet, gone: 1.2, tally: None }); }, false),
     ("ui_page", |g| { g.saves = some_saves(); g.title = None; (g.paused, g.page, g.row, g.drop) = (true, Page::Interface, 2, Some((Row::Tips, 1))) }, false),
     ("ui_bare", |g| { (g.settings.keys_listed, g.settings.tips) = (false, crate::settings::Tips::On); look_from(&mut g.play, v(1.2, 0.0, 4.86), v(0.42, 0.25, 4.62)) }, false),
@@ -307,6 +327,13 @@ fn fitted(g: &mut Game, hour: f32) {
         (pot.soil, pot.wet, pot.plant) = (1.0, 0.7, Some(Plant::new(Species::ALL[(i * 5 + 2) % Species::ALL.len()], 1.0, i as u32 + 3)));
         g.play.pots.push(pot);
     }
+}
+
+/// Something in the houses is on, at an hour, with empty hands.
+fn lights(g: &mut Game, hour: f32, what: Fitting) {
+    has(g, Tool::Hands, 0.0);
+    g.play.time = 2.0 + hour / 24.0;
+    g.play.on = vec![what];
 }
 
 /// Somebody else in the house, busy.

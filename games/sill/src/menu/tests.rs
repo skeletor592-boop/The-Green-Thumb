@@ -77,7 +77,7 @@ fn sliders_go_from_nothing_to_all() {
 fn every_page_fits_and_has_a_way_back() {
     let mut g = game();
     g.begun = true;
-    g.saves = (1..=MOST_SAVES).map(|slot| Save { slot, name: "W".repeat(files::MOST_LETTERS), holds: Some((3, 1)) }).collect();
+    g.saves = (1..=MOST_SAVES).map(|slot| Save { slot, name: "W".repeat(files::MOST_LETTERS), holds: Some((3, 1)), mode: Mode::Creative }).collect();
     g.coop.found = vec![Near { name: "A".into(), people: 1, address: "x".into() }; 9];
     for state in [Company::Alone, Company::HostingOnline, Company::HostingLocal, Company::Joining, Company::Visiting] {
         g.coop.state = state;
@@ -96,8 +96,10 @@ fn a_visit_leaves_the_own_house_alone() {
     let mut g = game();
     let home = home();
     (g.begun, g.play.time) = (true, 7.5);
-    let world = World { ack: 0, time: 3.25, speed: 0, lamps: Vec::new(), owns_house: false, water: Default::default(), harvests: 2, pots: Vec::new(), people: Vec::new(), night: None, parcels: Vec::new(), shelves: Vec::new(), stock: crate::stock::Stock::starter() };
+    let world = World { ack: 0, time: 3.25, speed: 0, lamps: Vec::new(), on: Vec::new(), mode: Mode::Story, tale: (8, 0), owns_house: false, water: Default::default(), harvests: 2, pots: Vec::new(), people: Vec::new(), night: None, parcels: Vec::new(), shelves: Vec::new(), stock: crate::stock::Stock::starter() };
     g.visit(1, world, home);
+    // (What their friend has read long ago is no news.)
+    assert!(g.play.tale.step == 8 && !g.play.tale.unread);
     assert!(!g.paused && g.play.time == 3.25 && g.play.pots.is_empty());
     g.go_home(home);
     assert!(g.paused && g.title.is_some() && g.page == Page::Coop);
@@ -112,13 +114,15 @@ fn a_new_game_goes_where_it_is_told_to() {
     assert!(!g.begun && g.saves.is_empty());
     // The first one asks nothing.
     g.press(Row::New, 0, home);
+    g.press(Row::Begin(Mode::Free), 0, home);
     assert!(g.begun && !g.paused && g.settings.slot == 1);
     g.play.time = 9.5;
     g.pause();
     // The second one asks, and goes to a file of its own.
     g.press(Row::New, 0, home);
+    g.press(Row::Begin(Mode::Free), 0, home);
     assert_eq!((g.page, g.rows()), (Page::Files(Why::New), vec![Row::NewFile, Row::File(1), Row::Back]));
-    assert_eq!(Row::File(1).value(&g), "DAY 9, 2 PLANTS");
+    assert_eq!(Row::File(1).value(&g), "FREE PLAY, DAY 9, 2 PLANTS");
     g.press(Row::NewFile, 0, home);
     g.typed(home);
     assert_eq!((g.settings.slot, g.play.time as u32, g.saves.len()), (2, 1, 2));
@@ -126,6 +130,7 @@ fn a_new_game_goes_where_it_is_told_to() {
     g.play.time = 4.5;
     g.pause();
     g.press(Row::New, 0, home);
+    g.press(Row::Begin(Mode::Free), 0, home);
     g.row = 1;
     g.press(Row::File(1), 0, home);
     assert!(g.paused && g.asks.as_ref().is_some_and(|a| a.title == "REPLACE SAVE 1?"));
@@ -141,6 +146,7 @@ fn games_are_saved_and_loaded_by_file() {
     let home = home();
     let mut g = game();
     g.press(Row::New, 0, home);
+    g.press(Row::Begin(Mode::Free), 0, home);
     g.play.time = 6.5;
     g.pause();
     // Into the same file at once, and into another.
@@ -172,6 +178,7 @@ fn the_tutorial_leaves_the_own_house_alone() {
     let home = home();
     let mut g = game();
     g.press(Row::New, 0, home);
+    g.press(Row::Begin(Mode::Free), 0, home);
     g.play.time = 5.5;
     g.pause();
     g.press(Row::Lesson, 0, home);
@@ -192,6 +199,7 @@ fn save_files_have_names() {
     let home = home();
     let mut g = game();
     g.press(Row::New, 0, home);
+    g.press(Row::Begin(Mode::Free), 0, home);
     g.pause();
     // A new one is asked for its name before it is made.
     g.press(Row::Open(Page::Files(Why::Save)), 0, home);
@@ -224,6 +232,7 @@ fn save_files_have_names() {
     assert_eq!(g.play.name, "FIRST = ONE, TWO");
     g.pause();
     g.press(Row::New, 0, home);
+    g.press(Row::Begin(Mode::Free), 0, home);
     g.press(Row::NewFile, 0, home);
     g.text = "THIRD".into();
     g.typed(home);
@@ -250,6 +259,7 @@ fn whoever_leaves_a_game_is_asked_where_to() {
     g.back();
     assert!(g.paused, "there is nothing to go back to");
     g.press(Row::New, 0, home);
+    g.press(Row::Begin(Mode::Free), 0, home);
     assert!(g.title.is_none() && !g.paused && g.play.pots.len() == 3);
     g.play.time = 6.25;
     g.pause();

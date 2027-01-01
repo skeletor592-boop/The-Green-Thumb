@@ -56,7 +56,7 @@ impl Play {
             self.ghost = Some(Ghost { kind, at, fits: place.is_ok() });
         }
         self.hint = match &place {
-            Ok(_) => format!("SOW {name} HERE. {seeds} LEFT"),
+            Ok(_) => format!("SOW {name} HERE{}", self.stock.left(Item::Seeds(species))),
             Err(why) => why.clone(),
         };
         if !w.used {
@@ -78,7 +78,7 @@ impl Play {
         (pot.soil, pot.wet, pot.plant) = (1.0, wet, Some(Plant::new(species, 0.0, seed)));
         self.acts.push(Act::Put { id: pot.id, kind, at: rounded(at) });
         self.acts.push(Act::Sow { id: pot.id, species, seed });
-        self.tally.sown += 1;
+        self.sown();
         self.stock.take(Item::Seeds(species));
         self.stand(pot, house, light);
         self.does(super::Deed::Sow, at);

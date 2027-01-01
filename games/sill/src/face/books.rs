@@ -6,7 +6,7 @@
 
 use super::{CLAY, CREAM, LEAF, QUIET, Says, Shows, TROUGH, column, field, words};
 use crate::{books::{By, SHOWN}, game::{Click, Game}};
-use bevy::{prelude::*, ui::FocusPolicy};
+use bevy::{prelude::*, ui::{FocusPolicy, RelativeCursorPosition}};
 use oz_shell::fit::DRAWN_FOR;
 
 /// Tabs there may be.
@@ -26,6 +26,8 @@ const WINDOW: f32 = 156.0;
 const LINE: f32 = 36.0;
 /// The row that says what the shop is in the order of.
 const SORTS: f32 = 30.0;
+/// How wide the bar is that scrolls the list: wide enough to be caught with the pointer.
+const SCROLL: f32 = 14.0;
 
 const PAPER: Color = Color::srgba(0.085, 0.080, 0.058, 0.96);
 
@@ -38,6 +40,12 @@ pub const PICTURE: Rect = Rect { min: Vec2::new(SIDE - DRAWN_FOR.x / 2.0, BODY -
 /// What can be pressed with the pointer. Lines are counted from the first that is shown.
 #[derive(Component)]
 pub struct Presses(Click);
+
+/// What the list is scrolled with: the whole way, and the part of it that is seen.
+#[derive(Component)]
+pub struct ScrollTrack;
+#[derive(Component)]
+pub struct ScrollThumb;
 
 fn plate(left: f32, top: f32, wide: f32, high: f32) -> Node {
     Node { position_type: PositionType::Absolute, left: px(left - DRAWN_FOR.x / 2.0), top: px(top - DRAWN_FOR.y / 2.0), width: px(wide), height: px(high), padding: UiRect::axes(px(18.0), px(12.0)), border_radius: BorderRadius::all(px(10.0)), ..default() }
@@ -84,20 +92,30 @@ pub fn build(commands: &mut Commands) {
                         c.spawn((Shows::Order(by), Presses(Click::Sort(Some(by))), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BookSort(by), 13.0, CREAM));
                     }
                 });
-                for i in 0..SHOWN {
-                    let line = between(Node { width: Val::Percent(100.0), height: px(LINE), padding: UiRect::axes(px(10.0), px(0.0)), border_radius: BorderRadius::all(px(7.0)), ..default() });
-                    c.spawn((Shows::BookLine(i), Presses(Click::Line(i)), Interaction::None, FocusPolicy::Block, line, BackgroundColor(Color::NONE))).with_children(|c| {
-                        words(c, Says::BookLine(i), 16.0, CREAM);
-                        c.spawn(Node { column_gap: px(12.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
-                            words(c, Says::BookPrice(i), 16.0, CREAM);
-                            c.spawn((Shows::BookSteps(i), Node { column_gap: px(4.0), align_items: AlignItems::Center, ..default() })).with_children(|c| {
-                                step(c, Click::Fewer(i), Says::BookLess);
-                                c.spawn(Node { width: px(24.0), justify_content: JustifyContent::Center, ..default() }).with_children(|c| words(c, Says::BookWant(i), 16.0, CREAM));
-                                step(c, Click::More(i), Says::BookMoreOf);
+                // The lines, and beside them the bar that shows which of them are seen.
+                c.spawn(Node { width: Val::Percent(100.0), column_gap: px(6.0), ..default() }).with_children(|c| {
+                    c.spawn(Node { flex_grow: 1.0, ..column(0.0) }).with_children(|c| {
+                        for i in 0..SHOWN {
+                            let line = between(Node { width: Val::Percent(100.0), height: px(LINE), padding: UiRect::axes(px(10.0), px(0.0)), border_radius: BorderRadius::all(px(7.0)), ..default() });
+                            c.spawn((Shows::BookLine(i), Presses(Click::Line(i)), Interaction::None, FocusPolicy::Block, line, BackgroundColor(Color::NONE))).with_children(|c| {
+                                words(c, Says::BookLine(i), 16.0, CREAM);
+                                c.spawn(Node { column_gap: px(12.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
+                                    words(c, Says::BookPrice(i), 16.0, CREAM);
+                                    c.spawn((Shows::BookSteps(i), Node { column_gap: px(4.0), align_items: AlignItems::Center, ..default() })).with_children(|c| {
+                                        step(c, Click::Fewer(i), Says::BookLess);
+                                        c.spawn(Node { width: px(24.0), justify_content: JustifyContent::Center, ..default() }).with_children(|c| words(c, Says::BookWant(i), 16.0, CREAM));
+                                        step(c, Click::More(i), Says::BookMoreOf);
+                                    });
+                                });
                             });
-                        });
+                        }
                     });
-                }
+                    let track = Node { width: px(SCROLL), height: px(SHOWN as f32 * LINE), border_radius: BorderRadius::MAX, flex_shrink: 0.0, ..default() };
+                    c.spawn((ScrollTrack, Interaction::None, RelativeCursorPosition::default(), FocusPolicy::Block, track, Visibility::Hidden, BackgroundColor(TROUGH))).with_children(|c| {
+                        let thumb = Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), border_radius: BorderRadius::MAX, ..default() };
+                        c.spawn((ScrollThumb, thumb, BackgroundColor(QUIET)));
+                    });
+                });
                 c.spawn(Node { padding: UiRect::axes(px(7.0), px(5.0)), ..default() }).with_children(|c| words(c, Says::BookMore, 13.0, QUIET));
             });
         });
@@ -138,6 +156,37 @@ pub fn point(mut game: ResMut<Game>, all: Query<(&Presses, &Interaction), Change
             }
             Interaction::Pressed => game.click = Some(what),
         }
+    }
+}
+
+/// Drags the list by its bar, and shows there how long it is and where one is in it.
+pub fn scroll(mut game: ResMut<Game>, mut tracks: Query<(&Interaction, &RelativeCursorPosition, &mut Visibility), With<ScrollTrack>>, mut thumbs: Query<(&mut Node, &mut BackgroundColor), With<ScrollThumb>>) {
+    let (many, top) = match game.reads() {
+        Some(book) => (book.lines(&game.play, &game.cart).len(), book.top),
+        None => (0, 0),
+    };
+    let long = many > SHOWN;
+    let seen = SHOWN as f32 / many.max(1) as f32;
+    let mut held = false;
+    for (now, at, mut shown) in &mut tracks {
+        shown.set_if_neq(if long { Visibility::Inherited } else { Visibility::Hidden });
+        if long && *now == Interaction::Pressed && let Some(at) = at.normalized {
+            held = true;
+            // (Counted from the middle, and the thumb is held by its own.)
+            let share = (at.y + 0.5 - seen * 0.5) / (1.0 - seen);
+            if let Some(book) = &mut game.bypass_change_detection().book {
+                book.scroll_to(share, many);
+            }
+        }
+        held |= *now == Interaction::Hovered;
+    }
+    let top = game.book.as_ref().map_or(top, |b| b.top);
+    for (mut node, mut colour) in &mut thumbs {
+        let (high, down) = (Val::Percent(seen.min(1.0) * 100.0), Val::Percent(top as f32 / many.max(1) as f32 * 100.0));
+        if (node.height, node.top) != (high, down) {
+            (node.height, node.top) = (high, down);
+        }
+        colour.set_if_neq(BackgroundColor(if held { CLAY } else { QUIET }));
     }
 }
 

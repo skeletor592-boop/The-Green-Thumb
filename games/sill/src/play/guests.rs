@@ -82,15 +82,15 @@ impl Play {
                 // (Soil is told in round numbers.)
                 if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.plant.is_none() && p.soil > SOIL_FOR_SEED - 0.02 && (p.kind != PotKind::Cup || species.likes_water())) && self.stock.take(Item::Seeds(species)) {
                     p.plant = Some(Plant::new(species, 0.0, seed));
-                    self.tally.sown += 1;
+                    self.sown();
                 } else {
                     // A place in a bed is only there for its plant.
                     self.pots.retain(|p| p.id != id || !p.kind.rooted() || p.plant.is_some());
                 }
             }
             Act::Feed { id, food } => {
-                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id && p.takes_food().is_ok()) && self.stock.take(Item::Food(food)) {
-                    p.fed = Some(Fed::new(food));
+                if self.pots.iter().any(|p| p.id == id && p.takes_food().is_ok()) && self.stock.take(Item::Food(food)) {
+                    self.feed(id, food);
                 }
             }
             Act::Treat { id, cure } => {
@@ -168,6 +168,7 @@ impl Play {
             Act::Sprinklers(site, on) => self.turn_sprinklers(site, on),
             Act::Sell { id } => drop(self.sell(id)),
             Act::SellGoods(species) => drop(self.sell_goods(species)),
+            Act::Fitting(what, on) => self.turn(what, on),
             Act::Lamp(room, on) => {
                 self.lamps.retain(|r| *r != room);
                 if on && room.lamp().is_some() {

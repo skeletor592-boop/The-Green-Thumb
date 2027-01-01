@@ -12,7 +12,6 @@ const SHINGLES: u32 = 0x5b4a3b;
 const IRON: u32 = 0x2d2f30;
 const HEARTH: u32 = 0x8b867c;
 const PLAID: u32 = 0x8c3b30;
-const EMBERS: Vec3 = Vec3::new(1.0, 0.5, 0.22);
 /// How high a log is. Doors and windows end where one does.
 const LOG: f32 = HIGH / 12.0;
 /// How wide and deep it is without the porch.
@@ -209,19 +208,6 @@ impl House {
         }
         self.of(Look::Metal).ball(v(2.82, 1.0, 5.03), 0.028, hex(BRASS), 16, 1.0);
         self.put(v(3.0, 0.0, 4.98), v(3.8, 0.014, 5.5), 0x6a5a44, Look::Cloth, Is::Flat);
-    }
-
-    /// What glows behind the pane of the stove while the lamp of the room is lit.
-    pub(super) fn embers(&mut self, bulbs: &mut Shape) {
-        let mut dice = Dice::new(6);
-        for i in 0..9 {
-            let (x, r) = (0.42 + i as f32 * 0.028, 0.012 + dice.roll() * 0.014);
-            bulbs.ball(v(x, 0.385 + dice.roll() * 0.05, 0.9), r, EMBERS * (0.12 + dice.roll() * 0.25), 8, 0.7);
-        }
-        for i in 0..4 {
-            let x = 0.44 + i as f32 * 0.062;
-            bulbs.lathe(v(x, 0.4, 0.902), &[(0.0, 0.0), (0.02, 0.02), (0.012, 0.07), (0.0, 0.1 + dice.roll() * 0.07)], EMBERS * 0.3, 8);
-        }
     }
 
     /// Cupboards with a basin in them, under the north window.

@@ -5,7 +5,7 @@ use crate::{ails::{self, Cure, Guard, Sick}, cans::CanKind, foods::{Fed, Food}, 
 use crate::{
     bar::{BOXES, Bar},
     coop::{Act, Person, rounded},
-    house::{CABIN, HIGH, Hit, House, Room, Site, Solid, Tap, called, cast, enters},
+    house::{fittings::{self, Fitting}, CABIN, HIGH, Hit, House, Room, Site, Solid, Tap, called, cast, enters},
     light::Light,
     plants::{PotKind, SAPLING, Species},
     shape::{mix, smooth},
@@ -13,6 +13,8 @@ use crate::{
     stock::{Item, List, Parcel, Stock},
 };
 use glam::{Vec2, Vec3};
+pub use story::Mode;
+use story::{Done, Tale};
 
 mod garden;
 mod guests;
@@ -20,6 +22,7 @@ mod hydro;
 mod keep;
 mod night;
 mod shelving;
+pub mod story;
 mod trade;
 mod water;
 
@@ -184,6 +187,9 @@ pub enum Heard {
     Spray,
     Harvest,
     Lamp,
+    /// A fire is lit, and put out.
+    Light,
+    PutOut,
     Refuse,
     /// The doorbell: a parcel has come.
     Bell,
@@ -334,6 +340,8 @@ pub enum Thing {
     Storage,
     Parcel(u32),
     Bed,
+    /// A stove, a fire or something else that is turned on and off.
+    Fitting(Fitting),
 }
 
 /// Where a shelf in the hand would go.
@@ -459,6 +467,13 @@ pub struct Play {
     pub seat: u8,
     /// The house with the garden has been bought.
     pub owns_house: bool,
+    /// How it is played, how far the story is, and all that was ever done.
+    pub mode: Mode,
+    pub tale: Tale,
+    pub done: Done,
+    /// What is on in the houses besides the lamps, and how full the bath is, 0 to 1.
+    pub on: Vec<Fitting>,
+    pub bath: f32,
     pub water: Water,
     /// The last morning that has been, by its day.
     dawn: Option<i32>,
@@ -640,7 +655,7 @@ impl Play {
             feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, going: Vec2::ZERO, paces: 0.0,
             units: Default::default(), clock: Default::default(), told_late: false, bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), notices: Notices::default(), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
             stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, aim_shelf: None, thing: None, called: None, typing: false,
-            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, nights: 0, tally: Tally::default(), counted: None, seat: 0, owns_house: true, trip: None, water: Water::default(), dawn: None,
+            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, nights: 0, tally: Tally::default(), mode: Mode::Free, tale: Tale::default(), done: Done::default(), on: Vec::new(), bath: 0.0, counted: None, seat: 0, owns_house: true, trip: None, water: Water::default(), dawn: None,
         }
     }
 
@@ -788,9 +803,22 @@ impl Play {
         self.heard_from_afar.push(Heard::Notice(kind));
     }
 
+    /// Gives a pot fertilizer. Where one only creates, what grows in it is grown up at once.
+    pub(crate) fn feed(&mut self, id: u32, food: Food) {
+        self.done.fed += 1;
+        let creates = self.creative();
+        let Some(pot) = self.pots.iter_mut().find(|p| p.id == id) else { return };
+        let most = if pot.has_room() { 1.0 } else { SAPLING };
+        match pot.plant.as_mut().filter(|p| creates && !p.dead) {
+            Some(p) => p.age = p.age.max(if p.species.is_tree() { most } else { 1.0 }),
+            None => pot.fed = Some(Fed::new(food)),
+        }
+    }
+
     /// Gives a plant a remedy. Some of them go to its neighbours as well.
     pub(crate) fn treat(&mut self, id: u32, cure: Cure) {
         let Some(at) = self.pot(id).map(|p| p.at) else { return };
+        self.done.treated += 1;
         for pot in self.pots.iter_mut().filter(|p| p.id == id || p.at.distance(at) < cure.def().reach && p.takes_cure(cure).is_ok()) {
             if let Some(p) = &mut pot.plant {
                 p.guard = Some(Guard::new(cure));
@@ -826,7 +854,10 @@ impl Play {
     pub fn grow(&mut self, days: f32) {
         let (hour, mut told) = (self.hour(), Vec::new());
         self.dawns();
-        self.catch(days, &mut told);
+        let creates = self.creative();
+        if !creates {
+            self.catch(days, &mut told);
+        }
         let lights: Vec<(f32, f32)> = self.pots.iter().map(|p| (self.light_on(p), self.grow_light(p))).collect();
         // Those with their roots in water, and in whose: only as long as there is some.
         let tanks: Vec<Option<usize>> = self.pots.iter().map(|p| if p.kind == PotKind::Cup { self.system_at(p.at).filter(|i| self.shelves[*i].tank > 0.0) } else { None }).collect();
@@ -854,6 +885,7 @@ impl Play {
             let change = if wet < 0.07 { if tough { -0.12 } else { -0.42 } } else if wet > SWAMP { (if tough { -0.35 } else { -0.18 }) * (1.0 - mix_of.airy()) } else { 0.4 };
             // What is sick does not get well by itself.
             let change = p.sick.map_or(change, |s| change.min(0.0) - s.hurts());
+            let change = if creates { change.max(0.0) } else { change };
             let had = p.sick;
             p.sick = p.sick.and_then(|s| s.after(days, p.guard, wet));
             p.guard = p.guard.and_then(|g| g.after(days));
@@ -889,7 +921,7 @@ impl Play {
             if p.age > 0.05 {
                 p.leggy += (((least - light) * 2.4).clamp(0.0, 1.0) - p.leggy) * (grown * 2.5).min(1.0);
             }
-            if wet < DRY && !p.told_dry {
+            if wet < DRY && !p.told_dry && !creates {
                 p.told_dry = true;
                 told.push((Kind::Thirst, format!("THE {} IN THE {place} NEEDS WATER", s.name)));
             }
@@ -1116,8 +1148,8 @@ impl Play {
         (self.ghost, self.shelf_ghost, self.called) = (None, None, None);
         self.since_deed += dt;
         self.thing = if self.carried.is_some() { None } else { self.look_for_thing(house) };
-        // (A pot that somebody stood on the bed can be taken from there.)
-        if self.thing == Some(Thing::Bed) && self.look_for(house).is_some() {
+        // (A pot that somebody stood on the bed or the stove can be taken from there.)
+        if matches!(self.thing, Some(Thing::Bed | Thing::Fitting(_))) && self.look_for(house).is_some() {
             self.thing = None;
         }
         self.aim = if self.carried.is_some() || self.thing.is_some() { None } else { self.look_for(house) };
@@ -1141,6 +1173,11 @@ impl Play {
             self.tend(w, house, light, dt);
         }
         self.look_after(w, house, light);
+        let fills = if self.on.contains(&Fitting::Bath) { dt } else { -dt };
+        self.bath = (self.bath + fills / fittings::FILLS).clamp(0.0, 1.0);
+        if !self.guest {
+            self.tell_story();
+        }
     }
 
     /// Lets the clock go on, and what grows with it.
@@ -1281,7 +1318,7 @@ impl Play {
         let place = if seeds == 0 { Err(format!("NO {name} SEEDS LEFT: ORDER SOME ON THE COMPUTER")) } else if self.pots.len() >= MOST_POTS { Err("THERE IS NO ROOM FOR MORE PLANTS".into()) } else { self.fits(kind, at, house).map_err(String::from) };
         self.ghost = Some(Ghost { kind, at: *place.as_ref().unwrap_or(&at), fits: place.is_ok() });
         self.hint = match &place {
-            Ok(_) => format!("SOW {name} HERE. {seeds} LEFT"),
+            Ok(_) => format!("SOW {name} HERE{}", self.stock.left(Item::Seeds(species))),
             Err(why) => why.clone(),
         };
         if !w.used {
@@ -1362,7 +1399,7 @@ impl Play {
             };
             return;
         };
-        let seeds = self.stock.count(Item::Seeds(species));
+        let (seeds, creates) = (self.stock.count(Item::Seeds(species)), self.creative());
         let litres = self.pots[i].kind.litres();
         let seed = self.next_id.wrapping_mul(977) + (self.time * 1000.0) as u32 % 9973;
         let pot = &mut self.pots[i];
@@ -1380,7 +1417,7 @@ impl Play {
                 match missing {
                     Err(why) => self.hint = why,
                     Ok(missing) => {
-                        self.hint = format!("HOLD TO {} {}. {} LEFT", if earth == Earth::Perlite { "MIX IN" } else { "ADD" }, earth.def().name, self.units.soil(left));
+                        self.hint = format!("HOLD TO {} {}{}", if earth == Earth::Perlite { "MIX IN" } else { "ADD" }, earth.def().name, if creates { String::new() } else { format!(". {} LEFT", self.units.soil(left)) });
                         if w.using {
                             // No more than is missing, and no more than there is.
                             let by = (dt * 0.75 * size.powf(0.6)).min(missing).min(left / litres);
@@ -1397,12 +1434,12 @@ impl Play {
             Tool::Seeds if pot.soil < SOIL_FOR_SEED => self.hint = "IT NEEDS MORE SOIL FIRST".into(),
             Tool::Seeds if seeds == 0 => self.hint = format!("NO {} SEEDS LEFT: ORDER SOME ON THE COMPUTER", species.def().name),
             Tool::Seeds => {
-                self.hint = format!("SOW {}. {seeds} LEFT", species.def().name);
+                self.hint = format!("SOW {}{}", species.def().name, self.stock.left(Item::Seeds(species)));
                 if w.used {
                     pot.plant = Some(Plant::new(species, 0.0, seed));
                     self.acts.push(Act::Sow { id: pot.id, species, seed });
-                    self.tally.sown += 1;
                     let (dry, at) = (pot.wet < 0.2, pot.at);
+                    self.sown();
                     self.stock.take(Item::Seeds(species));
                     self.does(Deed::Sow, at);
                     self.next_id += 1;
@@ -1433,10 +1470,10 @@ impl Play {
                 Err(why) => self.hint = why,
                 Ok(()) if self.stock.count(Item::Food(food)) == 0 => self.hint = none_of(food.def().name),
                 Ok(()) => {
-                    self.hint = format!("GIVE IT {}. {} LEFT", food.def().name, self.stock.count(Item::Food(food)));
+                    self.hint = format!("{} {}{}", if creates { "LET IT GROW UP WITH" } else { "GIVE IT" }, food.def().name, self.stock.left(Item::Food(food)));
                     if w.used {
-                        pot.fed = Some(Fed::new(food));
                         let (id, at) = (pot.id, pot.at);
+                        self.feed(id, food);
                         self.stock.take(Item::Food(food));
                         self.acts.push(Act::Feed { id, food });
                         self.does(Deed::Sow, at);
@@ -1450,7 +1487,7 @@ impl Play {
                 Ok(()) if self.stock.count(Item::Cure(cure)) == 0 => self.hint = none_of(cure.def().name),
                 Ok(()) => {
                     let name = cure.def().name;
-                    self.hint = format!("GIVE IT {name}. {} LEFT", self.stock.count(Item::Cure(cure)));
+                    self.hint = format!("GIVE IT {name}{}", self.stock.left(Item::Cure(cure)));
                     if w.used {
                         let (id, at) = (pot.id, pot.at);
                         let sick = pot.plant.as_ref().and_then(|p| p.sick);

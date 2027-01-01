@@ -63,7 +63,7 @@ fn rows(t: &Tally, g: &Game) -> [(&'static str, String); ROWS] {
         ("WATER USED", p.units.water(t.litres)),
         ("MONEY EARNED", format!("${}", t.earned)),
         ("MONEY SPENT", format!("${}", t.spent)),
-        ("NOW", format!("{growing} PLANTS, ${}", p.stock.money)),
+        ("NOW", format!("{growing} PLANTS, {}", p.purse())),
     ]
 }
 

@@ -18,6 +18,8 @@ pub enum Target {
     /// The player: out of the game, or to the main menu.
     Leave,
     Title,
+    /// Nothing: it is a letter, to be read.
+    Letter,
 }
 
 /// The buttons of the box.
@@ -40,7 +42,9 @@ pub struct Asks {
 
 impl Asks {
     pub fn buttons(&self) -> &'static [Button] {
-        if self.about == Target::Leave { &[Button::Yes, Button::Title, Button::No] } else { &[Button::Yes, Button::No] }
+        if self.about == Target::Letter {
+            &[Button::No]
+        } else if self.about == Target::Leave { &[Button::Yes, Button::Title, Button::No] } else { &[Button::Yes, Button::No] }
     }
 
     pub fn label(&self, button: Button) -> &'static str {
@@ -51,6 +55,7 @@ impl Asks {
             (Button::Yes, Target::Leave) => "SAVE AND QUIT",
             (Button::Yes, Target::Save(..)) => "REPLACE IT",
             (Button::Yes, _) => "REMOVE IT",
+            (Button::No, Target::Letter) => "GO ON",
             (Button::No, Target::Leave) => "KEEP PLAYING",
             (Button::No, _) => "KEEP IT",
         }
@@ -79,7 +84,7 @@ impl Play {
         match what {
             Target::Pot(id) => self.aim == Some(id),
             Target::Shelf(id) => self.aim_shelf == Some(id),
-            Target::Save(..) | Target::Leave | Target::Title => true,
+            Target::Save(..) | Target::Leave | Target::Title | Target::Letter => true,
         }
     }
 }
@@ -97,6 +102,14 @@ impl Game {
     /// A game should be written over another: asks first.
     pub fn ask_to_replace(&mut self, slot: usize, why: Why) {
         self.asks = Some(Asks { about: Target::Save(slot, why), title: format!("REPLACE {}?", self.file_name(slot)), text: "THE GAME THAT IS IN IT NOW IS LOST FOR GOOD.", chosen: Button::Yes });
+    }
+
+    /// Opens the last letter of the story.
+    pub fn read_letter(&mut self) {
+        let chapter = self.play.tale.chapter();
+        self.play.tale.unread = false;
+        self.play.heard_from_afar.push(Heard::Open);
+        self.asks = Some(Asks { about: Target::Letter, title: chapter.title.into(), text: chapter.letter, chosen: Button::No });
     }
 
     /// Somebody wants to go: asks where to.
@@ -146,6 +159,18 @@ mod tests {
     use super::*;
     use crate::{house::CABIN, play::Wish, testing::{game, home, look_from}};
     use glam::Vec3;
+
+    #[test]
+    fn a_letter_is_read_and_put_away() {
+        let mut g = game();
+        g.paused = false;
+        g.play.set_mode(crate::play::Mode::Story);
+        g.play.tale.unread = true;
+        g.read_letter();
+        assert!(!g.play.tale.unread && !g.hands_free() && g.asks.as_ref().is_some_and(|a| a.buttons() == [Button::No] && a.text.contains("WREN")));
+        // Whatever is pressed, nothing is removed by it.
+        assert!(g.answer(&UiNav { accept: true, ..Default::default() }).is_none() && g.asks.is_none());
+    }
 
     #[test]
     fn nothing_goes_without_being_asked_about() {

@@ -4,10 +4,10 @@ use super::{Act, Hears, Person, Says, World};
 use crate::{
     ails::{self, Ail, Cure, Guard, Sick},
     foods::{Fed, Food, MOST_DAYS},
-    house::{Room, Site},
+    house::{fittings::Fitting, Room, Site},
     notices::Kind,
     plants::{PotKind, Species},
-    play::{Night, Tally, BRIMFUL, Body, Deed, Plant, Pot, Pours, Sprinklers, Tool, Water},
+    play::{Mode, Night, Tally, BRIMFUL, Body, Deed, Plant, Pot, Pours, Sprinklers, Tool, Water},
     shelves::{Shelf, ShelfKind},
     soils::{Earth, Mix},
     stock::{CLEARED, DOORSTEP_HOLDS, Item, List, Parcel, Stock},
@@ -121,6 +121,7 @@ impl Pen {
     }
     fn world(&mut self, w: &World) -> &mut Self {
         self.u32(w.ack).f32(w.time).u8(w.speed).u32(w.harvests).u8(w.owns_house as u8).f32(w.water.meter).u8(w.water.sprinklers[0] as u8).u8(w.water.sprinklers[1] as u8).u16(w.lamps.iter().fold(0, |bits, r| bits | 1 << place(&Room::ALL, r)));
+        self.u8(w.on.iter().fold(0, |bits, x| bits | 1 << place(&Fitting::ALL, x))).u8(place(&Mode::ALL, &w.mode)).u8(w.tale.0).u32(w.tale.1);
         self.u8(w.pots.len() as u8);
         for p in &w.pots {
             self.pot(p);
@@ -256,13 +257,16 @@ impl Reader<'_> {
         let water = Water { meter: self.f32()?, sprinklers: [self.one(&Sprinklers::ALL)?, self.one(&Sprinklers::ALL)?], used: 0.0 };
         let bits = self.u16()?;
         let lamps = Room::ALL.into_iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, r)| r).collect();
+        let bits = self.u8()?;
+        let on = Fitting::ALL.into_iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, x)| x).collect();
+        let (mode, tale) = (self.one(&Mode::ALL)?, (self.u8()?, self.u32()?));
         let pots = (0..self.u8()?).map(|_| self.pot()).collect::<Option<_>>()?;
         let shelves = (0..self.u8()?).map(|_| self.shelf()).collect::<Option<_>>()?;
         let parcels = (0..self.u8()?).map(|_| self.parcel()).collect::<Option<_>>()?;
         let stock = self.stock()?;
         let people = self.people()?;
         let night = if self.yes()? { Some(self.night()?) } else { None };
-        Some(World { ack, time, speed, lamps, owns_house, water, harvests, pots, shelves, parcels, stock, people, night })
+        Some(World { ack, time, speed, lamps, on, mode, tale, owns_house, water, harvests, pots, shelves, parcels, stock, people, night })
     }
     fn night(&mut self) -> Option<Night> {
         let (number, who, at, gone) = (self.u32()?, self.u8()?, self.at()?, self.f32()?.max(0.0));
@@ -291,6 +295,7 @@ impl Reader<'_> {
             7 => Act::Remove { id: self.u32()? },
             8 => Act::RestorePot(self.pot()?),
             9 => Act::RestorePlant(self.u32()?, self.plant()?),
+            25 => Act::Fitting(self.one(&Fitting::ALL)?, self.yes()?),
             10 => Act::Lamp(self.one(&Room::ALL)?, self.yes()?),
             11 => Act::PutUp(self.shelf()?),
             12 => Act::TakeDown { id: self.u32()? },
@@ -333,6 +338,7 @@ impl Says {
                         Act::Remove { id } => p.u8(7).u32(*id),
                         Act::RestorePot(pot) => p.u8(8).pot(pot),
                         Act::RestorePlant(id, plant) => p.u8(9).u32(*id).plant(plant),
+                        Act::Fitting(what, on) => p.u8(25).u8(place(&Fitting::ALL, what)).u8(*on as u8),
                         Act::Lamp(room, on) => p.u8(10).u8(place(&Room::ALL, room)).u8(*on as u8),
                         Act::PutUp(shelf) => p.u8(11).shelf(shelf),
                         Act::TakeDown { id } => p.u8(12).u32(*id),

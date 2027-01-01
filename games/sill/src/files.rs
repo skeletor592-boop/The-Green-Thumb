@@ -1,6 +1,6 @@
 //! What is kept on disk: the save files, and notes on how the last run went.
 
-use crate::{game::Home, play::Play};
+use crate::{game::Home, play::{Mode, Play}};
 use bevy::prelude::*;
 use oz_shell::shared::config_dir;
 use std::{fs, path::PathBuf};
@@ -20,6 +20,7 @@ pub struct Save {
     /// What the player calls it; empty if they never said.
     pub name: String,
     pub holds: Option<(u32, usize)>,
+    pub mode: Mode,
 }
 
 /// As many as there can be.
@@ -43,13 +44,13 @@ pub fn saves(home: &Home) -> Vec<Save> {
     let holds = |text: &str| {
         let play = Play::load(text, &home.house, &home.light)?;
         let counts = (play.time as u32, play.pots.iter().filter(|p| p.plant.as_ref().is_some_and(|x| !x.dead)).count());
-        Some((play.name, counts))
+        Some((play.name, counts, play.mode))
     };
     // (One that is there but is no text is still there, and is not to be written over unasked.)
     let there = |slot: usize| folder().is_some_and(|dir| dir.join(file_of(slot)).exists());
     (1..=MOST_SAVES).filter(|slot| there(*slot)).map(|slot| match read(&file_of(slot)).and_then(|text| holds(&text)) {
-        Some((name, counts)) => Save { slot, name, holds: Some(counts) },
-        None => Save { slot, name: String::new(), holds: None },
+        Some((name, counts, mode)) => Save { slot, name, holds: Some(counts), mode },
+        None => Save { slot, name: String::new(), holds: None, mode: Mode::Free },
     }).collect()
 }
 

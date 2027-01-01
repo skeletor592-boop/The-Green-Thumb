@@ -24,7 +24,7 @@ use crate::{
     game::{Game, Home, Rules},
     house::{Site, cast},
     menu::Page,
-    play::BRIMFUL,
+    play::{BRIMFUL, Mode},
 };
 use bevy::{prelude::*, window::PrimaryWindow};
 use fades::Fades;
@@ -87,6 +87,9 @@ enum Says {
     MenuListens,
     FilmTitle,
     FilmSays,
+    /// The story: where it is, and what to do next.
+    Chapter,
+    Goal,
     LessonStep,
     LessonTitle,
     LessonSays,
@@ -158,6 +161,7 @@ enum Shows {
     Picks,
     Pick(usize),
     Lesson,
+    Story,
     /// The clock and the keys, which the bag lies over.
     Corner,
     /// What the keys do.
@@ -229,10 +233,18 @@ fn build(mut commands: Commands) {
     commands.spawn((Night, GlobalZIndex(-1), whole.clone(), BackgroundColor(Color::NONE)));
     commands.spawn((Shows::Playing, whole.clone(), Visibility::Hidden)).with_children(|c| {
         c.spawn((Dot, Node { position_type: PositionType::Absolute, left: Val::Percent(50.0), top: Val::Percent(50.0), width: px(7.0), height: px(7.0), margin: UiRect { left: px(-3.5), top: px(-3.5), ..default() }, border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(CREAM)));
-        c.spawn((Shows::Corner, Node { position_type: PositionType::Absolute, left: px(12.0), top: px(10.0), padding: UiRect::axes(px(12.0), px(8.0)), border_radius: BorderRadius::all(px(10.0)), ..column(4.0) }, BackgroundColor(PLATE))).with_children(|c| {
-            words(c, Says::Clock, 26.0, CREAM);
-            words(c, Says::Place, 16.0, CREAM);
-            words(c, Says::Money, 18.0, LEAF);
+        // At the left, one under the other: the clock, the story, and the keys.
+        c.spawn(Node { position_type: PositionType::Absolute, left: px(12.0), top: px(10.0), align_items: AlignItems::FlexStart, ..column(8.0) }).with_children(|c| {
+            c.spawn((Shows::Corner, Node { padding: UiRect::axes(px(12.0), px(8.0)), border_radius: BorderRadius::all(px(10.0)), ..column(4.0) }, BackgroundColor(PLATE))).with_children(|c| {
+                words(c, Says::Clock, 26.0, CREAM);
+                words(c, Says::Place, 16.0, CREAM);
+                words(c, Says::Money, 18.0, LEAF);
+            });
+            c.spawn((Shows::Story, Node { padding: UiRect::axes(px(12.0), px(7.0)), border_radius: BorderRadius::all(px(10.0)), ..column(3.0) }, BackgroundColor(PLATE))).with_children(|c| {
+                words(c, Says::Chapter, 14.0, LEAF);
+                words(c, Says::Goal, 15.0, CREAM);
+            });
+            c.spawn((Shows::Keys, Node { padding: UiRect::axes(px(8.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::Keys, KEYS, CREAM));
         });
         c.spawn((Shows::News, Node { position_type: PositionType::Absolute, left: px(0.0), right: px(0.0), top: px(18.0), justify_content: JustifyContent::Center, ..default() })).with_children(|c| {
             c.spawn((Node { padding: UiRect::axes(px(16.0), px(9.0)), border_radius: BorderRadius::all(px(8.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| {
@@ -264,7 +276,6 @@ fn build(mut commands: Commands) {
         // What the keys do, down the left side. (Smaller than writing is elsewhere, because the owner wants
         // it out of the way: it is there to be glanced at.)
         const KEYS: f32 = 11.0;
-        c.spawn((Shows::Keys, Node { position_type: PositionType::Absolute, left: px(12.0), top: px(120.0), padding: UiRect::axes(px(8.0), px(5.0)), border_radius: BorderRadius::all(px(7.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::Keys, KEYS, CREAM));
     });
     commands.spawn(whole.clone()).with_children(report::build);
     commands.spawn((Shows::Film, GlobalZIndex(3), whole.clone())).with_children(|c| {
@@ -375,6 +386,7 @@ fn show(
             Shows::Picks => game.drop.is_some(),
             Shows::Pick(i) => *i < picks,
             Shows::Lesson => game.lesson.is_some(),
+            Shows::Story => p.mode == Mode::Story && game.lesson.is_none() && game.bag.is_none(),
             Shows::Asks => game.asks.is_some(),
             Shows::Answer(which) => game.asks.as_ref().is_some_and(|a| a.buttons().contains(which)),
             Shows::Title => game.title.is_some() && game.page == Page::Main,
@@ -487,7 +499,7 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Pressed>()
         .init_resource::<bar::Pictures>()
         .add_systems(Startup, build)
-        .add_systems(Update, (menu::point, books::point, bag::point, asks::point).before(Rules))
+        .add_systems(Update, (menu::point, books::point, books::scroll, bag::point, asks::point).before(Rules))
         .add_systems(Update, (scale, write, fill, show, menu::arrange, menu::veil, books::light, shade, sleep, names, bar::show, bag::light, board::arrange, board::light, asks::light).after(Rules))
         .add_systems(Update, (toasts::show, fades::fade, report::show).after(Rules));
 }

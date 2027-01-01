@@ -93,6 +93,7 @@ a frame took 2150 ms in lavapipe, and 725 ms with `TurnsPlugin`, just after they
 (4 threads, 1280x720, the same picture). A lamp that was hidden and is
 shown again takes a new place in the picture all shadows share: `turns` has to draw them all then,
 and again a little later, for the first time the shaders may not have been ready. Its grow lights throw none: six spots without a shadow are cheap.
+Its fires flicker only in brightness: a light that moves, however little, has all its shadows drawn in every frame.
 
 **A sun that moves has to move with every frame.** Turning it only every so often saves nothing, for its shadows are drawn
 anew in each frame anyway, and one sees them twitch. What does cost is changing a material: the sky's colours

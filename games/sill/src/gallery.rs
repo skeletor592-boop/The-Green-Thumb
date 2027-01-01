@@ -3,7 +3,7 @@
 //! as the window and show what can really be grown.
 
 use crate::{
-    house::{CABIN, House, LOW, Room},
+    house::{CABIN, House, LOW, Room, fittings::Fitting},
     light::Light,
     plants::{PotKind, Species},
     play::{Plant, Play, Tool},
@@ -96,7 +96,7 @@ const PLANTS: &[Rows] = {
         // The kitchen: the table, the worktop under the window, and beside the door.
         Rows(v(9.4, 0.75, 6.6), v(10.9, 0.75, 6.8), &[(Copper, Species::Mint), (Blue, Tulip), (White, Azalea), (Bowl, Echeveria)]),
         Rows(v(7.4, 0.9, 9.565), v(8.7, 0.9, 9.565), &[(Terracotta, Basil), (Sage, Rosemary), (Sunny, Parsley)]),
-        Rows(v(9.95, 0.9, 9.6), v(11.6, 0.9, 9.6), &[(White, Hyacinth), (Copper, Chives), (Sunny, Daffodil), (Terracotta, Chili)]),
+        Rows(v(10.86, 0.9, 9.6), v(11.76, 0.9, 9.6), &[(White, Hyacinth), (Copper, Chives), (Sunny, Daffodil), (Terracotta, Chili)]),
         alone(v(12.4, 0.0, 8.7), &[(Barrel, Apple)]),
         alone(v(11.8, 0.0, 8.2), &[(LargeTerracotta, Fern)]),
         alone(v(9.8, 2.04, 9.0), &[(Hanging, SpiderPlant)]),
@@ -178,6 +178,9 @@ impl Gallery {
         (stage.tool, stage.aim) = (Tool::Hands, None);
         if view.lamps == stage.lamps.is_empty() {
             stage.lamps = if view.lamps { Room::ALL.to_vec() } else { Vec::new() };
+        }
+        if stage.on.is_empty() {
+            stage.on = vec![Fitting::WoodStove, Fitting::Fountain];
         }
     }
 }

@@ -1040,3 +1040,29 @@ fn shades_keep_the_sun_off() {
     go(&mut p, Wish::default(), 1);
     assert!(p.hint.contains("WINDOW"), "{}", p.hint);
 }
+
+#[test]
+fn every_fitting_can_be_looked_at_and_turned_on_and_off() {
+    use crate::house::fittings::{FILLS, Fitting};
+    let home = home();
+    // From where somebody would stand before it.
+    let from = [(CABIN, [1.0, 0.0, 1.9]), (CABIN, [5.9, LOW, 15.3]), (Vec3::ZERO, [10.4, 0.0, 8.4]), (Vec3::ZERO, [6.5, LOW, 17.9]), (Vec3::ZERO, [6.6, 0.0, 1.2]), (Vec3::ZERO, [12.3, 0.0, 8.2])];
+    let mut p = Play::garden_house(&home.house, &home.light);
+    p.tool = Tool::Hands;
+    for (what, (corner, at)) in Fitting::ALL.into_iter().zip(from) {
+        let at = corner + Vec3::from_array(at);
+        for on in [true, false] {
+            p.feet = at;
+            p.step(&Wish::default(), &home.house, &home.light, 0.02);
+            crate::testing::look_from(&mut p, at, what.at());
+            p.step(&Wish::default(), &home.house, &home.light, 0.02);
+            assert!(p.thing == Some(Thing::Fitting(what)) && p.hint == what.hint(!on), "{what:?}: {:?}, {}", p.thing, p.hint);
+            p.step(&Wish { used: true, ..Wish::default() }, &home.house, &home.light, 0.02);
+            assert_eq!(p.on.contains(&what), on, "{what:?}");
+        }
+    }
+    // A bath takes a while.
+    p.on.push(Fitting::Bath);
+    p.step(&Wish::default(), &home.house, &home.light, FILLS * 0.5);
+    assert!(p.bath > 0.4 && p.bath < 0.6);
+}

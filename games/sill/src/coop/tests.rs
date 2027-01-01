@@ -149,7 +149,7 @@ fn a_guest_grows_a_plant_in_the_hosts_house() {
     t.does(0, hold(), 1);
     t.wait(30);
     assert_eq!([what(&t.host), what(&t.guests[1].1)], [Some((Some(Ail::Mealybugs), Some(Cure::Soap))); 2]);
-    assert_eq!(t.host.stock.count(Item::Cure(Cure::Soap)), 0);
+    assert_eq!(t.host.stock.count(Item::Cure(Cure::Soap)) as u16, crate::stock::USES - 1);
     // The other guest sees it, and who did it.
     assert!(t.guests[1].1.pots.iter().any(|p| p.id == pot.id && p.plant.is_some()));
     assert_eq!(t.guests[1].1.others.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["HOST", "GUEST 0"]);
@@ -369,4 +369,22 @@ fn everybody_sleeps_when_one_does() {
             assert!(all[..i].iter().all(|o| o.feet.distance(p.feet) > 0.4), "{who} {i}: two in one spot");
         }
     }
+}
+
+#[test]
+fn fires_and_the_story_are_everybodys() {
+    use crate::{house::fittings::Fitting, play::Mode};
+    let mut t = Table::new(2);
+    t.host.set_mode(Mode::Story);
+    t.wait(40);
+    assert!(t.guests.iter().all(|g| g.1.mode == Mode::Story && g.1.tale.step == 0));
+    // A guest lights the stove: it burns for everybody, and the story goes on with it.
+    let at = crate::house::CABIN + glam::Vec3::new(1.0, 0.0, 1.9);
+    t.guests[0].1.tool = Tool::Hands;
+    look_from(&mut t.guests[0].1, at, Fitting::WoodStove.at());
+    t.wait(5);
+    t.does(0, Wish { used: true, ..Wish::default() }, 1);
+    t.wait(60);
+    assert!(t.host.on == [Fitting::WoodStove] && t.host.tale.step == 1, "{:?}", t.host.tale);
+    assert!(t.guests.iter().all(|g| g.1.on == [Fitting::WoodStove] && g.1.tale.step == 1));
 }

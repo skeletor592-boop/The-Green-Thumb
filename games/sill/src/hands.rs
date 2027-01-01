@@ -1,6 +1,6 @@
 //! Keyboard, mouse and controller, made into wishes. Everything can be done with either.
 
-use crate::{asks::Target, bar::BOXES, books::{Book, Reading}, bag::{Bag, Outcome, Press}, face::Pressed, game::{Click, Game, Home}, keys::Do, menu::Row, plants::Species, play::{Heard, Tool, Wish}, search::{MOST_LETTERS, Search}, settings::sizes_for, stock::Item};
+use crate::{asks::Target, bar::BOXES, books::{Book, Reading, SHOWN}, bag::{Bag, Outcome, Press}, face::Pressed, game::{Click, Game, Home}, keys::Do, menu::Row, plants::Species, play::{Heard, Tool, Wish}, search::{MOST_LETTERS, Search}, settings::sizes_for, stock::Item};
 use bevy::{
     input::{keyboard::{Key, KeyboardInput}, mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll}},
     prelude::*,
@@ -133,7 +133,17 @@ pub fn read(
                 }
             }
         }
-        (nav.up, nav.down) = (nav.up || wheel > 0.0, nav.down || wheel < 0.0);
+        // The wheel scrolls a list that is longer than the page, and goes along a short one.
+        let Game { book, play, cart, .. } = &mut *game;
+        if let Some(book) = book.as_mut().filter(|_| wheel != 0.0 && ready) {
+            const LINES: i32 = 2;
+            let many = book.lines(play, cart).len();
+            if many > SHOWN {
+                book.scroll(if wheel < 0.0 { LINES } else { -LINES }, many);
+            } else {
+                (nav.up, nav.down) = (nav.up || wheel > 0.0, nav.down || wheel < 0.0);
+            }
+        }
         (game.nav, game.wish, *let_go) = (nav, Wish::default(), true);
         return;
     }

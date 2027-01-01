@@ -8,7 +8,7 @@ pub const BAG: f32 = 25.0;
 /// The most of one thing in an order, and the most that is kept of anything.
 pub const MOST_ORDERED: u8 = 20;
 pub const MOST_KEPT: u16 = 999;
-const MOST_MONEY: u32 = 9_999_999;
+pub const MOST_MONEY: u32 = 9_999_999;
 /// Days from an order to its parcel: half an hour, which is half a minute for the player.
 pub const DELIVERY: f32 = 30.0 / (24.0 * 60.0);
 /// Orders that can be on their way at once, and parcels that fit before the door.
@@ -17,6 +17,9 @@ pub const DOORSTEP_HOLDS: usize = 3;
 /// Seconds a parcel takes to open, and until its box is cleared away.
 pub const OPENS: f32 = 0.7;
 pub const CLEARED: f32 = 2.0;
+
+/// What is used up lasts so many times, each time it is bought.
+pub const USES: u16 = 3;
 
 const SPECIES: usize = Species::ALL.len();
 const POTS: usize = PotKind::ALL.len();
@@ -34,9 +37,9 @@ pub enum Item {
     Soil(Earth),
     Can(CanKind),
     Shelf(ShelfKind),
-    /// Fertilizer, enough for one pot.
+    /// Fertilizer, enough for a few pots.
     Food(Food),
-    /// A remedy against bugs or an illness, enough for one pot.
+    /// A remedy against bugs or an illness, enough for a few pots.
     Cure(Cure),
 }
 
@@ -61,6 +64,12 @@ impl Item {
     /// Of these one is enough for everybody.
     pub fn once(self) -> bool {
         matches!(self, Item::Can(_))
+    }
+
+    /// How many times one that is bought can be used: a packet of seeds, a box of fertilizer and a bottle of a
+    /// remedy are each used up bit by bit. (Soil is counted in litres.)
+    pub fn uses(self) -> u16 {
+        if matches!(self, Item::Seeds(_) | Item::Food(_) | Item::Cure(_)) { USES } else { 1 }
     }
 
     /// In dollars.
@@ -118,6 +127,8 @@ pub struct Stock {
     pub cures: [u16; CURES],
     /// Harvests that were not sold yet.
     pub goods: [u16; SPECIES],
+    /// There is always enough of everything, and nothing is used up.
+    pub endless: bool,
 }
 
 fn place<T: PartialEq>(all: &[T], one: &T) -> usize {
@@ -126,24 +137,24 @@ fn place<T: PartialEq>(all: &[T], one: &T) -> usize {
 
 impl Stock {
     /// Nothing but the can that was always there.
-    pub const EMPTY: Stock = Stock { money: 0, soils: [0.0; SOILS], cans: [1, 0, 0, 0, 0, 0], seeds: [0; SPECIES], pots: [0; POTS], shelves: [0; SHELVES], foods: [0; FOODS], cures: [0; CURES], goods: [0; SPECIES] };
+    pub const EMPTY: Stock = Stock { money: 0, soils: [0.0; SOILS], cans: [1, 0, 0, 0, 0, 0], seeds: [0; SPECIES], pots: [0; POTS], shelves: [0; SHELVES], foods: [0; FOODS], cures: [0; CURES], goods: [0; SPECIES], endless: false };
 
     /// What a new house begins with: enough for the first plants, and to buy a few more.
     pub fn starter() -> Self {
         let mut s = Self { money: 40, ..Self::EMPTY };
-        s.add(Item::Soil(Earth::Potting), 2);
-        s.add(Item::Soil(Earth::Perlite), 1);
+        s.unpack(Item::Soil(Earth::Potting), 2);
+        s.unpack(Item::Soil(Earth::Perlite), 1);
         for (species, n) in [(Species::Basil, 3), (Species::Tomato, 2), (Species::Sunflower, 2), (Species::Lavender, 2), (Species::Lettuce, 2), (Species::Daisy, 1), (Species::Pothos, 1)] {
-            s.add(Item::Seeds(species), n);
+            s.unpack(Item::Seeds(species), n);
         }
         for (kind, n) in [(PotKind::Terracotta, 4), (PotKind::LargeTerracotta, 1), (PotKind::White, 2), (PotKind::Blue, 1), (PotKind::Stone, 1), (PotKind::Hanging, 1)] {
-            s.add(Item::Pot(kind), n);
+            s.unpack(Item::Pot(kind), n);
         }
-        s.add(Item::Food(Food::Plain), 2);
-        s.add(Item::Cure(Cure::Soap), 1);
-        s.add(Item::Shelf(ShelfKind::SmallWall), 1);
-        s.add(Item::Shelf(ShelfKind::Stand), 1);
-        s.add(Item::Shelf(ShelfKind::WallHook), 1);
+        s.unpack(Item::Food(Food::Plain), 2);
+        s.unpack(Item::Cure(Cure::Soap), 1);
+        s.unpack(Item::Shelf(ShelfKind::SmallWall), 1);
+        s.unpack(Item::Shelf(ShelfKind::Stand), 1);
+        s.unpack(Item::Shelf(ShelfKind::WallHook), 1);
         s
     }
 
@@ -166,10 +177,12 @@ impl Stock {
         }
     }
 
-    /// How many there are; of soil, bags that are at least begun.
+    /// How many there are; of what is used up bit by bit, how many times it can still be used; of soil, bags
+    /// that are at least begun.
     pub fn count(&self, item: Item) -> u32 {
         match item {
             Item::Pot(k) if k.rooted() => 0,
+            _ if self.endless => if item.once() { 1 } else { MOST_KEPT as u32 },
             Item::Seeds(s) => self.seeds[place(&Species::ALL, &s)] as u32,
             Item::Pot(k) => self.pots[place(&PotKind::ALL, &k)] as u32,
             Item::Shelf(k) => self.shelves[place(&ShelfKind::ALL, &k)] as u32,
@@ -181,7 +194,7 @@ impl Stock {
     }
 
     pub fn litres(&self, e: Earth) -> f32 {
-        self.soils[place(&Earth::ALL, &e)]
+        if self.endless { MOST_KEPT as f32 * BAG } else { self.soils[place(&Earth::ALL, &e)] }
     }
 
     pub fn litres_of(&mut self, e: Earth) -> &mut f32 {
@@ -191,9 +204,15 @@ impl Stock {
     /// How much there is, in a word: so much soil, and a number of everything else.
     pub fn amount(&self, item: Item, units: Units) -> String {
         match item {
+            _ if self.endless && !item.once() => "PLENTY".into(),
             Item::Soil(e) => units.soil_in_short(self.litres(e)),
             _ => self.count(item).to_string(),
         }
+    }
+
+    /// What is said of it beside what can be done with it.
+    pub fn left(&self, item: Item) -> String {
+        if self.endless { String::new() } else { format!(". {} LEFT", self.count(item)) }
     }
 
     pub fn add(&mut self, item: Item, n: u16) {
@@ -210,9 +229,17 @@ impl Stock {
         }
     }
 
+    /// Puts in what was bought: so many packets, boxes or things.
+    pub fn unpack(&mut self, item: Item, n: u16) {
+        self.add(item, n.saturating_mul(item.uses()));
+    }
+
     /// Takes one out. False if there is none.
     pub fn take(&mut self, item: Item) -> bool {
         if matches!(item, Item::Pot(k) if k.rooted()) {
+            return true;
+        }
+        if self.endless {
             return true;
         }
         match self.cell(item) {

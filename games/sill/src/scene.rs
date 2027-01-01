@@ -10,6 +10,7 @@ mod water;
 mod seat;
 mod spray;
 mod stores;
+mod fittings;
 
 use crate::{
     cans::CanKind,
@@ -64,6 +65,8 @@ struct Kit {
     drop: Handle<StandardMaterial>,
     /// What hangs in the air for a moment.
     mist: Handle<StandardMaterial>,
+    /// Flames add their light to what is behind them, and so need no order among themselves.
+    flame: Handle<StandardMaterial>,
     /// What is printed on the packets of seeds, by their kinds, and on what shape.
     labels: Vec<Handle<StandardMaterial>>,
     label: Handle<Mesh>,
@@ -78,8 +81,8 @@ struct Kit {
 impl Kit {
     /// Every one of them. (Taken apart, so that a new one cannot be forgotten.)
     fn all(&self) -> impl Iterator<Item = &Handle<StandardMaterial>> {
-        let Self { looks, ghosts, bulb, sky, sun, drop, mist, labels, label: _, grow, grow_off, screen, ground } = self;
-        looks.values().chain(ghosts).chain(labels.first()).chain([bulb, sky, sun, drop, mist, grow, grow_off, screen, ground])
+        let Self { looks, ghosts, bulb, sky, sun, drop, mist, flame, labels, label: _, grow, grow_off, screen, ground } = self;
+        looks.values().chain(ghosts).chain(labels.first()).chain([bulb, sky, sun, drop, mist, flame, grow, grow_off, screen, ground])
     }
 }
 
@@ -194,6 +197,7 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         ground: materials.add(bright(Vec3::new(0.020, 0.019, 0.014))),
         drop: materials.add(StandardMaterial { base_color: Color::srgba(0.8, 0.9, 0.95, 0.7), perceptual_roughness: 0.05, alpha_mode: AlphaMode::Blend, ..default() }),
         mist: materials.add(StandardMaterial { base_color: Color::srgba(0.95, 0.98, 1.0, 0.09), perceptual_roughness: 1.0, reflectance: 0.0, alpha_mode: AlphaMode::Blend, ..default() }),
+        flame: materials.add(StandardMaterial { base_color: Color::WHITE, unlit: true, cull_mode: None, fog_enabled: false, alpha_mode: AlphaMode::Add, ..default() }),
         labels: packets::labels(&mut materials),
         label: meshes.add(Rectangle::new(packets::SIZE, packets::SIZE)),
         looks,
@@ -293,6 +297,7 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
     stores::build(&mut commands, &mut meshes, &kit, &home, &places);
     spigot::make(&mut commands, &mut meshes, &kit, &home, &places);
     water::make(&mut commands, &mut meshes, &kit, &home, &places);
+    fittings::make(&mut commands, &mut meshes, &mut materials, &kit, &home, &places);
     commands.spawn((Stream, Mesh3d(meshes.add(mesh(running()))), MeshMaterial3d(kit.drop.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster));
     commands.spawn(oz_engine::small::words(20));
     ready::rehearse(&mut commands, &mut meshes, &kit, eye);
@@ -918,7 +923,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(ClearColor(Color::BLACK))
         .add_systems(Startup, build)
-        .add_systems(Update, (picture, widen, day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, people::people, pots, ghosts, stores::ghost, hand, things::show, pour, spray::pull, (spray::mist, water::hoses, spigot::hang, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
+        .add_systems(Update, (picture, widen, day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, (fittings::shows, fittings::flames, fittings::waters, fittings::doors), people::people, pots, ghosts, stores::ghost, hand, things::show, pour, spray::pull, (spray::mist, water::hoses, spigot::hang, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
         .add_systems(Update, (ready::dismiss, gnats, packets::print))
         .add_systems(Update, (keep_smooth, oz_engine::small::keep_pace.run_if(|game: Res<Game>| !game.paused)).chain());
 }

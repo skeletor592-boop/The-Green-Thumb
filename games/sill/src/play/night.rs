@@ -64,11 +64,14 @@ impl Play {
     pub fn up_all_night(&self) -> bool {
         /// Hours before the morning that are left out: whoever gets up is not late because of some rounding.
         const SPARE: f32 = 0.1;
-        (CURFEW..MORNING - SPARE).contains(&self.hour())
+        !self.creative() && (CURFEW..MORNING - SPARE).contains(&self.hour())
     }
 
     /// The next time at which the clock stops.
     pub(super) fn curfew(&self) -> f32 {
+        if self.creative() {
+            return f32::INFINITY;
+        }
         let at = (self.time - CURFEW / 24.0).floor() + 1.0 + CURFEW / 24.0;
         // (Never a hair before the hour because of its rounding.)
         if at.fract() * 24.0 < CURFEW { at.next_up() } else { at }
@@ -90,7 +93,7 @@ impl Play {
 
     /// Why nobody can go to bed now; nothing if they can.
     pub(super) fn awake_because(&self) -> Option<String> {
-        if !self.sleepy() {
+        if !self.sleepy() && !self.creative() {
             Some(format!("YOU CAN SLEEP FROM {} ON", self.clock.at(BEDTIME)))
         } else if self.guest && self.still {
             Some("THE HOST IS IN THE MENU. WAIT A MOMENT".into())
@@ -165,6 +168,7 @@ impl Play {
             self.grow(each);
         }
         self.speed = 0;
+        self.done.nights += 1;
         self.count();
     }
 
@@ -208,13 +212,18 @@ impl Play {
         self.tally.earned += now.0.saturating_sub(money);
         self.tally.spent += money.saturating_sub(now.0);
         self.tally.harvests += now.1.saturating_sub(harvests);
+        self.done.earned += now.0.saturating_sub(money);
+        self.done.harvests += now.1.saturating_sub(harvests);
         self.tally.litres += (now.2 - used).max(0.0);
     }
 
     /// Counts what is told of plants.
     pub(super) fn counts(&mut self, kind: Kind) {
         match kind {
-            Kind::Grown => self.tally.grown += 1,
+            Kind::Grown => {
+                self.tally.grown += 1;
+                self.done.grown += 1;
+            }
             Kind::Dead => self.tally.died += 1,
             _ => {}
         }

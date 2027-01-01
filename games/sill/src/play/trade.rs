@@ -3,7 +3,7 @@
 use super::{Act, Deed, Heard, List, Parcel, Play, REACH, Thing, Wish};
 use crate::{
     notices::Kind,
-    house::{House, Site, Solid, enters},
+    house::{fittings::Fitting, House, Site, Solid, enters},
     plants::Species,
     stock::{CLEARED, DELIVERY, DOORSTEP_HOLDS, MOST_ORDERED, MOST_PARCELS, cost},
 };
@@ -40,7 +40,8 @@ impl Play {
         let seen = |lo: Vec3, hi: Vec3| enters(eye, way, far, lo, hi).map(|x| x.0);
         let own = house.computers.iter().map(|c| (Thing::Computer, *c)).chain(house.racks.iter().map(|r| (Thing::Storage, *r))).chain(house.beds.iter().map(|b| (Thing::Bed, *b)));
         let parcels = self.parcels.iter().filter(|p| p.open.is_none()).filter_map(|p| Some((Thing::Parcel(p.id), p.reach(self.site())?)));
-        own.chain(parcels).filter_map(|(thing, (lo, hi))| Some((seen(lo, hi)?, thing))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
+        let fittings = Fitting::ALL.into_iter().filter(|x| x.site() == self.site()).map(|x| (Thing::Fitting(x), x.reach()));
+        own.chain(parcels).chain(fittings).filter_map(|(thing, (lo, hi))| Some((seen(lo, hi)?, thing))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
     }
 
     pub(super) fn use_thing(&mut self, thing: Thing, w: &Wish) {
@@ -57,10 +58,22 @@ impl Play {
             Thing::Computer => "USE THE COMPUTER",
             Thing::Storage => "SEE WHAT IS IN STORAGE",
             Thing::Parcel(_) => "OPEN THE PARCEL",
+            Thing::Fitting(what) => what.hint(self.on.contains(&what)),
             Thing::Bed => bed.as_deref().unwrap_or("SLEEP TILL MORNING"),
         }.into();
         if !w.used {
             return;
+        }
+        if let Thing::Fitting(what) = thing {
+            let on = !self.on.contains(&what);
+            self.turn(what, on);
+            self.acts.push(Act::Fitting(what, on));
+            self.heard.push(match (what.burns(), on) {
+                (true, true) => Heard::Light,
+                (true, false) => Heard::PutOut,
+                _ => Heard::Lamp,
+            });
+            return self.does(Deed::Lamp, what.at());
         }
         if thing == Thing::Bed {
             if self.awake_because().is_some() {
@@ -83,7 +96,7 @@ impl Play {
             self.acts.push(Act::Open { id });
             self.heard.push(Heard::Open);
             self.does(Deed::Open, at);
-            let list: Vec<String> = holds.iter().map(|(item, n)| format!("{n} {}", item.name())).collect();
+            let list: Vec<String> = holds.iter().map(|(item, n)| format!("{} {}", *n as u16 * item.uses(), item.name())).collect();
             const SAID: usize = 3;
             let more = if list.len() > SAID { format!(" AND {} MORE", list.len() - SAID) } else { String::new() };
             self.tell(format!("{}{more}: NOW IN STORAGE", list.iter().take(SAID).cloned().collect::<Vec<_>>().join(", ")));
@@ -106,13 +119,22 @@ impl Play {
         Ok(())
     }
 
+    /// Turns something on or off.
+    pub(super) fn turn(&mut self, what: Fitting, on: bool) {
+        self.on.retain(|x| *x != what);
+        if on {
+            self.on.push(what);
+        }
+    }
+
     /// Opens a parcel that has come. What was in it is in the storage room at once.
     pub(super) fn open(&mut self, id: u32) -> Option<List> {
         let p = self.parcels.iter_mut().find(|p| p.id == id && p.slot.is_some() && p.open.is_none())?;
         p.open = Some(0.0);
+        self.done.opened += 1;
         let holds = p.holds.clone();
         for (item, n) in &holds {
-            self.stock.add(*item, *n as u16);
+            self.stock.unpack(*item, *n as u16);
         }
         self.rebuild();
         Some(holds)

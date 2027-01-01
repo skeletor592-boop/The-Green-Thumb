@@ -28,7 +28,7 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::Clock => {
             format!("DAY {}  {}", p.time.floor(), p.clock.at(p.hour()))
         }
-        Says::Money => format!("${}", p.stock.money),
+        Says::Money => p.purse(),
         Says::Place => {
             let place = called(p.feet);
             if p.still {
@@ -89,7 +89,7 @@ pub fn say(says: Says, g: &Game) -> String {
         }),
         Says::CardWrong => pot.map_or(String::new(), |x| x.troubles(p.light_on(x)).join("\n")),
         Says::ToolName => {
-            let left = |name: String, item: Item| format!("{name} X{}", p.stock.count(item));
+            let left = |name: String, item: Item| if p.creative() { name } else { format!("{name} X{}", p.stock.count(item)) };
             match p.tool {
                 _ if p.carried.is_some() => "CARRYING A POT".into(),
                 Tool::Pots => left(PotKind::ALL[p.pot_kind].def().name.into(), Item::Pot(PotKind::ALL[p.pot_kind])),
@@ -122,7 +122,13 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::MenuListens => g.listening.map_or(String::new(), |what| format!("PRESS THE NEW KEY OR BUTTON FOR {}, OR ESC TO LEAVE IT", what.title())),
         Says::MenuNote if g.page.pictured() => String::new(),
         Says::MenuNote if !g.said.is_empty() => g.said.clone(),
+        Says::Chapter => p.tale.chapter().title.into(),
+        Says::Goal => p.tale.says(),
         Says::MenuNote if g.page != Page::Main => match g.page {
+            Page::Modes => match g.rows().get(g.row) {
+                Some(Row::Begin(mode)) => mode.about(),
+                _ => "",
+            },
             Page::Files(Why::New) => "WHERE SHOULD THE NEW GAME BE SAVED? THE ONE YOU PLAY NOW IS KEPT, UNLESS YOU OVERWRITE IT",
             Page::Files(Why::Save) => "FROM THEN ON, THE GAME KEEPS SAVING BY ITSELF IN THE FILE YOU CHOOSE",
             Page::Files(Why::Load) => "WHICH GAME DO YOU WANT TO GO ON WITH? THE ONE YOU PLAY NOW IS SAVED FIRST",
@@ -167,7 +173,7 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::BookLast => if g.pad { g.family.label(GamepadButton::LeftTrigger) } else { "Q" }.into(),
         Says::BookNext => if g.pad { g.family.label(GamepadButton::RightTrigger) } else { "E" }.into(),
         Says::BagTitle => "BAG".into(),
-        Says::BagMoney => format!("{}   ${}", say(Says::Clock, g), p.stock.money),
+        Says::BagMoney => format!("{}   {}", say(Says::Clock, g), p.purse()),
         Says::BagTab(i) => bag::TABS[i].map_or("ALL", |t| t.name()).into(),
         Says::BagFind | Says::BagMany(_) | Says::BagMore | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagSorts | Says::BagOrder(_) => g.bag.as_ref().map_or(String::new(), |b| of_bag(says, g, b)),
         _ => g.book.as_ref().map_or(String::new(), |b| of_book(says, g, b)),
@@ -211,7 +217,7 @@ fn of_book(says: Says, g: &Game, b: &Reading) -> String {
         Says::BookFind => b.search.says(search_key(g)),
         // (The page is said by its tab: with that beside it, the line would be too long for the clock.)
         Says::BookTitle => b.book.title().into(),
-        Says::BookMoney => format!("{}   ${}", say(Says::Clock, g), p.stock.money),
+        Says::BookMoney => format!("{}   {}", say(Says::Clock, g), p.purse()),
         Says::BookTab(i) => b.book.tabs().get(i).map_or(String::new(), |t| t.name(cart)),
         Says::BookLine(i) => line(i).0,
         Says::BookPrice(i) => line(i).1,

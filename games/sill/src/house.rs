@@ -4,6 +4,7 @@
 //! `x` runs west to east, `z` north to south, and the floor is at `y = 0`.
 
 mod cabin;
+pub mod fittings;
 mod site;
 mod wing;
 mod yard;
@@ -355,7 +356,7 @@ enum Runs {
 /// How far a gable's edge stands out over its wall.
 const GABLE: f32 = 0.28;
 
-fn v(x: f32, y: f32, z: f32) -> Vec3 {
+const fn v(x: f32, y: f32, z: f32) -> Vec3 {
     Vec3::new(x, y, z)
 }
 
@@ -915,11 +916,15 @@ impl House {
         self.taps.push(Tap { lo: v(9.0, SINK_FLOOR, 9.3), hi: v(9.7, 1.08, 9.9), spout: middle + Vec3::Y * 1.0, stand: middle + Vec3::Y * (SINK_FLOOR + SHEET), turn: FRAC_PI_2, hose: None });
         for i in 0..8 {
             let x = 7.14 + i as f32 * 0.595;
+            // (Where the stove is, there is no door.)
+            if i == 5 {
+                continue;
+            }
             self.put(v(x + 0.006, 0.13, 9.302), v(x + 0.589, 0.835, 9.322), CABINET, Look::Paint, Is::Slight);
             self.put(v(x + 0.22, 0.75, 9.275), v(x + 0.375, 0.762, 9.287), BRASS, Look::Metal, Is::Air);
         }
-        self.cushion(v(12.05, 0.0, 9.2), v(12.86, 1.85, 9.88), 0xe4e3de, Look::Paint, 0.02, Is::Solid);
-        self.put(v(12.12, 0.7, 9.17), v(12.14, 1.25, 9.185), STEEL, Look::Metal, Is::Air);
+        self.stove();
+        self.fridge();
         // Sideboard and two shelves on the west wall.
         self.put(v(7.12, 0.08, 4.2), v(7.55, 0.86, 5.45), CABINET, Look::Paint, Is::Solid);
         self.put(v(7.1, 0.86, 4.18), v(7.58, 0.9, 5.48), PINE, Look::Wood, Is::Solid);
@@ -1001,8 +1006,7 @@ impl House {
 
     fn bathroom(&mut self) {
         const TILE: u32 = 0xc5d2cc;
-        self.cushion(v(5.12, 0.0, 0.14), v(5.95, 0.56, 1.95), WHITE, Look::Glaze, 0.05, Is::Solid);
-        self.put(v(5.22, 0.555, 0.26), v(5.85, 0.563, 1.84), 0xa9b4b6, Look::Glaze, Is::Air);
+        self.bath();
         self.put(v(5.1, 0.0, 0.1), v(5.115, 1.9, 2.2), TILE, Look::Tiles, Is::Air);
         self.put(v(5.1, 0.0, 0.1), v(7.9, 1.36, 0.112), TILE, Look::Tiles, Is::Air);
         self.put(v(7.35, 0.12, 1.3), v(7.88, 0.8, 2.4), OAK, Look::Wood, Is::Solid);
@@ -1075,9 +1079,6 @@ impl House {
                     self.of(Look::Paint).tube(&[v(at.x, HIGH, at.z), at + Vec3::Y * 0.16], 6, None, |_| 0.004, |_| hex(BLACK));
                     self.of(look).lathe(at, &[(0.02, 0.18), (0.06, 0.17), (r * 0.8, 0.07), (r, -0.03), (r - 0.006, -0.03), (r * 0.78, 0.06), (0.055, 0.16)], hex(colour), 36);
                     bulbs.ball(at + Vec3::Y * 0.03, 0.045, Vec3::ONE, 16, 1.0);
-                    if room == Room::Cabin {
-                        self.embers(&mut bulbs);
-                    }
                 }
             }
             self.bulbs.push((room, bulbs));

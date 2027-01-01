@@ -189,6 +189,9 @@ impl Play {
                 }
             }
         }
+        if self.creative() {
+            return self.water.meter = 0.0;
+        }
         let due = (self.water.meter / LITRES_A_DOLLAR).floor();
         // Whoever has not got that much gives what there is, and is not asked again.
         let paid = (due as u32).min(self.stock.money);

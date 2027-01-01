@@ -15,7 +15,7 @@ use crate::{
     light::Light,
     menu::{Page, Row},
     net,
-    play::{Heard, Play, Thing, Wish},
+    play::{Heard, Mode, Play, Thing, Wish},
     settings::Settings,
     shots, trailer,
     stock::List,
@@ -56,6 +56,8 @@ pub struct Game {
     pub leaving: bool,
     /// While it is given, `play` is the house to practise in.
     pub lesson: Option<Lesson>,
+    /// How the next new game is to be played.
+    pub wants: Mode,
     /// What the player wants this frame.
     pub wish: Wish,
     /// The bag, while it is open, and what the pointer pressed in it.
@@ -198,6 +200,7 @@ impl Game {
             title: None,
             leaving: false,
             lesson: None,
+            wants: Mode::Story,
             wish: Wish::default(),
             bag: None,
             pressed: None,
@@ -405,9 +408,15 @@ impl Game {
         self.save();
         self.leave_stage();
         self.use_slot(slot);
-        (self.play, self.fresh, self.begun) = (Play::new(&home.house, &home.light), true, true);
+        (self.play, self.fresh, self.begun) = (self.new_house(home), true, true);
         self.save();
         self.saves = files::saves(home);
+    }
+
+    /// A house as it is found by whoever begins to play in the way that was chosen.
+    fn new_house(&self, home: &Home) -> Play {
+        let play = if self.wants == Mode::Creative { Play::garden_house(&home.house, &home.light) } else { Play::new(&home.house, &home.light) };
+        play.in_mode(self.wants)
     }
 
     /// Stops playing and shows the menu.
@@ -454,6 +463,8 @@ impl Game {
         self.lesson = None;
         let (me, theirs) = Visiting::enter(seat, world, &home.house, &home.light);
         let own = std::mem::replace(&mut self.play, theirs);
+        // (What was written to them before is no news.)
+        self.play.tale.unread = false;
         self.away.get_or_insert(own);
         self.close();
         (self.fresh, self.paused, self.page, self.row, self.drop, self.typing, self.listening) = (true, false, Page::Main, 0, None, None, None);
@@ -510,7 +521,7 @@ impl Game {
                 Some(Click::Line(i)) if i < book.lines(&self.play, &self.cart).len() => {
                     book.choose(i);
                     // (In the shop there are buttons for what goes into the cart.)
-                    nav.accept = book.steps(book.chosen(&self.play, &self.cart), &self.cart).is_none();
+                    nav.accept = !book.sells(book.chosen(&self.play, &self.cart));
                 }
                 Some(Click::Search) => book.search.typing = true,
                 Some(Click::Does) => nav.accept = true,
@@ -591,6 +602,10 @@ fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Optio
         game.play.notices.pass(dt);
     }
     game.read_on();
+    // A letter waits until whoever gets it has their hands free.
+    if game.play.tale.unread && game.lesson.is_none() && game.hands_free() {
+        game.read_letter();
+    }
     if let Some(lesson) = &mut game.lesson
         && !lesson.watch(&mut game.play, wish.used, dt)
     {
