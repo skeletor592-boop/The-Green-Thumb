@@ -57,6 +57,15 @@ enum From {
     Code,
 }
 
+/// Something a friend sent, and whether it was opened.
+#[derive(Clone, Debug)]
+pub struct Letter {
+    /// What was sent, and by whom.
+    pub gift: Gift,
+    /// Its page was opened: the list shows it grayed out.
+    pub read: bool,
+}
+
 /// The page that is open, and what friends sent.
 #[derive(Resource, Default)]
 pub struct Sharing {
@@ -65,9 +74,8 @@ pub struct Sharing {
     /// Where BACK goes, and the button the cursor returns to.
     back: Option<(Screen, Act)>,
     inbox_back: Option<(Screen, Act)>,
-    pub sent: Vec<Gift>,
-    /// How many of them were not looked at.
-    pub fresh: usize,
+    /// What friends sent, the newest first.
+    pub sent: Vec<Letter>,
     /// What the last press did, shown on the page and on the lists.
     pub note: String,
     sure: bool,
@@ -85,9 +93,14 @@ impl Sharing {
         self.back = Some((std::mem::replace(screen, Screen::Share), Act::Share(opener)));
     }
 
+    /// How many of them were not opened yet.
+    pub fn fresh(&self) -> usize {
+        self.sent.iter().filter(|letter| !letter.read).count()
+    }
+
     /// The button to the list of gifts, on every screen that has one.
     pub fn inbox_label(&self) -> String {
-        match (self.fresh, self.sent.len()) {
+        match (self.fresh(), self.sent.len()) {
             (0, n) => format!("SENT BY FRIENDS  ({n})"),
             (new, _) => format!("SENT BY FRIENDS  ({new} NEW)"),
         }
@@ -180,7 +193,9 @@ fn actions(
                 }
             }
             ShareAct::Sent(i) => {
-                if let Some(gift) = sharing.sent.get(i as usize).cloned() {
+                if let Some(letter) = sharing.sent.get_mut(i as usize) {
+                    letter.read = true;
+                    let gift = letter.gift.clone();
                     sharing.open(gift.what, From::Friend(gift.from), &mut screen, act);
                 }
             }
@@ -196,7 +211,6 @@ fn actions(
                 None => sharing.note = "NOTHING IS COPIED. COPY THE CODE YOUR FRIEND SENT, THEN PRESS THIS AGAIN.".into(),
             },
             ShareAct::Inbox => {
-                sharing.fresh = 0;
                 if *screen != Screen::Inbox {
                     sharing.inbox_back = Some((std::mem::replace(&mut screen, Screen::Inbox), Act::Share(act)));
                 }
@@ -255,12 +269,11 @@ fn receive(mut gifts: MessageReader<Gift>, mut sharing: ResMut<Sharing>, screen:
             if sharing.asking.take().is_some() {
                 sharing.what = gift.what.clone();
             }
-        } else if !sharing.sent.iter().any(|old| old.what == gift.what) {
+        } else if !sharing.sent.iter().any(|old| old.gift.what == gift.what) {
             notices.push(format!("{} SENT YOU {}", gift.from, gift.what.title()));
             sounds.write(PlaySfx::new(Sfx::UiAccept, None));
-            sharing.sent.insert(0, gift.clone());
+            sharing.sent.insert(0, Letter { gift: gift.clone(), read: false });
             sharing.sent.truncate(MOST);
-            sharing.fresh = if *screen == Screen::Inbox { 0 } else { (sharing.fresh + 1).min(MOST) };
         }
         if matches!(*screen, Screen::Share | Screen::Inbox | Screen::Lobby | Screen::Games | Screen::Maps(_) | Screen::Site) {
             dirty.0 = true;
@@ -392,9 +405,16 @@ fn build_inbox(mut commands: Commands, dirty: Res<UiDirty>, screen: Res<Screen>,
     ui::root(&mut commands, 0.6).with_children(|root| {
         head(root, "SENT BY FRIENDS".into(), "OPEN ONE TO PLAY IT OR KEEP IT. WHAT YOU DO NOT KEEP IS GONE WHEN YOU CLOSE THE GAME.".into());
         root.spawn(panel(24.0, 1000.0)).with_children(|list| {
-            for (i, gift) in sharing.sent.iter().enumerate() {
+            for (i, Letter { gift, read }) in sharing.sent.iter().enumerate() {
                 let rules = gift.what.game.as_ref().map(|g| format!("   {}", changes(g, 1))).unwrap_or_default();
-                ui::slim(list, order, format!("{}   -   {} FROM {}{rules}", gift.what.title(), gift.what.kind(), gift.from), Act::Share(ShareAct::Sent(i as u16)), None, false, full);
+                let line = format!("{}   -   {} FROM {}{rules}", gift.what.title(), gift.what.kind(), gift.from);
+                let act = Act::Share(ShareAct::Sent(i as u16));
+                // (The word as well as the color: gray alone is easy to miss.)
+                if *read {
+                    ui::slim_read(list, order, line, act, full);
+                } else {
+                    ui::slim(list, order, format!("NEW   {line}"), act, None, false, full);
+                }
             }
             if sharing.sent.is_empty() {
                 ui::label(list, "NOTHING YET. A FRIEND OPENS MORE BESIDE A GAME OR MAP OF THEIRS AND SENDS IT.", 15.0, ui::DIM);
@@ -403,4 +423,19 @@ fn build_inbox(mut commands: Commands, dirty: Res<UiDirty>, screen: Res<Screen>,
         });
         foot(root, &controls, "OPEN");
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_was_not_opened_counts_as_new() {
+        let letter = |read| Letter { gift: Gift { from: "ADA".into(), what: Creation::default(), asked: false }, read };
+        let mut sharing = Sharing { sent: vec![letter(false), letter(true)], ..Default::default() };
+        assert_eq!(sharing.fresh(), 1);
+        assert_eq!(sharing.inbox_label(), "SENT BY FRIENDS  (1 NEW)");
+        sharing.sent[0].read = true;
+        assert_eq!(sharing.inbox_label(), "SENT BY FRIENDS  (2)");
+    }
 }

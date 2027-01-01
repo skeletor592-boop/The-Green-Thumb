@@ -692,9 +692,9 @@ pub fn build_lobby(
             right
                 .spawn((Node { width: Val::Px(612.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), padding: UiRect::all(Val::Px(14.0)), border: UiRect::left(Val::Px(3.0)), ..default() }, BackgroundColor(Color::srgba(0.02, 0.04, 0.06, 0.82)), BorderColor::all(ui::ACCENT)))
                 .with_children(|bottom| {
-            if sharing.fresh > 0 {
+            if sharing.fresh() > 0 {
                 let way = if rules.custom.is_some() { "GAME" } else { "CUSTOM GAME" };
-                ui::label(bottom, format!("{} NEW FROM FRIENDS: OPEN {way}, THEN SENT BY FRIENDS.", sharing.fresh), 14.0, ui::GOOD);
+                ui::label(bottom, format!("{} NEW FROM FRIENDS: OPEN {way}, THEN SENT BY FRIENDS.", sharing.fresh()), 14.0, ui::GOOD);
             }
             if page.0 == 1 {
                 let note = if rules.hunt { "BOT SKILL SETS HOW WELL BOTS AIM AND REACT, AND HOW MANY HOSTILES HOLD THE TOWN." } else { "BOT SKILL SETS HOW WELL BOTS AIM AND REACT." };
