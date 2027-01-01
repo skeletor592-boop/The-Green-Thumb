@@ -413,6 +413,15 @@ impl Species {
         Species::Cucumber, Species::Marigold, Species::Poppy,
     ];
 
+    /// What its words say of light, from the darkest corner to the brightest place.
+    pub const LIGHTS: [&'static str; 5] = ["LOW LIGHT", "ANY LIGHT", "MEDIUM LIGHT", "BRIGHT LIGHT", "FULL SUN"];
+
+    /// How much light it likes, to put plants in order by: a place in [`Self::LIGHTS`], so that those with the
+    /// same words stand together.
+    pub fn sunny(self) -> usize {
+        Self::LIGHTS.iter().position(|l| self.def().likes.starts_with(l)).unwrap_or(0)
+    }
+
     pub fn def(self) -> &'static SpeciesDef {
         match self {
             Species::Basil => &SpeciesDef { id: "basil", name: "BASIL", days: 5.0, light: (0.45, 1.0), drinks: 1.25, likes: "BRIGHT LIGHT, DAMP SOIL", harvest: Some(("BASIL LEAVES", 0.55)), tall: 0.3, packet: 0x4f8a2f, seed_price: 2, sells: 14, harvest_sells: 5 },
@@ -422,7 +431,7 @@ impl Species {
             Species::Monstera => &SpeciesDef { id: "monstera", name: "MONSTERA", days: 10.0, light: (0.3, 0.85), drinks: 0.85, likes: "MEDIUM LIGHT, SOME WATER", harvest: None, tall: 0.5, packet: 0x2c6b3a, seed_price: 9, sells: 42, harvest_sells: 0 },
             Species::SnakePlant => &SpeciesDef { id: "snake", name: "SNAKE PLANT", days: 10.0, light: (0.12, 0.95), drinks: 0.4, likes: "ANY LIGHT, LITTLE WATER", harvest: None, tall: 0.55, packet: 0x77905a, seed_price: 7, sells: 34, harvest_sells: 0 },
             Species::Aloe => &SpeciesDef { id: "aloe", name: "ALOE", days: 9.0, light: (0.45, 1.0), drinks: 0.4, likes: "BRIGHT LIGHT, LITTLE WATER", harvest: None, tall: 0.22, packet: 0x6f9c86, seed_price: 6, sells: 30, harvest_sells: 0 },
-            Species::Pothos => &SpeciesDef { id: "pothos", name: "POTHOS", days: 6.0, light: (0.2, 0.85), drinks: 0.85, likes: "LOW LIGHT WILL DO, SOME WATER", harvest: None, tall: 0.15, packet: 0x86a83a, seed_price: 4, sells: 20, harvest_sells: 0 },
+            Species::Pothos => &SpeciesDef { id: "pothos", name: "POTHOS", days: 6.0, light: (0.2, 0.85), drinks: 0.85, likes: "LOW LIGHT, SOME WATER", harvest: None, tall: 0.15, packet: 0x86a83a, seed_price: 4, sells: 20, harvest_sells: 0 },
             Species::Mint => &SpeciesDef { id: "mint", name: "MINT", days: 4.0, light: (0.3, 0.95), drinks: 1.3, likes: "MEDIUM LIGHT, DAMP SOIL", harvest: Some(("MINT LEAVES", 0.5)), tall: 0.26, packet: 0x3f9a6a, seed_price: 2, sells: 12, harvest_sells: 4 },
             Species::Lettuce => &SpeciesDef { id: "lettuce", name: "LETTUCE", days: 4.0, light: (0.35, 0.95), drinks: 1.35, likes: "MEDIUM LIGHT, DAMP SOIL", harvest: Some(("LETTUCE", 0.35)), tall: 0.18, packet: 0x8fbf3f, seed_price: 1, sells: 11, harvest_sells: 5 },
             Species::Carrot => &SpeciesDef { id: "carrot", name: "CARROT", days: 6.0, light: (0.45, 1.0), drinks: 1.0, likes: "BRIGHT LIGHT, SOME WATER", harvest: Some(("CARROTS", 0.12)), tall: 0.28, packet: 0xe07a24, seed_price: 2, sells: 18, harvest_sells: 11 },
@@ -431,7 +440,7 @@ impl Species {
             Species::Daisy => &SpeciesDef { id: "daisy", name: "DAISY", days: 5.0, light: (0.45, 1.0), drinks: 1.0, likes: "BRIGHT LIGHT, SOME WATER", harvest: Some(("A BUNCH OF DAISIES", 0.62)), tall: 0.3, packet: 0xe8c84a, seed_price: 2, sells: 15, harvest_sells: 6 },
             Species::Tulip => &SpeciesDef { id: "tulip", name: "TULIP", days: 6.0, light: (0.45, 1.0), drinks: 0.95, likes: "BRIGHT LIGHT, SOME WATER", harvest: None, tall: 0.38, packet: 0xd85a8a, seed_price: 4, sells: 20, harvest_sells: 0 },
             Species::Rose => &SpeciesDef { id: "rose", name: "ROSE", days: 11.0, light: (0.55, 1.0), drinks: 1.15, likes: "FULL SUN, SOME WATER", harvest: Some(("ROSES", 0.68)), tall: 0.5, packet: 0xb01e3e, seed_price: 9, sells: 46, harvest_sells: 16 },
-            Species::Fern => &SpeciesDef { id: "fern", name: "FERN", days: 7.0, light: (0.18, 0.75), drinks: 1.35, likes: "LOW LIGHT WILL DO, DAMP SOIL", harvest: None, tall: 0.32, packet: 0x3f7a34, seed_price: 5, sells: 25, harvest_sells: 0 },
+            Species::Fern => &SpeciesDef { id: "fern", name: "FERN", days: 7.0, light: (0.18, 0.75), drinks: 1.35, likes: "LOW LIGHT, DAMP SOIL", harvest: None, tall: 0.32, packet: 0x3f7a34, seed_price: 5, sells: 25, harvest_sells: 0 },
             Species::SpiderPlant => &SpeciesDef { id: "spider", name: "SPIDER PLANT", days: 6.0, light: (0.2, 0.9), drinks: 0.8, likes: "ANY LIGHT, SOME WATER", harvest: None, tall: 0.25, packet: 0xa6c46a, seed_price: 4, sells: 20, harvest_sells: 0 },
             Species::Cactus => &SpeciesDef { id: "cactus", name: "CACTUS", days: 12.0, light: (0.55, 1.0), drinks: 0.25, likes: "FULL SUN, HARDLY ANY WATER", harvest: None, tall: 0.2, packet: 0x5a8a5a, seed_price: 8, sells: 44, harvest_sells: 0 },
             Species::Lemon => &SpeciesDef { id: "lemon", name: "LEMON TREE", days: 14.0, light: (0.6, 1.0), drinks: 1.1, likes: "FULL SUN, SOME WATER", harvest: Some(("LEMONS", 0.74)), tall: 0.75, packet: 0xe6d23a, seed_price: 14, sells: 70, harvest_sells: 18 },
@@ -439,7 +448,7 @@ impl Species {
             Species::Maple => &SpeciesDef { id: "maple", name: "JAPANESE MAPLE", days: 13.0, light: (0.35, 0.9), drinks: 1.1, likes: "MEDIUM LIGHT, SOME WATER", harvest: None, tall: 0.75, packet: 0xb0352a, seed_price: 14, sells: 66, harvest_sells: 0 },
             Species::Pine => &SpeciesDef { id: "pine", name: "DWARF PINE", days: 14.0, light: (0.55, 1.0), drinks: 0.7, likes: "FULL SUN, SOME WATER", harvest: None, tall: 0.65, packet: 0x2f6040, seed_price: 12, sells: 64, harvest_sells: 0 },
             Species::Apple => &SpeciesDef { id: "apple", name: "APPLE TREE", days: 13.0, light: (0.6, 1.0), drinks: 1.15, likes: "FULL SUN, SOME WATER", harvest: Some(("APPLES", 0.72)), tall: 0.78, packet: 0xc3202a, seed_price: 13, sells: 66, harvest_sells: 17 },
-            Species::Palm => &SpeciesDef { id: "palm", name: "PARLOR PALM", days: 10.0, light: (0.2, 0.8), drinks: 0.95, likes: "LOW LIGHT WILL DO, SOME WATER", harvest: None, tall: 0.5, packet: 0x3a7a30, seed_price: 9, sells: 42, harvest_sells: 0 },
+            Species::Palm => &SpeciesDef { id: "palm", name: "PARLOR PALM", days: 10.0, light: (0.2, 0.8), drinks: 0.95, likes: "LOW LIGHT, SOME WATER", harvest: None, tall: 0.5, packet: 0x3a7a30, seed_price: 9, sells: 42, harvest_sells: 0 },
             Species::Hydrangea => &SpeciesDef { id: "hydrangea", name: "HYDRANGEA", days: 9.0, light: (0.35, 0.9), drinks: 1.5, likes: "MEDIUM LIGHT, LOTS OF WATER", harvest: Some(("HYDRANGEAS", 0.66)), tall: 0.42, packet: 0x7f8fd8, seed_price: 7, sells: 36, harvest_sells: 13 },
             Species::Blueberry => &SpeciesDef { id: "blueberry", name: "BLUEBERRY", days: 9.0, light: (0.55, 1.0), drinks: 1.25, likes: "FULL SUN, DAMP SOIL", harvest: Some(("BLUEBERRIES", 0.7)), tall: 0.45, packet: 0x3d4f94, seed_price: 6, sells: 34, harvest_sells: 12 },
             Species::Boxwood => &SpeciesDef { id: "boxwood", name: "BOXWOOD", days: 10.0, light: (0.3, 1.0), drinks: 0.8, likes: "MEDIUM LIGHT, SOME WATER", harvest: None, tall: 0.3, packet: 0x3f7a34, seed_price: 7, sells: 38, harvest_sells: 0 },
@@ -448,7 +457,7 @@ impl Species {
             Species::Parsley => &SpeciesDef { id: "parsley", name: "PARSLEY", days: 5.0, light: (0.35, 0.95), drinks: 1.2, likes: "MEDIUM LIGHT, DAMP SOIL", harvest: Some(("PARSLEY", 0.5)), tall: 0.22, packet: 0x4f9a34, seed_price: 2, sells: 13, harvest_sells: 5 },
             Species::Chives => &SpeciesDef { id: "chives", name: "CHIVES", days: 5.0, light: (0.45, 1.0), drinks: 1.0, likes: "BRIGHT LIGHT, SOME WATER", harvest: Some(("CHIVES", 0.45)), tall: 0.28, packet: 0xa06ac4, seed_price: 2, sells: 14, harvest_sells: 5 },
             Species::Thyme => &SpeciesDef { id: "thyme", name: "THYME", days: 6.0, light: (0.55, 1.0), drinks: 0.55, likes: "FULL SUN, LET IT DRY OUT", harvest: Some(("THYME", 0.55)), tall: 0.14, packet: 0x8a9a6c, seed_price: 3, sells: 18, harvest_sells: 7 },
-            Species::Ivy => &SpeciesDef { id: "ivy", name: "IVY", days: 6.0, light: (0.15, 0.8), drinks: 0.9, likes: "LOW LIGHT WILL DO, SOME WATER", harvest: None, tall: 0.15, packet: 0x2f6a38, seed_price: 4, sells: 20, harvest_sells: 0 },
+            Species::Ivy => &SpeciesDef { id: "ivy", name: "IVY", days: 6.0, light: (0.15, 0.8), drinks: 0.9, likes: "LOW LIGHT, SOME WATER", harvest: None, tall: 0.15, packet: 0x2f6a38, seed_price: 4, sells: 20, harvest_sells: 0 },
             Species::MorningGlory => &SpeciesDef { id: "glory", name: "MORNING GLORY", days: 6.0, light: (0.55, 1.0), drinks: 1.2, likes: "FULL SUN, DAMP SOIL", harvest: None, tall: 0.72, packet: 0x4a62d8, seed_price: 3, sells: 19, harvest_sells: 0 },
             Species::Jasmine => &SpeciesDef { id: "jasmine", name: "JASMINE", days: 9.0, light: (0.5, 1.0), drinks: 1.1, likes: "BRIGHT LIGHT, SOME WATER", harvest: Some(("JASMINE FLOWERS", 0.68)), tall: 0.66, packet: 0xe8dfa8, seed_price: 7, sells: 37, harvest_sells: 13 },
             Species::CreepingJenny => &SpeciesDef { id: "jenny", name: "CREEPING JENNY", days: 5.0, light: (0.3, 0.95), drinks: 1.4, likes: "MEDIUM LIGHT, DAMP SOIL", harvest: None, tall: 0.12, packet: 0xc2d84a, seed_price: 3, sells: 16, harvest_sells: 0 },
@@ -465,18 +474,18 @@ impl Species {
             Species::Hyacinth => &SpeciesDef { id: "hyacinth", name: "HYACINTH", days: 6.0, light: (0.45, 1.0), drinks: 0.95, likes: "BRIGHT LIGHT, SOME WATER", harvest: None, tall: 0.24, packet: 0x6a5cc8, seed_price: 4, sells: 21, harvest_sells: 0 },
             Species::Amaryllis => &SpeciesDef { id: "amaryllis", name: "AMARYLLIS", days: 8.0, light: (0.45, 1.0), drinks: 0.8, likes: "BRIGHT LIGHT, SOME WATER", harvest: None, tall: 0.45, packet: 0xc81e28, seed_price: 7, sells: 35, harvest_sells: 0 },
             Species::Potato => &SpeciesDef { id: "potato", name: "POTATO", days: 7.0, light: (0.5, 1.0), drinks: 1.2, likes: "BRIGHT LIGHT, DAMP SOIL", harvest: Some(("POTATOES", 0.12)), tall: 0.32, packet: 0xb88a50, seed_price: 2, sells: 20, harvest_sells: 13 },
-            Species::Caladium => &SpeciesDef { id: "caladium", name: "CALADIUM", days: 7.0, light: (0.2, 0.75), drinks: 1.25, likes: "LOW LIGHT WILL DO, DAMP SOIL", harvest: None, tall: 0.25, packet: 0xe08a9c, seed_price: 5, sells: 26, harvest_sells: 0 },
+            Species::Caladium => &SpeciesDef { id: "caladium", name: "CALADIUM", days: 7.0, light: (0.2, 0.75), drinks: 1.25, likes: "LOW LIGHT, DAMP SOIL", harvest: None, tall: 0.25, packet: 0xe08a9c, seed_price: 5, sells: 26, harvest_sells: 0 },
             Species::PitcherPlant => &SpeciesDef { id: "pitcher", name: "PITCHER PLANT", days: 11.0, light: (0.4, 0.85), drinks: 1.5, likes: "BRIGHT LIGHT, ALWAYS DAMP", harvest: None, tall: 0.25, packet: 0xa8433a, seed_price: 15, sells: 78, harvest_sells: 0 },
             Species::VenusFlytrap => &SpeciesDef { id: "flytrap", name: "VENUS FLYTRAP", days: 9.0, light: (0.55, 1.0), drinks: 1.55, likes: "FULL SUN, ALWAYS WET", harvest: None, tall: 0.13, packet: 0xc8304a, seed_price: 10, sells: 52, harvest_sells: 0 },
-            Species::BatFlower => &SpeciesDef { id: "bat", name: "BLACK BAT FLOWER", days: 11.0, light: (0.2, 0.65), drinks: 1.15, likes: "LOW LIGHT WILL DO, SOME WATER", harvest: None, tall: 0.36, packet: 0x3a2238, seed_price: 16, sells: 84, harvest_sells: 0 },
+            Species::BatFlower => &SpeciesDef { id: "bat", name: "BLACK BAT FLOWER", days: 11.0, light: (0.2, 0.65), drinks: 1.15, likes: "LOW LIGHT, SOME WATER", harvest: None, tall: 0.36, packet: 0x3a2238, seed_price: 16, sells: 84, harvest_sells: 0 },
             Species::Anthurium => &SpeciesDef { id: "anthurium", name: "ANTHURIUM", days: 9.0, light: (0.35, 0.85), drinks: 0.95, likes: "MEDIUM LIGHT, SOME WATER", harvest: Some(("ANTHURIUMS", 0.66)), tall: 0.3, packet: 0xd81e2c, seed_price: 9, sells: 46, harvest_sells: 15 },
             Species::MothOrchid => &SpeciesDef { id: "orchid", name: "MOTH ORCHID", days: 12.0, light: (0.3, 0.75), drinks: 0.6, likes: "MEDIUM LIGHT, LET IT DRY OUT", harvest: None, tall: 0.4, packet: 0xe088c0, seed_price: 16, sells: 86, harvest_sells: 0 },
             Species::BirdOfParadise => &SpeciesDef { id: "paradise", name: "BIRD OF PARADISE", days: 13.0, light: (0.55, 1.0), drinks: 1.1, likes: "FULL SUN, SOME WATER", harvest: Some(("PARADISE FLOWERS", 0.68)), tall: 0.66, packet: 0xf28a16, seed_price: 15, sells: 80, harvest_sells: 21 },
             Species::PassionFlower => &SpeciesDef { id: "passion", name: "PASSION FLOWER", days: 10.0, light: (0.55, 1.0), drinks: 1.25, likes: "FULL SUN, DAMP SOIL", harvest: Some(("PASSION FRUIT", 0.7)), tall: 0.72, packet: 0x5a4ac8, seed_price: 11, sells: 56, harvest_sells: 18 },
-            Species::StaghornFern => &SpeciesDef { id: "staghorn", name: "STAGHORN FERN", days: 10.0, light: (0.25, 0.75), drinks: 1.1, likes: "LOW LIGHT WILL DO, SOME WATER", harvest: None, tall: 0.28, packet: 0x6f9f5a, seed_price: 10, sells: 52, harvest_sells: 0 },
+            Species::StaghornFern => &SpeciesDef { id: "staghorn", name: "STAGHORN FERN", days: 10.0, light: (0.25, 0.75), drinks: 1.1, likes: "LOW LIGHT, SOME WATER", harvest: None, tall: 0.28, packet: 0x6f9f5a, seed_price: 10, sells: 52, harvest_sells: 0 },
             Species::DragonFruit => &SpeciesDef { id: "dragon", name: "DRAGON FRUIT", days: 13.0, light: (0.6, 1.0), drinks: 0.45, likes: "FULL SUN, LITTLE WATER", harvest: Some(("DRAGON FRUIT", 0.72)), tall: 0.48, packet: 0xe02a74, seed_price: 14, sells: 72, harvest_sells: 22 },
             Species::LivingStones => &SpeciesDef { id: "lithops", name: "LIVING STONES", days: 12.0, light: (0.55, 1.0), drinks: 0.25, likes: "FULL SUN, HARDLY ANY WATER", harvest: None, tall: 0.06, packet: 0x8f7a60, seed_price: 10, sells: 54, harvest_sells: 0 },
-            Species::Calathea => &SpeciesDef { id: "calathea", name: "CALATHEA", days: 9.0, light: (0.18, 0.65), drinks: 1.3, likes: "LOW LIGHT WILL DO, DAMP SOIL", harvest: None, tall: 0.3, packet: 0x2f6a3c, seed_price: 9, sells: 46, harvest_sells: 0 },
+            Species::Calathea => &SpeciesDef { id: "calathea", name: "CALATHEA", days: 9.0, light: (0.18, 0.65), drinks: 1.3, likes: "LOW LIGHT, DAMP SOIL", harvest: None, tall: 0.3, packet: 0x2f6a3c, seed_price: 9, sells: 46, harvest_sells: 0 },
             Species::Alocasia => &SpeciesDef { id: "alocasia", name: "ALOCASIA", days: 10.0, light: (0.35, 0.8), drinks: 1.15, likes: "MEDIUM LIGHT, DAMP SOIL", harvest: None, tall: 0.42, packet: 0x1d3f2e, seed_price: 11, sells: 58, harvest_sells: 0 },
             Species::Bromeliad => &SpeciesDef { id: "bromeliad", name: "BROMELIAD", days: 10.0, light: (0.3, 0.85), drinks: 0.8, likes: "MEDIUM LIGHT, SOME WATER", harvest: None, tall: 0.3, packet: 0xe4283a, seed_price: 9, sells: 48, harvest_sells: 0 },
             Species::KingProtea => &SpeciesDef { id: "protea", name: "KING PROTEA", days: 13.0, light: (0.6, 1.0), drinks: 0.6, likes: "FULL SUN, LET IT DRY OUT", harvest: Some(("PROTEAS", 0.66)), tall: 0.42, packet: 0xd8486e, seed_price: 15, sells: 78, harvest_sells: 24 },
@@ -1184,6 +1193,13 @@ mod tests {
 
     fn state(species: Species, age: f32) -> State<'static> {
         State { species, age, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: 0.13, rim: 0.15, wide: 0.08, toward: Vec3::X, ground: &|_| 0.0, spread: 1.0 }
+    }
+
+    #[test]
+    fn all_plants_say_how_much_light_they_like() {
+        for s in Species::ALL {
+            assert!(Species::LIGHTS.iter().any(|l| s.def().likes.starts_with(l)), "{}", s.def().likes);
+        }
     }
 
     #[test]

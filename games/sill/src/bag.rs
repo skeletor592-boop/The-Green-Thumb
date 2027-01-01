@@ -356,7 +356,7 @@ mod tests {
         bag.go(1);
         assert_eq!(seeds(&bag, &p)[0], Species::Mango);
         // A key goes through all of them, and only through those that make sense on a page.
-        for (tab, many) in [(1, 8), (2, 5)] {
+        for (tab, many) in [(1, 10), (2, 5)] {
             bag.go(tab);
             bag.sort = Sort::Name;
             let mut met = Vec::new();

@@ -24,7 +24,7 @@ cargo run --release -p sill
 | Faster time | T | D-pad down |
 | List of notifications | N | Menu: NOTIFICATIONS |
 | Sleep till morning, from 16:00 on | look at the bed in the bedroom, left click | the same with RT |
-| In the shop: put it in order by type, name, price, what you have or days to grow | click on the buttons, or R | X |
+| In the shop and the bag: put it in order by type, name, price, what you have, days to grow or the light it likes | click on the buttons, or R | X |
 | In the bag: the same | click on the buttons, or R | LT |
 | Crouch, hurry | C, Shift | right stick, left stick |
 | Menu | Escape | Start |

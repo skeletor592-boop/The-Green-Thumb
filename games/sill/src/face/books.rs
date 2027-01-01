@@ -88,7 +88,7 @@ pub fn build(commands: &mut Commands) {
                 c.spawn((Shows::BookSort, Node { height: px(SORTS), padding: UiRect { left: px(10.0), bottom: px(4.0), ..default() }, column_gap: px(5.0), align_items: AlignItems::Center, ..default() })).with_children(|c| {
                     words(c, Says::BookSorts, 13.0, QUIET);
                     for by in By::ALL {
-                        let node = Node { padding: UiRect::axes(px(9.0), px(4.0)), border_radius: BorderRadius::all(px(6.0)), ..default() };
+                        let node = Node { padding: UiRect::axes(px(6.0), px(4.0)), flex_shrink: 0.0, border_radius: BorderRadius::all(px(6.0)), ..default() };
                         c.spawn((Shows::Order(by), Presses(Click::Sort(Some(by))), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BookSort(by), 13.0, CREAM));
                     }
                 });

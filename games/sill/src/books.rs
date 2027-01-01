@@ -145,14 +145,16 @@ pub enum By {
     Have,
     /// How long it takes to grow.
     Days,
+    /// How much light it likes.
+    Light,
 }
 
 impl By {
-    pub const ALL: [By; 5] = [By::Kind, By::Name, By::Price, By::Have, By::Days];
+    pub const ALL: [By; 6] = [By::Kind, By::Name, By::Price, By::Have, By::Days, By::Light];
 
     /// Some orders only make sense for seeds.
     pub fn suits(self, seeds: bool) -> bool {
-        seeds || !matches!(self, By::Kind | By::Days)
+        seeds || !matches!(self, By::Kind | By::Days | By::Light)
     }
 }
 
@@ -169,15 +171,18 @@ pub enum Sort {
     Fewest,
     Fastest,
     Slowest,
+    Shadiest,
+    Sunniest,
 }
 
 impl Sort {
-    const ALL: [Sort; 8] = [Sort::Kind, Sort::Name, Sort::Cheapest, Sort::Dearest, Sort::Most, Sort::Fewest, Sort::Fastest, Sort::Slowest];
+    const ALL: [Sort; 10] = [Sort::Kind, Sort::Name, Sort::Cheapest, Sort::Dearest, Sort::Most, Sort::Fewest, Sort::Fastest, Sort::Slowest, Sort::Shadiest, Sort::Sunniest];
 
     pub fn by(self) -> By {
         match self {
             Sort::Kind => By::Kind,
             Sort::Fastest | Sort::Slowest => By::Days,
+            Sort::Shadiest | Sort::Sunniest => By::Light,
             Sort::Name => By::Name,
             Sort::Cheapest | Sort::Dearest => By::Price,
             Sort::Most | Sort::Fewest => By::Have,
@@ -188,15 +193,18 @@ impl Sort {
     pub fn says(self, by: By) -> &'static str {
         match (by, self) {
             (By::Kind, _) => "TYPE",
-            (By::Days, Sort::Fastest) => "FASTEST FIRST",
-            (By::Days, Sort::Slowest) => "SLOWEST FIRST",
+            (By::Days, Sort::Fastest) => "FASTEST",
+            (By::Days, Sort::Slowest) => "SLOWEST",
             (By::Days, _) => "DAYS",
+            (By::Light, Sort::Shadiest) => "SHADE FIRST",
+            (By::Light, Sort::Sunniest) => "SUN FIRST",
+            (By::Light, _) => "LIGHT",
             (By::Name, _) => "A TO Z",
-            (By::Price, Sort::Cheapest) => "CHEAPEST FIRST",
-            (By::Price, Sort::Dearest) => "DEAREST FIRST",
+            (By::Price, Sort::Cheapest) => "CHEAPEST",
+            (By::Price, Sort::Dearest) => "DEAREST",
             (By::Price, _) => "PRICE",
-            (By::Have, Sort::Most) => "MOST FIRST",
-            (By::Have, Sort::Fewest) => "FEWEST FIRST",
+            (By::Have, Sort::Most) => "MOST",
+            (By::Have, Sort::Fewest) => "FEWEST",
             (By::Have, _) => "ON HAND",
         }
     }
@@ -207,6 +215,8 @@ impl Sort {
             (By::Kind, _) => Sort::Kind,
             (By::Days, Sort::Fastest) => Sort::Slowest,
             (By::Days, _) => Sort::Fastest,
+            (By::Light, Sort::Shadiest) => Sort::Sunniest,
+            (By::Light, _) => Sort::Shadiest,
             (By::Name, _) => Sort::Name,
             (By::Price, Sort::Cheapest) => Sort::Dearest,
             (By::Price, _) => Sort::Cheapest,
@@ -233,6 +243,8 @@ impl Sort {
                 Sort::Kind => seed.map_or(0, |s| s.entry().chapter as i64),
                 Sort::Fastest => seed.map_or(0, tenths),
                 Sort::Slowest => -seed.map_or(0, tenths),
+                Sort::Shadiest => seed.map_or(0, |s| s.sunny() as i64),
+                Sort::Sunniest => -seed.map_or(0, |s| s.sunny() as i64),
                 Sort::Name => 0,
                 Sort::Cheapest => i.price() as i64,
                 Sort::Dearest => -(i.price() as i64),
@@ -968,9 +980,16 @@ mod tests {
             met.push(r.sort);
         }
         assert!(Sort::ALL.iter().all(|s| met.contains(s)) && r.sort == Sort::Fewest);
+        // From what is happy in a dim corner to what wants the full sun, and the other way round.
+        let likes = |r: &Reading| items(r, &p).iter().map(|i| if let Item::Seeds(s) = i { s.def().likes } else { "" }).collect::<Vec<_>>();
+        r.sort_by(Some(By::Light));
+        let all = likes(&r);
+        assert!(all[0].starts_with("LOW LIGHT") && all[all.len() - 1].starts_with("FULL SUN"), "{all:?}");
+        r.sort_by(Some(By::Light));
+        assert!(likes(&r)[0].starts_with("FULL SUN"));
         // (Pots have no days to grow.)
         r.go(2);
-        assert!(r.offers(By::Price) && !r.offers(By::Days) && !r.offers(By::Kind));
+        assert!(r.offers(By::Price) && !r.offers(By::Days) && !r.offers(By::Light) && !r.offers(By::Kind));
         assert!(r.sorts() && !Reading::open(Book::Storage).sorts());
     }
 

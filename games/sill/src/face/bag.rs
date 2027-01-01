@@ -83,7 +83,7 @@ pub fn build(commands: &mut Commands) {
                 c.spawn((Shows::BagSorts, Node { column_gap: px(5.0), align_items: AlignItems::Center, ..default() })).with_children(|c| {
                     words(c, Says::BagSorts, 13.0, QUIET);
                     for by in By::ALL {
-                        let node = Node { padding: UiRect::axes(px(9.0), px(4.0)), border_radius: BorderRadius::all(px(6.0)), ..default() };
+                        let node = Node { padding: UiRect::axes(px(6.0), px(4.0)), flex_shrink: 0.0, border_radius: BorderRadius::all(px(6.0)), ..default() };
                         c.spawn((Shows::BagOrder(by), Presses(Press::Sort(by)), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BagOrder(by), 13.0, CREAM));
                     }
                 });
