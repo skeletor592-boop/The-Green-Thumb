@@ -77,6 +77,48 @@ fn a_forgotten_plant_wilts_and_dies_and_a_dark_one_is_drawn_out() {
     assert!(!dark.dead && dark.leggy > 0.1 && dark.age < 0.9, "{dark:?} {}", p.pots[4].light);
 }
 
+/// Too dark and too bright both cost health, the more the further off it is, and that is said before it dies.
+#[test]
+fn the_wrong_light_makes_a_plant_ill() {
+    let (h, l) = world();
+    let fern = |x: f32, z: f32, y: f32, species| {
+        let mut p = Play::bare();
+        let pot = Pot { soil: 1.0, wet: 0.6, plant: Some(Plant::new(species, 0.5, 1)), ..p.fresh(PotKind::White, Vec3::new(x, y, z)) };
+        p.stand(pot, h, l);
+        p
+    };
+    let passes = |p: &mut Play, days: u32| {
+        for _ in 0..24 * days {
+            p.time += 1.0 / 24.0;
+            p.grow(1.0 / 24.0);
+            p.pots[0].wet = 0.6;
+            // (Whether it catches something has tests of its own.)
+            if let Some(x) = &mut p.pots[0].plant { x.sick = None }
+        }
+        p.pots[0].plant.clone().expect("it")
+    };
+    let told = |p: &Play, kind: Kind| p.notices.list.iter().filter(|n| n.kind == kind).map(|n| n.text.clone()).collect::<Vec<_>>();
+    // A fern in the open sun: told of once, weaker each day, and dead in the end.
+    let mut sun = fern(3.6, 17.4, LOW, Species::Fern);
+    assert!(matches!(sun.pots[0].plant.as_ref().and_then(|x| x.amiss(sun.light_on(&sun.pots[0]))), Some(Amiss::TooBright(_))));
+    let (one, two) = (passes(&mut sun, 1).health, passes(&mut sun, 1).health);
+    assert!(one < 0.95 && two < one - 0.05 && two > 0.3, "{one} {two}");
+    assert!(told(&sun, Kind::Light).len() == 1 && told(&sun, Kind::Light)[0].contains("TOO MUCH SUN"));
+    assert!(passes(&mut sun, 12).dead && told(&sun, Kind::Dead)[0].ends_with("OF TOO MUCH SUN"));
+    // Sun lovers are well there.
+    assert_eq!(passes(&mut fern(3.6, 17.4, LOW, Species::Tomato), 3).health, 1.0);
+    // A tomato in a dark corner; and where it has light again, it gets well.
+    let mut dark = fern(3.0, 3.6, 0.0, Species::Tomato);
+    let weak = passes(&mut dark, 2).health;
+    assert!(weak < 0.9 && told(&dark, Kind::Light)[0].contains("TOO LITTLE LIGHT"), "{weak}");
+    let pot = Pot { at: Vec3::new(3.6, LOW, 17.4), ..dark.pots.remove(0) };
+    dark.stand(pot, h, l);
+    assert!(passes(&mut dark, 2).health > weak);
+    // Nothing of the kind when everything just grows.
+    let mut easy = fern(3.6, 17.4, LOW, Species::Fern).in_mode(Mode::Creative);
+    assert!(passes(&mut easy, 3).health == 1.0 && told(&easy, Kind::Light).is_empty());
+}
+
 #[test]
 fn pots_are_carried_with_all_that_is_in_them() {
     let (h, l) = world();
@@ -745,7 +787,8 @@ fn whatever_grows_does_well_under_sprinklers() {
     p.water.sprinklers = [Sprinklers::On; 3];
     p.stock.money = 100_000;
     for (i, species) in Species::ALL.into_iter().enumerate() {
-        let mut pot = Pot { soil: 1.0, wet: 0.6, light: 1.0, ..p.fresh(PotKind::Terracotta, Vec3::new(1.0 + (i % 12) as f32, LOW, 13.0 + (i / 12) as f32 * 0.6)) };
+        // (Each in as much light as it likes.)
+        let mut pot = Pot { soil: 1.0, wet: 0.6, light: species.def().light.1, ..p.fresh(PotKind::Terracotta, Vec3::new(1.0 + (i % 12) as f32, LOW, 13.0 + (i / 12) as f32 * 0.6)) };
         pot.plant = Some(Plant::new(species, 0.5, i as u32));
         p.pots.push(pot);
     }

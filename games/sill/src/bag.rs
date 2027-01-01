@@ -58,7 +58,7 @@ impl Bag {
         if let Some(left) = left {
             let mut bag = left.clone();
             bag.stop_searching();
-            bag.choose(bag.at.min(bag.things(p).len().saturating_sub(1)));
+            bag.choose(bag.at.min(bag.ready(p).saturating_sub(1)));
             return bag;
         }
         let needs = p.aimed().and_then(|pot| match &pot.plant {
@@ -76,7 +76,7 @@ impl Bag {
         };
         let mut bag = Self::default();
         bag.go(TABS.iter().position(|t| *t == needs).unwrap_or(0));
-        bag.choose(bag.things(p).iter().position(|t| *t == last).unwrap_or(0));
+        bag.choose(bag.things(p).iter().take(bag.ready(p)).position(|t| *t == last).unwrap_or(0));
         bag
     }
 
@@ -96,6 +96,12 @@ impl Bag {
         }
     }
 
+    /// How many of these there are any of. They come first, and only they can be chosen: what one does not have
+    /// yet is there to be seen.
+    pub fn ready(&self, p: &Play) -> usize {
+        self.things(p).iter().take_while(|t| t.is_none_or(|item| p.stock.count(item) > 0)).count()
+    }
+
     /// Whether something else is looked for than before: then the first that fits is chosen.
     pub fn looked_for(&mut self, before: &str) {
         if self.search.find != before {
@@ -112,10 +118,10 @@ impl Bag {
         was
     }
 
-    /// The chosen thing.
+    /// The chosen thing. None as well where there is nothing to choose ([`Bag::ready`]).
     pub fn held(&self, p: &Play) -> Held {
-        let things = self.things(p);
-        things.get(self.at.min(things.len().saturating_sub(1))).copied().flatten()
+        let ready = self.ready(p);
+        self.things(p).get(self.at.min(ready.saturating_sub(1))).filter(|_| ready > 0).copied().flatten()
     }
 
     /// Opens a page at its beginning.
@@ -157,7 +163,7 @@ impl Bag {
         let rows = self.things(p).len().div_ceil(ACROSS);
         self.top = (self.top as i32 + by).clamp(0, rows.saturating_sub(ROWS) as i32) as usize;
         let row = (self.at / ACROSS).clamp(self.top, self.top + ROWS - 1);
-        self.at = (row * ACROSS + self.at % ACROSS).min(self.things(p).len().saturating_sub(1));
+        self.at = (row * ACROSS + self.at % ACROSS).min(self.ready(p).saturating_sub(1));
     }
 
     pub fn pick(&self, p: &Play) -> Pick {
@@ -166,7 +172,7 @@ impl Bag {
 
     /// One frame of keys or a controller.
     pub fn turn(&mut self, nav: &UiNav, p: &Play) -> Outcome {
-        let many = self.things(p).len();
+        let many = self.ready(p);
         self.at = self.at.min(many.saturating_sub(1));
         if nav.back || nav.alt {
             // One thing at a time: first what was looked for, then the bag.
@@ -195,7 +201,8 @@ impl Bag {
         } else {
             at
         };
-        if to != at {
+        // (Also back to it, if the wheel has moved the page away.)
+        if to != at || nav.up || nav.down || nav.left || nav.right {
             self.choose(to);
         }
         Outcome::Stays
@@ -206,11 +213,13 @@ impl Bag {
         if self.things(p).is_empty() {
             return ["NOTHING FOUND".into(), String::new(), String::new(), "TRY FEWER LETTERS, OR A SORT OF THING: HERBS, SPRAY, POT, LIGHT.".into()];
         }
+        if self.ready(p) == 0 {
+            return ["NONE OF THESE YET".into(), String::new(), String::new(), "ORDER THEM ON THE COMPUTER. WHAT YOU HAVE CAN BE CHOSEN HERE.".into()];
+        }
         let Some(item) = self.held(p) else {
             return ["HANDS".into(), "NOTHING IN THEM".into(), String::new(), "MOVE POTS AND SHELVES, HARVEST, AND OPEN THINGS.".into()];
         };
         let left = match item {
-            _ if p.stock.count(item) == 0 => "NONE LEFT: ORDER ON THE COMPUTER".into(),
             Item::Can(crate::cans::CanKind::Hose) => "NEVER EMPTY".into(),
             Item::Can(k) => format!("{:.0}% FULL", p.full(k) * 100.0),
             _ => format!("YOU HAVE {}", p.stock.amount(item, p.units)),
@@ -238,7 +247,15 @@ mod tests {
             for tab in 1..TABS.len() {
                 let mut bag = Bag::default();
                 bag.go(tab);
-                for at in 0..bag.things(&p).len() {
+                // What there is none of is seen, but cannot be chosen.
+                assert!(full || bag.ready(&p) == usize::from(TABS[tab] == Some(Goods::Cans)));
+                if bag.ready(&p) == 0 {
+                    assert!(!bag.things(&p).is_empty() && bag.held(&p).is_none() && bag.says(&p)[0].starts_with("NONE"));
+                    for nav in [UiNav { accept: true, ..Default::default() }, UiNav { down: true, ..Default::default() }, UiNav { right: true, ..Default::default() }] {
+                        assert_eq!((bag.turn(&nav, &p), bag.at), (Outcome::Stays, 0));
+                    }
+                }
+                for at in 0..bag.ready(&p) {
                     bag.choose(at);
                     assert!((bag.top..bag.top + ROWS).contains(&(at / ACROSS)));
                     let Outcome::Takes(pick) = bag.turn(&UiNav { accept: true, ..Default::default() }, &p) else { panic!("nothing was taken") };
@@ -246,12 +263,11 @@ mod tests {
                     had.push(pick);
                     let [name, _, left, about] = bag.says(&p);
                     assert!(!name.is_empty() && !about.is_empty() && about.len() < 170, "{about}");
-                    // (The first can is always there.)
-                    let there = full || matches!(bag.held(&p), Some(Item::Can(crate::cans::CanKind::Classic)));
-                    assert_eq!(left.starts_with("NONE"), !there, "{name}: {left}");
+                    assert!(!left.is_empty() && !left.starts_with("NONE"), "{name}: {left}");
                 }
             }
-            assert_eq!(had.len(), Item::all().count());
+            // (The first can is always there.)
+            assert_eq!(had.len(), if full { Item::all().count() } else { 1 });
             // The first page has the hands, and only what there is.
             assert_eq!(Bag::default().things(&p).len(), if full { 1 + Item::all().count() } else { 2 });
             assert_eq!(Bag::default().pick(&p).tool, Tool::Hands);

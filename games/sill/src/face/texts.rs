@@ -122,6 +122,8 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::MenuArrow(i) => if g.rows().get(i).is_some_and(|r| g.picks(*r).is_some()) { "v" } else { "" }.into(),
         Says::Pick(i) => g.drop.and_then(|(row, _)| g.picks(row)?.0.get(i).cloned()).unwrap_or_default(),
         Says::MenuListens => g.listening.map_or(String::new(), |what| format!("PRESS THE NEW KEY OR BUTTON FOR {}, OR ESC TO LEAVE IT", what.title())),
+        Says::MenuBuild if g.page == Page::Main => concat!("BUILD ", env!("BUILD_NUMBER")).into(),
+        Says::MenuBuild => String::new(),
         Says::MenuNote if g.page.pictured() => String::new(),
         Says::MenuNote if !g.said.is_empty() => g.said.clone(),
         Says::Chapter => p.tale.chapter().title.into(),

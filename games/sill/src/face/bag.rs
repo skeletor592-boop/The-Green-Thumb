@@ -107,7 +107,7 @@ pub fn point(mut game: ResMut<Game>, motion: Res<AccumulatedMouseMotion>, all: Q
     }
     let game = &mut *game;
     let Some(bag) = &mut game.bag else { return };
-    let many = bag.things(&game.play).len();
+    let many = bag.ready(&game.play);
     // One that lies still has nothing to say while keys choose, but the page may move under it.
     let moved = motion.delta != Vec2::ZERO || *was != bag.top;
     *was = bag.top;
@@ -132,7 +132,7 @@ pub fn light(
     mut images: Query<(&Picture, &mut ImageNode, &mut Node)>,
 ) {
     let Some(bag) = &game.bag else { return };
-    let things = bag.things(&game.play);
+    let (things, ready) = (bag.things(&game.play), bag.ready(&game.play));
     let first = bag.top * ACROSS;
     let out = |i: usize| things.get(i).copied().flatten().is_some_and(|item| game.play.stock.count(item) == 0);
     for (Presses(what), now, mut ground, edge) in &mut plates {
@@ -144,17 +144,18 @@ pub fn light(
             Press::Sort(_) => if on { CREAM.with_alpha(0.34) } else { TROUGH },
             Press::Tab(_) => if on { TROUGH } else { Color::NONE },
             Press::Thing(i) if out(first + i) => OUT,
-            Press::Thing(i) if first + i == bag.at => CREAM.with_alpha(0.34),
+            Press::Thing(i) if first + i == bag.at && ready > 0 => CREAM.with_alpha(0.34),
             Press::Thing(_) => TROUGH.with_alpha(0.09),
         };
         ground.set_if_neq(BackgroundColor(want));
         if let (Some(mut edge), Press::Thing(i)) = (edge, what) {
-            edge.set_if_neq(BorderColor::all(if first + i == bag.at { CREAM } else { REST }));
+            edge.set_if_neq(BorderColor::all(if first + i == bag.at && ready > 0 { CREAM } else { REST }));
         }
     }
     for (which, mut image, mut node) in &mut images {
         let i = match which {
             Picture::In(i) => first + i,
+            Picture::Large if ready == 0 => usize::MAX,
             Picture::Large => bag.at,
         };
         let shown = things.get(i).and_then(|what| pictures.of(*what));

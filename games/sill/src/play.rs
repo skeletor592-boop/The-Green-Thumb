@@ -114,6 +114,56 @@ pub struct Plant {
     /// The player knows that it is dry, or that it is grown.
     told_dry: bool,
     told_grown: bool,
+    /// And that it stands in the wrong light.
+    told_light: bool,
+}
+
+/// The wrong light for a plant, and how wrong, up to 1.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Amiss {
+    TooDark(f32),
+    TooBright(f32),
+}
+
+impl Amiss {
+    /// What it costs of a plant's health in a day: a little if it is only just amiss, and in a dark corner or in the
+    /// open sun, for one that wants shade, it dies within four days or so.
+    fn hurts(self) -> f32 {
+        const AT_LEAST: f32 = 0.06;
+        let (Amiss::TooDark(far) | Amiss::TooBright(far)) = self;
+        AT_LEAST + 0.2 * far
+    }
+
+    /// What it dies of.
+    fn called(self) -> &'static str {
+        match self {
+            Amiss::TooDark(_) => "TOO LITTLE LIGHT",
+            Amiss::TooBright(_) => "TOO MUCH SUN",
+        }
+    }
+}
+
+impl Plant {
+    /// What is wrong with so much light for it, if anything is.
+    pub fn amiss(&self, light: f32) -> Option<Amiss> {
+        /// A seed needs no light yet.
+        const LOOKS_FOR_LIGHT: f32 = 0.05;
+        /// It is content with a little less than it likes.
+        const ENOUGH: f32 = 0.8;
+        /// So much more than it likes is as bad as it gets.
+        const GLARE: f32 = 0.25;
+        let (least, most) = self.species.def().light;
+        let least = least * ENOUGH;
+        if self.age <= LOOKS_FOR_LIGHT {
+            None
+        } else if light < least {
+            Some(Amiss::TooDark((1.0 - light / least).clamp(0.0, 1.0)))
+        } else if light > most {
+            Some(Amiss::TooBright(((light - most) / GLARE).min(1.0)))
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -600,20 +650,20 @@ impl Pot {
             Some(p) if p.dead => "DEAD",
             Some(Plant { sick: Some(s), .. }) => s.ail.def().name,
             Some(p) if p.health < 0.6 && self.wet > SWAMP => "TOO MUCH WATER",
-            Some(p) if p.health < 0.6 => "SUFFERING",
             Some(_) if self.wet < DRY => "THIRSTY",
-            Some(_) if self.outgrown() => "WANTS TO BE PLANTED OUTSIDE",
-            Some(p) if p.age > 0.03 && light > p.species.def().light.1 => "WANTS SHADE",
-            Some(p) if p.age > 0.03 && light < p.species.def().light.0 * 0.8 => "WANTS MORE LIGHT",
-            Some(_) => "HAPPY",
+            Some(p) => match p.amiss(light) {
+                Some(Amiss::TooBright(_)) => "WANTS SHADE",
+                Some(Amiss::TooDark(_)) => "WANTS MORE LIGHT",
+                None if p.health < 0.6 => "SUFFERING",
+                None if self.outgrown() => "WANTS TO BE PLANTED OUTSIDE",
+                None => "HAPPY",
+            },
         }
     }
 
     /// Everything that is wrong with what grows in it, and what helps, the worst first. `light` is what it
     /// has where it stands.
     pub fn troubles(&self, light: f32) -> Vec<String> {
-        /// A seed needs no light yet.
-        const LOOKS_FOR_LIGHT: f32 = 0.05;
         let Some(p) = self.plant.as_ref().filter(|p| !p.dead) else { return Vec::new() };
         let mut all = Vec::new();
         if let Some(sick) = p.sick {
@@ -624,12 +674,12 @@ impl Pot {
                 _ => name.into(),
             });
         }
-        let (least, most) = p.species.def().light;
+        let amiss = p.amiss(light);
         let simple = [
             (self.wet < DRY, "TOO DRY: WATER IT"),
             (self.wet > SWAMP, "TOO WET: LET IT DRY"),
-            (p.age > LOOKS_FOR_LIGHT && light < least * 0.8, "TOO DARK: GIVE IT MORE LIGHT"),
-            (p.age > LOOKS_FOR_LIGHT && light > most, "TOO BRIGHT: PUT IT UNDER A SHADE"),
+            (matches!(amiss, Some(Amiss::TooDark(_))), "TOO DARK: GIVE IT MORE LIGHT"),
+            (matches!(amiss, Some(Amiss::TooBright(_))), "TOO BRIGHT: PUT IT UNDER A SHADE"),
             (self.outgrown(), "TOO LARGE FOR A POT: PLANT IT OUTSIDE"),
         ];
         all.extend(simple.into_iter().filter(|x| x.0).map(|x| x.1.to_string()));
@@ -915,6 +965,9 @@ impl Play {
             let change = if wet < 0.07 { if tough { -0.12 } else { -0.42 } } else if wet > SWAMP { (if tough { -0.35 } else { -0.18 }) * (1.0 - mix_of.airy()) } else { 0.4 };
             // What is sick does not get well by itself.
             let change = p.sick.map_or(change, |s| change.min(0.0) - s.hurts());
+            // Nor what stands in the wrong light.
+            let amiss = p.amiss(light);
+            let change = amiss.map_or(change, |a| change.min(0.0) - a.hurts());
             let change = if creates { change.max(0.0) } else { change };
             let had = p.sick;
             p.sick = p.sick.and_then(|s| s.after(days, p.guard, wet));
@@ -925,7 +978,7 @@ impl Play {
             p.health = (p.health + days * (change + food.map_or(0.0, |f| f.heals))).clamp(0.0, 1.0);
             if p.health <= 0.0 {
                 p.dead = true;
-                told.push((Kind::Dead, format!("THE {} IN THE {place} HAS DIED{}", s.name, p.sick.take().map_or(String::new(), |s| format!(" OF {}", s.ail.def().name)))));
+                told.push((Kind::Dead, format!("THE {} IN THE {place} HAS DIED{}", s.name, p.sick.take().map(|s| s.ail.def().name).or(amiss.filter(|_| (DRY..=SWAMP).contains(&wet)).map(Amiss::called)).map_or(String::new(), |of| format!(" OF {of}")))));
                 continue;
             }
             // Seeds need no light. Later there can be too little, and for some too much.
@@ -956,6 +1009,15 @@ impl Play {
                 told.push((Kind::Thirst, format!("THE {} IN THE {place} NEEDS WATER", s.name)));
             }
             p.told_dry &= wet < 0.3;
+            if let Some(amiss) = amiss && !p.told_light && !creates {
+                p.told_light = true;
+                let (wrong, help) = match amiss {
+                    Amiss::TooDark(_) => ("LITTLE LIGHT", "MOVE IT TO A WINDOW OR UNDER A GROW LIGHT"),
+                    Amiss::TooBright(_) => ("MUCH SUN", "PUT IT IN THE SHADE"),
+                };
+                told.push((Kind::Light, format!("THE {} IN THE {place} GETS TOO {wrong}: {help}", s.name)));
+            }
+            p.told_light &= amiss.is_some();
             if p.age >= 1.0 && !p.told_grown {
                 p.told_grown = true;
                 told.push((Kind::Grown, format!("THE {} IN THE {place} IS GROWN: {}", s.name, p.species.stage(1.0))));
@@ -1764,7 +1826,7 @@ impl Plant {
 
     pub(crate) fn new(species: Species, age: f32, seed: u32) -> Self {
         // (It has just been said that a new seed is dry.)
-        Self { species, age, health: 1.0, leggy: 0.0, seed, dead: false, sick: None, guard: None, told_dry: age == 0.0, told_grown: age >= 1.0 || species.is_tree() && age >= SAPLING }
+        Self { species, age, health: 1.0, leggy: 0.0, seed, dead: false, sick: None, guard: None, told_dry: age == 0.0, told_grown: age >= 1.0 || species.is_tree() && age >= SAPLING, told_light: false }
     }
 }
 

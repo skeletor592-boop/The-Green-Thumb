@@ -32,6 +32,8 @@ const SIDE: f32 = 510.0;
 const TITLE_ROW: f32 = 400.0;
 /// How far the page is from the window's left edge.
 const MARGIN: f32 = 64.0;
+/// And the build number from its lower edge.
+const BUILD_LOW: f32 = 16.0;
 /// How wide the note under the title may be there: longer ones go on in a second line.
 const TITLE_NOTE: f32 = SIDE - MARGIN - 24.0;
 
@@ -76,6 +78,7 @@ pub fn build(commands: &mut Commands, whole: Node) {
     commands.spawn((Shows::Title, GlobalZIndex(1), side, BackgroundColor(VEIL)));
     commands.spawn((Shows::Menu, GlobalZIndex(2), page, MenuVeil, BackgroundColor(VEIL))).with_children(|c| {
         words(c, Says::MenuTitle, 48.0, CREAM);
+        c.spawn(Node { position_type: PositionType::Absolute, left: px(MARGIN), bottom: px(BUILD_LOW), ..default() }).with_children(|c| words(c, Says::MenuBuild, 14.0, QUIET));
         c.spawn((NoteRoom, Node::default())).with_children(|c| words(c, Says::MenuNote, 16.0, QUIET));
         let rows = Node { height: px(MOST_ROWS as f32 * (ROW + ROW_GAP)), margin: UiRect { top: px(14.0), bottom: px(8.0), ..default() }, ..column(ROW_GAP) };
         c.spawn(rows).with_children(|c| {

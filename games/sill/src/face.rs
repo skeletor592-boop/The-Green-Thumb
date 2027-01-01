@@ -88,6 +88,8 @@ enum Says {
     MenuArrow(usize),
     Pick(usize),
     MenuNote,
+    /// Which build this is, at the bottom of the menu.
+    MenuBuild,
     /// That a new key is waited for.
     MenuListens,
     FilmTitle,
@@ -133,7 +135,7 @@ impl Says {
     /// Whether it is on something that is shut: the menu, or a book.
     fn is_hidden(self, g: &Game) -> bool {
         match self {
-            Says::MenuTitle | Says::MenuRow(_) | Says::MenuValue(_) | Says::MenuArrow(_) | Says::MenuNote | Says::MenuListens => !g.paused,
+            Says::MenuTitle | Says::MenuRow(_) | Says::MenuValue(_) | Says::MenuArrow(_) | Says::MenuNote | Says::MenuBuild | Says::MenuListens => !g.paused,
             Says::BoardName(_) | Says::BoardKey(_) => !(g.paused && g.page.pictured()),
             Says::Pick(_) => g.drop.is_none(),
             Says::BagTab(_) | Says::BagMany(_) | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagMore | Says::BagTitle | Says::BagMoney | Says::BagFind | Says::BagSorts | Says::BagOrder(_) => g.bag.is_none(),

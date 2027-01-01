@@ -37,7 +37,8 @@ second page (Q and E, or LB and RB) a controller. Press a label, then the new ke
 A minute in the house is a second for you, so a day takes 24 minutes.
 Time stands still while the menu, the bag, the computer, the storage list or the encyclopedia is open; with friends,
 while the host has the menu open. T makes it quicker. How bright a spot is counts: the card beside a pot says so. Plants in the
-dark grow long and pale, dry ones hang and die, and soaked roots suffer too. The lamp in the
+dark grow long and pale, dry ones hang and die, and soaked roots suffer too. Too little light, or too much sun for one
+that likes shade, costs health every day, the more the further off it is, until it stands where it likes it. The lamp in the
 sunroom is one for plants. Cans are filled at a sink, or at a tap outside.
 
 **Three ways to play** (`play/story.rs`) are asked for by NEW GAME, and kept in the save. **STORY** begins in Wren's cold
@@ -69,7 +70,7 @@ A bell at the top right counts the ones not read yet; UI SETTINGS has it on, fad
 **Ten boxes** at the bottom hold what you want at hand; an empty one is your bare hands. The key of the box you
 hold puts it away and leaves your hands free; once more takes it out again. What is written over the boxes goes away
 after a few seconds, and comes back when there is something new to say. The **bag** opens where you left it, the first time on what the pot before
-you needs. ALL has everything there is; the other pages also show what you are out of, faint and red, with NONE.
+you needs. ALL has everything there is; the other pages also show what you do not have, faint and red, with NONE. That cannot be chosen.
 
 **Soils** (`soils.rs`): potting soil suits everything, cactus mix dries quickly, rich compost makes plants grow
 faster, coconut coir stays damp. They do not mix with each other, but perlite can go into any of them, up to
@@ -205,6 +206,9 @@ A guest's own house waits for them untouched.
 It saves by itself to `opnix-zone/sill/` in the user's config folder, and whenever asked under **SAVE GAME**.
 There can be ten save files; a new game asks for a new one or for one to replace.
 A new file is asked for its name, and **NAME YOUR SAVES** under **LOAD GAME** and **SAVE GAME** changes the names.
+
+The menu says at the bottom which **build** this is: how many commits it was made from (`build.rs`), so a higher number is a
+newer one, and friends can see whether they have the same.
 
 The Windows program carries its icon in itself (`build.rs`, from `packaging/sill.ico`, which holds `sill.png` in seven
 sizes); `oz_shell::icon` puts it on the window and its class too, and names the program to the taskbar. Windows asks a window

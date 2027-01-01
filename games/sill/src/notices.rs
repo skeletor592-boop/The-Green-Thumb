@@ -18,10 +18,12 @@ pub enum Kind {
     Sleep,
     /// The story goes on.
     Story,
+    /// Too much of it, or too little.
+    Light,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 11] = [Kind::Thirst, Kind::Sick, Kind::Dead, Kind::Grown, Kind::Well, Kind::Money, Kind::Parcel, Kind::People, Kind::House, Kind::Sleep, Kind::Story];
+    pub const ALL: [Kind; 12] = [Kind::Thirst, Kind::Sick, Kind::Dead, Kind::Grown, Kind::Well, Kind::Money, Kind::Parcel, Kind::People, Kind::House, Kind::Sleep, Kind::Story, Kind::Light];
 
     /// In a word. A save calls it that too: never change one.
     pub fn name(self) -> &'static str {
@@ -37,6 +39,7 @@ impl Kind {
             Kind::House => "HOUSE",
             Kind::Sleep => "BEDTIME",
             Kind::Story => "STORY",
+            Kind::Light => "LIGHT",
         }
     }
 
@@ -52,23 +55,25 @@ impl Kind {
             Kind::House => 0xf0e6d0,
             Kind::Sleep => 0x9aa8f0,
             Kind::Story => 0xf2b47a,
+            Kind::Light => 0xf4dc5a,
         }
     }
 
     /// Something suffers if nobody does anything. Time that flies is slowed down for it.
     pub fn urgent(self) -> bool {
-        matches!(self, Kind::Thirst | Kind::Sick | Kind::Dead | Kind::Sleep)
+        matches!(self, Kind::Thirst | Kind::Light | Kind::Sick | Kind::Dead | Kind::Sleep)
     }
 
     /// Whether the list shows it among the plants.
     pub fn of_plants(self) -> bool {
-        matches!(self, Kind::Thirst | Kind::Sick | Kind::Dead | Kind::Grown | Kind::Well)
+        matches!(self, Kind::Thirst | Kind::Light | Kind::Sick | Kind::Dead | Kind::Grown | Kind::Well)
     }
 
     /// What is said of several at once, rather than one line for each.
     fn together(self, many: u32) -> Option<String> {
         Some(match self {
             Kind::Thirst => format!("{many} PLANTS NEED WATER"),
+            Kind::Light => format!("{many} PLANTS STAND IN THE WRONG LIGHT"),
             Kind::Sick => format!("{many} PLANTS ARE SICK"),
             Kind::Dead => format!("{many} PLANTS HAVE DIED"),
             Kind::Grown => format!("{many} PLANTS ARE FULLY GROWN"),

@@ -156,6 +156,9 @@ const SCENES: &[Scene] = &[
     ("sun_glides3", |g| sunny(g, 0.01), false),
     ("sow_raised", |g| { raised_beds(g); g.play.lens = None; has(g, Tool::Seeds, 0.5); look_from(&mut g.play, v(5.4, LOW, 19.1), v(5.0, 0.0, 18.0)) }, false),
     ("bag_days", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 1, 12); if let Some(b) = &mut g.bag { b.sort_by(Some(By::Days)) } }, false),
+    // At the beginning: some are had, and none of the water systems.
+    ("bag_few", |g| { let mut bag = Bag::default(); bag.go(2); g.bag = Some(bag); }, false),
+    ("bag_none", |g| { let mut bag = Bag::default(); bag.go(11); g.bag = Some(bag); }, false),
     ("bag_pots", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 2, 3); if let Some(b) = &mut g.bag { b.sort_by(Some(By::Place)) } }, false),
     ("bag_all", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 0, 3); if let Some(b) = &mut g.bag { b.sort_by(Some(By::Size)) } }, false),
     ("bag_light", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 1, 12); if let Some(b) = &mut g.bag { b.sort_by(Some(By::Light)) } }, false),
