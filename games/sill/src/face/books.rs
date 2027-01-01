@@ -17,7 +17,6 @@ const TOP: f32 = 40.0;
 const WIDE: f32 = DRAWN_FOR.x - LEFT * 2.0;
 const HIGH: f32 = 640.0;
 /// How large it is: it has to fit on the computer's screen (`scene/seat.rs`).
-#[cfg(test)]
 pub const PAGE: Vec2 = Vec2::new(WIDE, HIGH);
 const GAP: f32 = 8.0;
 const HEAD: f32 = 96.0;
@@ -94,6 +93,8 @@ pub fn build(commands: &mut Commands) {
                         c.spawn((Shows::Order(by), Presses(Click::Sort(Some(by))), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BookSort(by), 13.0, CREAM));
                     }
                 });
+                let node = Node { padding: UiRect::axes(px(14.0), px(6.0)), margin: UiRect { left: px(10.0), bottom: px(6.0), ..default() }, align_self: AlignSelf::FlexStart, border_radius: BorderRadius::all(px(8.0)), ..default() };
+                c.spawn((Shows::BookSellAll, Presses(Click::SellAll), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BookSellAll, 15.0, CREAM));
                 // The lines, and beside them the bar that shows which of them are seen.
                 c.spawn(Node { width: Val::Percent(100.0), column_gap: px(6.0), ..default() }).with_children(|c| {
                     c.spawn(Node { flex_grow: 1.0, ..column(0.0) }).with_children(|c| {
@@ -211,6 +212,8 @@ pub fn light(game: Res<Game>, mut all: Query<(&Presses, &Interaction, &mut Backg
             Click::Tab(i) if *i == book.tab && !book.search.on() => CLAY,
             Click::Sort(Some(by)) if *by == book.sort.by() => CLAY,
             Click::Does if !ready => TROUGH.with_alpha(TROUGH.alpha() * GRAY),
+            Click::SellAll if book.sure || on => CLAY,
+            Click::SellAll => LEAF.with_alpha(0.3),
             Click::Does if on => CLAY,
             // (On the line that is chosen they would not be seen in its colour.)
             Click::Fewer(_) | Click::More(_) if on => LEAF.with_alpha(0.75),

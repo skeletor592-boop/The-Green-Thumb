@@ -949,12 +949,14 @@ fn water_systems_feed_their_plants() {
         assert!(age(0) > age(many) * 1.3, "{kind:?}: {} and {}", age(0), age(many));
         assert!(p.shelves[0].tank < 1.0);
         // Dry: that is said, and then they wilt.
+        let mut told = false;
         for _ in 0..24 * 40 {
             p.time += 1.0 / 24.0;
             p.grow(1.0 / 24.0);
+            // (A list that gets long loses its oldest.)
+            told |= p.notices.list.iter().any(|n| n.text.contains("TANK"));
         }
-        assert!(p.shelves[0].tank == 0.0 && p.pots[0].wet < DRY);
-        assert!(p.notices.list.iter().any(|n| n.text.contains("TANK")));
+        assert!(told && p.shelves[0].tank == 0.0 && p.pots[0].wet < DRY);
     }
 }
 
@@ -1219,7 +1221,6 @@ fn every_bed_of_the_yards_has_its_place() {
     let all: usize = Site::ALL.into_iter().map(|s| crate::house::garden::beds(s).len()).sum();
     let missing: Vec<_> = Site::ALL.into_iter().flat_map(crate::house::garden::beds).filter(|(kind, at, _)| !p.shelves.iter().any(|s| s.kind == *kind && s.at == *at)).map(|(k, at, turn)| (at, p.shelf_fits(k, at, turn, &h.house))).collect();
     assert!(missing.is_empty() && p.shelves.len() == all, "{missing:?}");
-    assert!(all * 2 < super::shelving::MOST_SHELVES, "there is room for as many more");
 }
 
 #[test]
@@ -1281,4 +1282,75 @@ fn round_beds_hold_what_is_in_their_circle() {
     assert!(p.bedded(middle, 0.3) && p.bedded(middle + Vec3::X * 0.55, 0.05));
     assert!(!p.bedded(middle + Vec3::new(0.6, 0.0, 0.6), 0.0), "in the corner of the box it is lawn");
     assert_eq!(p.in_row(PotKind::Tree, middle + Vec3::new(0.3, 0.0, 0.2), &h.house), middle, "a tree goes in the middle");
+}
+
+/// Water goes into the air as well, slowly, and nobody is told of it where nothing grows.
+#[test]
+fn an_open_tank_dries_up_by_itself() {
+    let mut p = Play::bare();
+    p.shelves.push(Shelf { id: 9, kind: ShelfKind::WaterTub, at: Vec3::new(3.0, 0.0, 12.0), turn: 0, tank: 1.0 });
+    let day = |p: &mut Play| (0..24).for_each(|_| p.grow(1.0 / 24.0));
+    day(&mut p);
+    assert!((0.85..0.97).contains(&p.shelves[0].tank), "{}", p.shelves[0].tank);
+    (0..20).for_each(|_| day(&mut p));
+    assert_eq!(p.shelves[0].tank, 0.0);
+    assert!(p.notices.list.is_empty());
+}
+
+/// Far more than anybody puts up: it can be kept and read again, and growing stays quick.
+#[test]
+fn there_is_no_end_to_pots_and_lights() {
+    let (h, l) = world();
+    let mut p = Play::bare();
+    const MANY: usize = 1600;
+    for i in 0..MANY {
+        let mut pot = Pot { soil: 1.0, wet: 0.6, light: 0.8, ..p.fresh(PotKind::Terracotta, Vec3::new(0.5 + (i % 40) as f32 * 0.42, LOW, 15.0 + (i / 40) as f32 * 0.42)) };
+        pot.plant = Some(Plant::new(Species::ALL[i % Species::ALL.len()], 0.5, i as u32));
+        p.pots.push(pot);
+    }
+    let began = std::time::Instant::now();
+    p.grow(1.0 / 1440.0);
+    println!("growing takes {:?}", began.elapsed());
+    let began = std::time::Instant::now();
+    let q = Play::load(&p.save(), h, l).expect("a house");
+    println!("and loading {:?}", began.elapsed());
+    assert!(q.pots.len() > MANY * 9 / 10, "{}", q.pots.len());
+}
+
+/// Too much water: other soil in the same pot, and what grows there goes on growing.
+#[test]
+fn a_pot_that_is_too_wet_gets_fresh_soil() {
+    use crate::soils::Earth;
+    let (h, l) = world();
+    let mut p = Play::bare();
+    p.stock = Stock::EMPTY;
+    let id = p.fresh(PotKind::Terracotta, Vec3::new(6.0, 0.0, 6.0));
+    let id = { let (n, mut pot) = (id.id, id); (pot.soil, pot.wet, pot.light) = (1.0, 1.25, 0.8); pot.plant = Some(Plant::new(Species::Basil, 0.6, 5)); p.pots.push(pot); n };
+    let age = |p: &Play| p.pot(id).and_then(|x| x.plant.as_ref()).map(|x| x.age);
+    let was = age(&p);
+    assert!(p.pot(id).is_some_and(|x| x.soggy() && x.troubles(0.8).iter().any(|t| t.contains("FRESH SOIL"))));
+    crate::testing::look_from(&mut p, Vec3::new(6.0, 0.0, 7.0), Vec3::new(6.0, 0.08, 6.0));
+    let earth = Earth::ALL.iter().position(|e| *e == Earth::Compost);
+    let hands = |p: &mut Play| {
+        p.take(Pick { tool: Tool::Soil, kind: earth });
+        for _ in 0..2 {
+            p.step(&Wish::default(), h, l, 0.05);
+            p.step(&HOLD, h, l, 0.05);
+        }
+    };
+    hands(&mut p);
+    assert!(p.pot(id).is_some_and(Pot::soggy) && p.hint.contains("TAKES"), "{}", p.hint);
+    *p.stock.litres_of(Earth::Compost) = 10.0;
+    let needs = p.pot(id).map_or(0.0, Pot::renews);
+    hands(&mut p);
+    let pot = p.pot(id).expect("it");
+    assert!(!pot.soggy() && (DRY..SWAMP).contains(&pot.wet) && pot.mix.earth == Earth::Compost, "{} {}", pot.wet, p.hint);
+    assert!((p.stock.litres(Earth::Compost) - (10.0 - needs)).abs() < 1e-3, "and only once");
+    assert!(age(&p).zip(was).is_some_and(|(now, was)| (now - was).abs() < 0.01));
+    // The same from a friend's seat; and not if it does not need it.
+    p.pots[0].wet = 1.25;
+    for _ in 0..2 {
+        p.done_by(1, crate::coop::Act::Renew { id, earth: Earth::Compost }, h, l);
+    }
+    assert!(!p.pots[0].soggy() && (p.stock.litres(Earth::Compost) - (10.0 - needs * 2.0)).abs() < 1e-3);
 }

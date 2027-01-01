@@ -224,6 +224,25 @@ const SCENES: &[Scene] = &[
     ("fridge", |g| { lights(g, 19.0, Fitting::Fridge); look_from(&mut g.play, v(11.9, 0.0, 7.7), v(12.4, 0.95, 9.4)); }, false),
     ("fridge_shut", |g| { lights(g, 13.0, Fitting::Bath); look_from(&mut g.play, v(11.9, 0.0, 7.7), v(12.4, 0.95, 9.4)); }, false),
     ("night", |g| { g.play.time = 4.9; g.play.tally = crate::play::Tally { since: 3.3, harvests: 4, sown: 6, grown: 3, died: 1, earned: 86, spent: 41, litres: 23.4 }; g.play.night = Some(crate::play::Night { number: 1, who: 0, at: g.play.feet, gone: 1.2, tally: None }); }, false),
+    ("menu_large", |g| { (g.paused, g.page) = (true, Page::Interface); g.row = g.rows().len() - 1; g.settings.ui_size = 1.3 }, false),
+    ("pause_large", |g| { (g.paused, g.page, g.begun) = (true, Page::Main, true); g.settings.ui_size = 1.3 }, false),
+    ("dressing_large", |g| { dressing(g, Row::Wear(crate::outfit::Part::Hat), 5); g.settings.ui_size = 1.3 }, false),
+    ("shop_large", |g| { g.settings.ui_size = 1.3; reads(g, Book::Computer, 2, 11) }, false),
+    ("bag_large", |g| { g.settings.ui_size = 1.3; g.play.stock = Stock::plenty(); opens_bag(g, 1, 12) }, false),
+    ("sell_all", |g| { g.play.stock.goods[0] = 3; g.play.stock.goods[1] = 5; reads(g, Book::Computer, 0, 0) }, false),
+    ("too_wet", |g| { grown_house(g); let pot = &mut g.play.pots[2]; (pot.wet, pot.soil) = (1.25, 1.0); has(g, Tool::Soil, 0.0); *g.play.stock.litres_of(Earth::ALL[0]) = 20.0; look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2)) }, false),
+    ("many_lamps", many_lamps, false),
+    ("dressing", |g| dressing(g, Row::Wear(crate::outfit::Part::Shirt), 0), false),
+    ("dressing_hair", |g| dressing(g, Row::Wear(crate::outfit::Part::Hair), 3), false),
+    ("dressing_title", |g| { dressing(g, Row::Wear(crate::outfit::Part::Hat), 8); g.settings.ui_size = 1.3; g.settings.picture.view = 110.0 }, false),
+    ("people_styles", people_styles, false),
+    ("roof_cabin", |g| at_cabin(g, 11.0, v(10.9, 1.7, 8.9), v(9.4, 3.3, 5.6)), false),
+    ("roof_cabin_low", |g| at_cabin(g, 11.0, v(9.9, 1.6, 3.0), v(9.1, 4.0, 2.2)), false),
+    ("roof_cabin_back", |g| at_cabin(g, 11.0, v(-2.4, 1.7, -2.2), v(0.0, 3.4, 1.0)), false),
+    ("roof_cabin_eave", |g| at_cabin(g, 11.0, v(-1.5, 1.6, 7.6), v(0.4, 3.0, 6.2)), false),
+    ("bag_type", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 1, 0); if let Some(b) = &mut g.bag { for _ in 0..3 { b.sort_by(Some(By::Kind)) } } }, false),
+    ("shop_type", |g| { reads(g, Book::Computer, 1, 0); if let Some(b) = &mut g.book { for _ in 0..4 { b.sort_by(Some(By::Kind)) } } }, false),
+    ("crowded", |g| crowded(g, 200), false),
     ("ui_page", |g| { g.saves = some_saves(); g.title = None; (g.paused, g.page, g.row, g.drop) = (true, Page::Interface, 2, Some((Row::Tips, 1))) }, false),
     ("ui_bare", |g| { (g.settings.keys_listed, g.settings.tips) = (false, crate::settings::Tips::On); look_from(&mut g.play, v(1.2, 0.0, 4.86), v(0.42, 0.25, 4.62)) }, false),
     ("ui_us", |g| { g.settings.units = crate::units::Units::Us; reads(g, Book::Computer, 10, 1) }, false),
@@ -733,6 +752,52 @@ fn raised_beds(g: &mut Game) {
     }
     g.play.rebuild();
     from_outside(g, v(3.0, 1.9, 23.0), v(6.0, 0.2, 18.0));
+}
+
+/// A wall full of grow lights in the evening, every one of which has to light what is under it.
+fn many_lamps(g: &mut Game) {
+    has(g, Tool::Hands, 0.0);
+    g.play.pots.clear();
+    g.play.lamps.clear();
+    g.play.time = 2.0 + 21.0 / 24.0;
+    for i in 0..24 {
+        let at = v(0.6 + (i % 6) as f32 * 0.8, 0.9 + (i / 6) as f32 * 0.5, 4.21);
+        g.play.shelves.push(Shelf { id: 800 + i, kind: ShelfKind::LampStrip, at, turn: 0, tank: 0.0 });
+    }
+    g.play.rebuild();
+    from_outside(g, v(2.6, 1.6, 8.0), v(2.5, 1.25, 4.2));
+}
+
+/// The page where one is dressed, at a row of it.
+fn dressing(g: &mut Game, row: Row, seed: u32) {
+    g.title = None;
+    g.settings.outfit = if seed == 0 { crate::outfit::Outfit::default() } else { crate::outfit::Outfit::rolled(seed) };
+    (g.paused, g.page) = (true, Page::Character);
+    g.row = g.rows().iter().position(|r| *r == row).unwrap_or(0);
+}
+
+/// Three friends who are dressed differently, in a row on the lawn.
+fn people_styles(g: &mut Game) {
+    has(g, Tool::Hands, 0.0);
+    g.play.time = 2.0 + 11.0 / 24.0;
+    from_outside(g, v(6.5, 1.55, 20.4), v(6.5, 1.0, 17.8));
+    g.play.others = (1..4u8).map(|seat| {
+        let body = Body { feet: v(4.9 + seat as f32 * 0.8, LOW, 17.8), yaw: PI, pitch: 0.0, tool: Tool::Hands, outfit: crate::outfit::Outfit::rolled(seat as u32 * 5), ..g.play.body() };
+        Person { seat, name: format!("FRIEND {seat}"), body, holds: None }
+    }).collect();
+}
+
+/// As many pots with plants as there may be, all over the yard.
+fn crowded(g: &mut Game, many: usize) {
+    has(g, Tool::Hands, 0.0);
+    g.play.pots.clear();
+    g.play.time = 2.0 + 11.0 / 24.0;
+    for i in 0..many {
+        let mut pot = g.play.fresh(PotKind::Terracotta, v(0.5 + (i % 40) as f32 * 0.42, LOW, 15.0 + (i / 40) as f32 * 0.42));
+        (pot.soil, pot.wet, pot.light, pot.plant) = (1.0, 0.6, 1.0, Some(Plant::new(Species::ALL[i * 7 % Species::ALL.len()], 1.0, i as u32)));
+        g.play.pots.push(pot);
+    }
+    from_outside(g, v(-1.0, 2.6, 27.0), v(9.0, 0.0, 19.0));
 }
 
 /// Trees that were planted out, from a sapling in its pot to a whole one.

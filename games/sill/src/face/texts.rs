@@ -46,7 +46,7 @@ pub fn say(says: Says, g: &Game) -> String {
             let plant = pot.and_then(|x| x.plant.as_ref());
             let key = match plant {
                 Some(x) if x.dead => Do::Remove,
-                Some(x) if x.age >= 1.0 && x.species.def().harvest.is_some() && !(p.tool == Tool::Care && pot.is_some_and(|pot| pot.takes_cure(Cure::ALL[p.cure_kind]).is_ok())) => Do::Harvest,
+                Some(x) if x.age >= 1.0 && x.species.def().harvest.is_some() && !pot.is_some_and(|pot| p.tool == Tool::Care && pot.takes_cure(Cure::ALL[p.cure_kind]).is_ok() || p.tool == Tool::Soil && pot.soggy()) => Do::Harvest,
                 _ if pot.is_some() || p.thing.is_some() || p.aim_shelf.is_some() && p.tool == Tool::Hands || p.tool == Tool::Water && p.aimed_system().is_some() || p.ghost.is_some_and(|x| x.fits) || p.shelf_ghost.is_some_and(|x| x.fits) => Do::Use,
                 _ => return p.hint.clone(),
             };
@@ -129,6 +129,7 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::Chapter => p.tale.chapter().title.into(),
         Says::Goal => p.tale.says(),
         Says::MenuNote if g.page != Page::Main => match g.page {
+            Page::Character => "FRIENDS SEE YOU LIKE THIS IN CO-OP",
             Page::Modes => match g.rows().get(g.row) {
                 Some(Row::Begin(mode)) => mode.about(),
                 _ => "",
@@ -249,7 +250,8 @@ fn of_book(says: Says, g: &Game, b: &Reading) -> String {
         Says::BookMoreOf => "+".into(),
         Says::BookWant(i) => line_at(i).filter(|l| !matches!(l, Line::Item(item) if item.once())).and_then(|l| b.steps(l, p, cart)).map_or(String::new(), |n| n.to_string()),
         Says::BookSaid => b.said.clone(),
-        Says::BookSorts => format!("[{}]  SORT BY", if g.pad { label(GamepadButton::West) } else { "R" }),
+        Says::BookSellAll => b.sells_all(p).map_or(String::new(), |(dollars, _)| format!("[{}]  {} FOR ${dollars}", if g.pad { label(GamepadButton::West) } else { "R" }, if b.sure { "YES, SELL ALL" } else { "SELL ALL" })),
+        Says::BookSorts => format!("[{}]  SORT", if g.pad { label(GamepadButton::West) } else { "R" }),
         Says::BookSort(by) => b.sort.says(by).into(),
         _ => String::new(),
     }

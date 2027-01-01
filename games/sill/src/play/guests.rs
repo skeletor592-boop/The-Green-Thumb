@@ -1,6 +1,6 @@
 //! Several people in one house, as far as the rules go: what somebody at another seat does to it.
 
-use super::{BRIMFUL, Body, FRESH_EARTH, Item, MOST_POTS, Play, Plant, Pot, SOIL_FOR_SEED, Tool};
+use super::{BRIMFUL, Body, FRESH_EARTH, Item, Play, Plant, Pot, SOIL_FOR_SEED, Tool};
 use crate::{coop::{Act, SEAT_SHIFT}, foods::Fed, house::House, light::Light, plants::PotKind, soils::Mix};
 use glam::Vec3;
 
@@ -19,7 +19,7 @@ impl Play {
     }
 
     pub fn body(&self) -> Body {
-        Body { feet: self.feet, yaw: self.yaw, pitch: self.pitch, crouched: self.crouched > 0.5, tool: if self.carried.is_some() { Tool::Hands } else { self.tool }, kind: self.kind_in_hand() as u8, pours: self.pours, can: self.can, typing: self.typing, deed: self.deed, deeds: self.deeds, onto: self.onto, turn: self.carried.as_ref().map_or(0.0, |c| c.pot.turn) }
+        Body { feet: self.feet, yaw: self.yaw, pitch: self.pitch, crouched: self.crouched > 0.5, tool: if self.carried.is_some() { Tool::Hands } else { self.tool }, kind: self.kind_in_hand() as u8, pours: self.pours, can: self.can, typing: self.typing, deed: self.deed, deeds: self.deeds, onto: self.onto, turn: self.carried.as_ref().map_or(0.0, |c| c.pot.turn), outfit: self.outfit }
     }
 
     /// Which can, soil, seeds or fertilizer is in the hand, by its place among all. 0 for anything else.
@@ -58,7 +58,7 @@ impl Play {
         let part = |x: f32| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 };
         match act {
             Act::Put { id, kind, at, turn } => {
-                if id >> SEAT_SHIFT == seat as u32 && !taken(self, id) && kind != PotKind::Tree && self.pots.len() < MOST_POTS && let Some(at) = self.fits(kind, at, house).ok().filter(|to| to.distance(at) < NEAR) && self.stock.take(Item::Pot(kind)) {
+                if id >> SEAT_SHIFT == seat as u32 && !taken(self, id) && kind != PotKind::Tree && let Some(at) = self.fits(kind, at, house).ok().filter(|to| to.distance(at) < NEAR) && self.stock.take(Item::Pot(kind)) {
                     let (soil, wet) = if kind.rooted() { (1.0, FRESH_EARTH) } else { (0.0, 0.0) };
                     self.stand(Pot { id, kind, at, turn, soil, mix: Mix::default(), wet, plant: None, fed: None, light: 0.0, toward: Vec3::Z }, house, light);
                 }
@@ -69,6 +69,14 @@ impl Play {
                     let by = part(by).min(missing).min(*all / p.kind.litres());
                     *all = (*all - by * p.kind.litres()).max(0.0);
                     p.fill(earth, by);
+                }
+            }
+            Act::Renew { id, earth } => {
+                if let Some(p) = self.pots.iter_mut().find(|p| p.id == id) && p.soggy() && earth != crate::soils::Earth::Perlite && self.stock.litres(earth) >= p.renews() {
+                    let needs = p.renews();
+                    let all = self.stock.litres_of(earth);
+                    *all = (*all - needs).max(0.0);
+                    p.renew(earth);
                 }
             }
             Act::Water { id, by } => {
@@ -146,7 +154,7 @@ impl Play {
                 }
             }
             Act::RestorePot(pot) => {
-                if !taken(self, pot.id) && self.pots.len() < MOST_POTS && let Some(at) = self.fits(pot.kind, pot.at, house).ok().filter(|to| to.distance(pot.at) < NEAR) && self.stock.take(Item::Pot(pot.kind)) {
+                if !taken(self, pot.id) && let Some(at) = self.fits(pot.kind, pot.at, house).ok().filter(|to| to.distance(pot.at) < NEAR) && self.stock.take(Item::Pot(pot.kind)) {
                     self.stand(Pot { at, soil: part(pot.soil), mix: pot.mix.sane(), fed: pot.fed.and_then(Fed::sane), wet: pot.wet.clamp(0.0, BRIMFUL), ..pot }, house, light);
                 }
             }

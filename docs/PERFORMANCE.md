@@ -127,6 +127,15 @@ the next ones were asked for before it. And a step has to be large enough to be 
 
 **Low settings must be cheaper.** Gapworks' LOW put MSAA on. Look at what each step really does.
 
+**What there can be any number of has to be small.** A grown plant of The Green Thumb weighed about 3 MB, and a thousand of
+them ran a machine with 16 GB out of memory. Its meshes now live on the graphics card alone (`RenderAssetUsages::RENDER_WORLD`)
+and are packed (`scene.rs`, `packed`). Do not pack the places of such a mesh with Bevy 0.20.1: it forgets their size on the way
+to the card and draws nothing, without a word in the log. Memory that fell by a lot is a reason to look at the picture.
+
+**Do not draw a whole room again because one number in it changed.** The Green Thumb drew three storage rooms anew at
+every harvest, up to 430,000 points in one frame, and it was felt as a stutter. Now what lies together is a part of its own
+(`sill/src/scene/stores.rs`, `Part`), one is drawn in a frame, and the slow ones only when somebody is near.
+
 **Meshes** are mostly given to the graphics card and gone from memory: asking one for its
 vertices then panics. Count on `RenderAssetUsages`.
 

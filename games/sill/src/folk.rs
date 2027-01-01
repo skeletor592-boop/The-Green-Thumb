@@ -1,6 +1,6 @@
-//! What the others in the house look like: a gardener with a straw hat, in pieces that move.
+//! What the others in the house look like: a gardener dressed as they like, in pieces that move.
 
-use crate::{plants::Pile, shape::{Look, Shape, hex}};
+use crate::{outfit::{Dye, Face, Hair, Hat, Outfit}, plants::Pile, shape::{Dice, Look, Shape, curve, hex}};
 use glam::{Vec2, Vec3};
 
 /// A piece, which turns about its own origin.
@@ -33,14 +33,12 @@ impl Piece {
 /// The hand, from the shoulder of a hanging arm.
 pub const HAND: Vec3 = Vec3::new(0.0, -0.56, -0.05);
 
-/// What each seat wears: shirt, apron and trousers. Seat nought is the host.
-const CLOTHES: [[u32; 3]; 4] = [[0x4f7f6a, 0xc9a46a, 0x3c4a5c], [0xa84f3a, 0x5b6b4a, 0x4a4038], [0x3f6a9a, 0xd8cdb4, 0x54493c], [0xc9973a, 0x6a4a5e, 0x36423c]];
-const SKIN: [u32; 4] = [0xc98f6c, 0x8a5a3c, 0xe0b090, 0xa9714c];
-const HAIR: [u32; 4] = [0x3a2a1e, 0x1c1614, 0x8a5a30, 0x2a211c];
+/// What is behind the name of each seat. Seat nought is the host.
+const SEATS: [u32; 4] = [0x4f7f6a, 0xa84f3a, 0x3f6a9a, 0xc9973a];
 
 /// The colour of a seat, for a name over a head.
 pub fn colour(seat: u8) -> Vec3 {
-    hex(CLOTHES[seat as usize % CLOTHES.len()][0])
+    hex(SEATS[seat as usize % SEATS.len()])
 }
 
 /// Thinner from front to back than it is wide.
@@ -63,11 +61,10 @@ fn add(pile: &mut Pile, look: Look, s: Shape) {
     pile.entry(look).or_default().join(s);
 }
 
-/// One piece of whoever has that seat.
-pub fn piece(which: Piece, seat: u8) -> Pile {
+/// One piece of somebody who is dressed so.
+pub fn piece(which: Piece, o: &Outfit) -> Pile {
     let v = Vec3::new;
-    let i = seat as usize % CLOTHES.len();
-    let ([shirt, apron, trousers], skin, hair) = (CLOTHES[i].map(hex), hex(SKIN[i]), hex(HAIR[i]));
+    let (shirt, trousers, skin, hair) = (hex(o.shirt.colour()), hex(o.trousers.colour()), hex(o.skin.colour()), hex(o.hair_colour.colour()));
     let mut out = Pile::new();
     match which {
         Piece::Trunk => {
@@ -78,6 +75,7 @@ pub fn piece(which: Piece, seat: u8) -> Pile {
             chest.lathe(Vec3::ZERO, &[(0.176, 0.03), (0.168, 0.07), (0.158, 0.13), (0.16, 0.24), (0.19, 0.38), (0.2, 0.46), (0.185, 0.52), (0.13, 0.56), (0.07, 0.585), (0.062, 0.6)], shirt, 36);
             add(&mut out, Look::Cloth, flat(chest, 0.64));
             // The apron, a little before the shirt, and the strap about the neck.
+            let Some(apron) = o.apron.map(|d| hex(d.colour())) else { return out };
             let mut front = Shape::default();
             let wide = |y: f32| if y > 0.2 { 0.1 } else { 0.15 };
             for k in 0..12 {
@@ -117,15 +115,9 @@ pub fn piece(which: Piece, seat: u8) -> Pile {
             }
             face.tube(&[v(-0.024, 0.073, -0.093), v(0.0, 0.066, -0.1), v(0.024, 0.073, -0.093)], 6, None, |_| 0.0035, |_| hex(0x8a4038));
             add(&mut out, Look::Paint, face);
-            let mut back = Shape::default();
-            back.ball(Vec3::ZERO, 0.097, hair, 24, 1.0);
-            along(v(0.0, 0.135, 0.014), v(0.96, 1.2, 1.0), &mut back);
-            add(&mut out, Look::Cloth, back);
-            // Straw, with a band in the colour of the shirt.
-            let mut hat = Shape::default();
-            hat.lathe(v(0.0, 0.185, 0.0), &[(0.095, 0.0), (0.16, -0.004), (0.205, -0.016), (0.208, -0.012), (0.16, 0.003), (0.108, 0.008), (0.102, 0.05), (0.09, 0.085), (0.06, 0.1), (0.0, 0.104)], hex(0xd9b978), 40);
-            hat.lathe(v(0.0, 0.185, 0.0), &[(0.1095, 0.008), (0.1065, 0.034)], shirt, 40);
-            add(&mut out, Look::Cloth, hat);
+            on_the_face(&mut out, o.face, hair);
+            hair_of(&mut out, o.hair, hair);
+            hat_of(&mut out, o.hat, hex(o.hat_colour.colour()));
         }
         Piece::ArmLeft | Piece::ArmRight => {
             let mut sleeve = Shape::default();
@@ -142,27 +134,168 @@ pub fn piece(which: Piece, seat: u8) -> Pile {
             let mut leg = Shape::default();
             leg.tube(&[v(0.0, 0.02, 0.0), v(0.0, -0.2, -0.004), v(0.0, -0.42, -0.008), v(0.0, -0.62, 0.004), v(0.0, -0.76, 0.01)], 18, None, |t| 0.082 - 0.022 * t, |_| trousers);
             add(&mut out, Look::Cloth, leg);
-            let boot = hex(0x4a6a3c);
+            let boot = hex(o.boots.colour());
             let mut boots = Shape::default();
             boots.lathe(v(0.0, -0.88, 0.01), &[(0.05, 0.03), (0.056, 0.1), (0.066, 0.26), (0.07, 0.262), (0.07, 0.25)], boot, 20);
             boots.block(v(-0.048, -0.878, -0.15), v(0.048, -0.80, 0.065), boot, 0.035, true);
-            boots.block(v(-0.05, -0.88, -0.153), v(0.05, -0.862, 0.068), hex(0x2c3a24), 0.004, false);
+            boots.block(v(-0.05, -0.88, -0.153), v(0.05, -0.862, 0.068), boot * 0.5, 0.004, false);
             add(&mut out, Look::Glaze, boots);
         }
     }
     out
 }
 
+/// A ball drawn out to another shape.
+fn lump(at: Vec3, by: Vec3, colour: Vec3) -> Shape {
+    let mut s = Shape::default();
+    s.ball(Vec3::ZERO, 1.0, colour, 22, 1.0);
+    for (p, n) in s.pos.iter_mut().zip(&mut s.nor) {
+        *p = (Vec3::from_array(*p) * by + at).to_array();
+        *n = (Vec3::from_array(*n) / by).normalize_or(Vec3::Y).to_array();
+    }
+    s
+}
+
+/// How hair shines on the face of somebody, and glass.
+fn on_the_face(out: &mut Pile, face: Face, hair: Vec3) {
+    let v = Vec3::new;
+    let (mut skin_deep, mut glass) = (Shape::default(), Shape::default());
+    if face == Face::Freckles {
+        let mut dice = Dice::new(41);
+        for i in 0..16 {
+            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
+            let at = v(side * (0.018 + dice.roll() * 0.036), 0.098 + dice.roll() * 0.024, 0.0);
+            // (As far out as the skull is there.)
+            let out = (1.0 - (at.x / 0.0846).powi(2) - ((at.y - 0.125) / 0.1178).powi(2)).max(0.0).sqrt() * 0.0966 + 0.012;
+            skin_deep.ball(at.with_z(-out), 0.0021, hex(0x8a4a2a), 6, 1.0);
+        }
+    }
+    if matches!(face, Face::Glasses | Face::Sunglasses | Face::BeardAndGlasses) {
+        let rim = hex(0x26221f);
+        for side in [-1.0, 1.0] {
+            let middle = v(side * 0.034, 0.136, -0.113);
+            let ring: Vec<Vec3> = (0..=20).map(|i| (i as f32 / 20.0 * std::f32::consts::TAU).sin_cos()).map(|(s, c)| middle + v(c * 0.024, s * 0.02, side * c * 0.006)).collect();
+            glass.tube(&ring, 6, None, |_| 0.0022, |_| rim);
+            glass.tube(&[v(side * 0.058, 0.14, -0.107), v(side * 0.084, 0.142, -0.06), v(side * 0.09, 0.138, 0.0)], 6, None, |_| 0.002, |_| rim);
+            if face == Face::Sunglasses {
+                glass.join(lump(middle, v(0.0235, 0.0195, 0.003), hex(0x15181c)));
+            }
+        }
+        glass.tube(&[v(-0.011, 0.139, -0.115), v(0.0, 0.142, -0.119), v(0.011, 0.139, -0.115)], 6, None, |_| 0.002, |_| rim);
+    }
+    if matches!(face, Face::Beard | Face::BeardAndGlasses) {
+        let mut beard = lump(v(0.0, 0.056, -0.028), v(0.076, 0.07, 0.08), hair);
+        beard.join(lump(v(0.0, 0.01, -0.06), v(0.045, 0.045, 0.04), hair));
+        add(out, Look::Cloth, beard);
+        skin_deep.tube(&[v(-0.02, 0.071, -0.105), v(0.0, 0.066, -0.109), v(0.02, 0.071, -0.105)], 6, None, |_| 0.0035, |_| hex(0x8a4038));
+    }
+    if face == Face::Moustache {
+        let mut under = Shape::default();
+        for side in [-1.0, 1.0] {
+            under.tube(&[v(0.0, 0.088, -0.106), v(side * 0.018, 0.088, -0.106), v(side * 0.036, 0.079, -0.097), v(side * 0.045, 0.084, -0.088)], 8, None, |t| 0.0078 * (1.0 - t * 0.75), |_| hair);
+        }
+        add(out, Look::Cloth, under);
+    }
+    for (look, s) in [(Look::Paint, skin_deep), (Look::Glaze, glass)] {
+        if !s.is_empty() {
+            add(out, look, s);
+        }
+    }
+}
+
+fn hair_of(out: &mut Pile, kind: Hair, colour: Vec3) {
+    let v = Vec3::new;
+    if kind == Hair::None {
+        return;
+    }
+    // What covers the head, and ends over the brow.
+    let mut s = lump(v(0.0, 0.147, 0.016), v(0.0935, 0.112, 0.1), colour);
+    match kind {
+        Hair::None | Hair::Short => {}
+        Hair::Curly => {
+            let mut dice = Dice::new(7);
+            const CURLS: usize = 90;
+            for i in 0..CURLS {
+                // All over but the face, evenly.
+                let (up, turn) = (1.0 - 1.45 * (i as f32 + 0.5) / CURLS as f32, i as f32 * 2.4);
+                let level = (1.0 - up * up).max(0.0).sqrt();
+                let way = v(turn.cos() * level, up, turn.sin() * level);
+                if way.z < -0.3 && up < 0.55 {
+                    continue;
+                }
+                s.ball(v(0.0, 0.145, 0.018) + way * v(0.097, 0.112, 0.1), 0.019 + dice.roll() * 0.007, colour * (0.88 + dice.roll() * 0.24), 9, 1.0);
+            }
+        }
+        Hair::Long => s.join(lump(v(0.0, 0.04, 0.05), v(0.096, 0.17, 0.062), colour)),
+        Hair::Bob => s.join(lump(v(0.0, 0.095, 0.026), v(0.108, 0.1, 0.088), colour)),
+        Hair::Ponytail => {
+            s.tube(&curve(&[v(0.0, 0.17, 0.1), v(0.0, 0.178, 0.145), v(0.0, 0.1, 0.17), v(0.0, -0.03, 0.15)], 6), 12, None, |t| 0.014 + 0.018 * (t * 3.0).sin().max(0.0) * (1.0 - t * 0.4), |_| colour);
+            s.ball(v(0.0, 0.173, 0.118), 0.019, colour * 0.6, 12, 1.0);
+        }
+        Hair::Pigtails => for side in [-1.0, 1.0] {
+            s.tube(&curve(&[v(side * 0.085, 0.115, 0.03), v(side * 0.118, 0.1, 0.03), v(side * 0.125, 0.02, 0.01), v(side * 0.11, -0.07, -0.01)], 6), 12, None, |t| 0.012 + 0.014 * (t * 3.0).sin().max(0.0), |_| colour);
+            s.ball(v(side * 0.103, 0.108, 0.03), 0.016, colour * 0.6, 12, 1.0);
+        },
+        Hair::Bun => s.join(lump(v(0.0, 0.135, 0.125), v(0.046, 0.044, 0.038), colour)),
+    }
+    add(out, Look::Cloth, s);
+}
+
+fn hat_of(out: &mut Pile, kind: Hat, colour: Vec3) {
+    let v = Vec3::new;
+    let on = v(0.0, 0.185, 0.0);
+    let mut s = Shape::default();
+    match kind {
+        Hat::None => return,
+        Hat::Straw => {
+            // With a band in the colour that was chosen.
+            s.lathe(on, &[(0.095, 0.0), (0.16, -0.004), (0.205, -0.016), (0.208, -0.012), (0.16, 0.003), (0.108, 0.008), (0.104, 0.05), (0.092, 0.085), (0.062, 0.1), (0.0, 0.104)], hex(0xd9b978), 40);
+            s.lathe(on, &[(0.1105, 0.008), (0.1085, 0.034)], colour, 40);
+        }
+        Hat::Cap => {
+            s.lathe(on, &[(0.1, -0.012), (0.1075, -0.008), (0.107, 0.025), (0.094, 0.06), (0.062, 0.084), (0.0, 0.092)], colour, 32);
+            s.ball(on + Vec3::Y * 0.092, 0.008, colour * 0.7, 10, 0.7);
+            s.join(lump(v(0.0, 0.18, -0.115), v(0.083, 0.008, 0.075), colour * 0.8));
+        }
+        Hat::Beanie => {
+            s.lathe(on, &[(0.1, -0.022), (0.111, -0.018), (0.112, 0.016), (0.107, 0.021), (0.104, 0.05), (0.086, 0.085), (0.048, 0.105), (0.0, 0.11)], colour, 32);
+            s.ball(on + Vec3::Y * 0.122, 0.026, colour.lerp(Vec3::ONE, 0.5), 14, 1.0);
+        }
+        Hat::Bucket => {
+            s.lathe(on, &[(0.1, -0.006), (0.15, -0.045), (0.154, -0.042), (0.112, 0.004), (0.104, 0.06), (0.096, 0.074), (0.0, 0.078)], colour, 36);
+        }
+        Hat::Flowers => {
+            const FLOWERS: usize = 11;
+            let ring: Vec<Vec3> = (0..=32).map(|i| (i as f32 / 32.0 * std::f32::consts::TAU).sin_cos()).map(|(s, c)| v(c * 0.101, 0.192, s * 0.108 + 0.004)).collect();
+            s.tube(&ring, 8, None, |_| 0.007, |_| hex(0x4f7a3a));
+            for i in 0..FLOWERS {
+                let (sin, cos) = (i as f32 / FLOWERS as f32 * std::f32::consts::TAU).sin_cos();
+                let (at, way) = (v(cos * 0.107, 0.196, sin * 0.114 + 0.004), v(cos, 0.25, sin).normalize());
+                let side = way.any_orthonormal_vector();
+                let petals = if i % 3 == 1 { hex(Dye::White.colour()) } else { colour };
+                for k in 0..5 {
+                    let (sin, cos) = (k as f32 / 5.0 * std::f32::consts::TAU).sin_cos();
+                    s.ball(at + (side * cos + way.cross(side) * sin) * 0.0125, 0.0095, petals, 8, 0.8);
+                }
+                s.ball(at + way * 0.005, 0.0075, hex(Dye::Yellow.colour()), 8, 1.0);
+            }
+        }
+    }
+    add(out, Look::Cloth, s);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::outfit::Part;
 
     #[test]
     fn everybody_is_whole_and_stands_on_the_floor() {
-        for seat in 0..4 {
+        // Everything there is to choose, one after another.
+        for o in Part::ALL.into_iter().flat_map(|part| (0..part.many()).filter_map(move |i| Outfit::default().with(part, i))) {
             let mut low = f32::MAX;
             for which in Piece::ALL {
-                for shape in piece(which, seat).values() {
+                for shape in piece(which, &o).values() {
                     let n = shape.pos.len();
                     assert!(n > 0 && [shape.nor.len(), shape.uv.len(), shape.tan.len(), shape.col.len()] == [n; 4]);
                     assert!(shape.idx.iter().all(|i| (*i as usize) < n) && shape.pos.iter().flatten().all(|x| x.is_finite()));

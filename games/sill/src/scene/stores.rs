@@ -15,7 +15,7 @@ use crate::{
     shelves::{Family, Glow, ShelfKind},
     stock::{CLEARED, Item, OPENS, Stock},
 };
-use bevy::{light::{NotShadowCaster, NotShadowReceiver}, platform::collections::HashMap, prelude::*};
+use bevy::{light::{NotShadowCaster, NotShadowReceiver}, platform::collections::{HashMap, HashSet}, prelude::*};
 use std::f32::consts::FRAC_PI_2;
 
 const CARDBOARD: u32 = 0xb58a58;
@@ -34,9 +34,9 @@ pub struct InUse;
 /// What shines on a grow light, and changes with its timer.
 #[derive(Component)]
 pub struct Shine;
-/// One of the few lights there are for all the grow lights.
+/// What a grow light throws on all that is under it: one for each of them.
 #[derive(Component)]
-pub struct GrowSpot(usize);
+pub struct GrowSpot;
 /// Where a shelf would go.
 #[derive(Component)]
 pub struct ShelfGhostOf(ShelfKind);
@@ -47,10 +47,10 @@ pub struct Parcelled(u32, Site);
 pub struct Flap(u32, f32);
 /// What lies on the racks.
 #[derive(Component)]
-pub struct Lying;
+pub struct Lying(Part);
 
-/// Lights that shine at once. The nearest have them, and the rest only glow.
-const SPOTS: usize = 6;
+/// Metres further than it helps plants that the light of a lamp is seen. (Short, for there can be any number of them.)
+const SPILLS: f32 = 1.2;
 /// In lumens.
 const GROW_LUMENS: f32 = 90_000.0;
 
@@ -69,10 +69,6 @@ pub fn build(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home
     for kind in ShelfKind::ALL {
         let root = commands.spawn((ShelfGhostOf(kind), Transform::default(), Visibility::Hidden)).id();
         super::outline(commands, meshes, kit, root, kind.pile(0));
-    }
-    for i in 0..SPOTS {
-        let light = SpotLight { color: Color::srgb(1.0, 0.78, 0.95), intensity: GROW_LUMENS, range: 3.2, radius: 0.1, inner_angle: 0.5, outer_angle: 1.25, shadow_maps_enabled: false, ..default() };
-        commands.spawn((GrowSpot(i), light, Transform::default(), Visibility::Hidden));
     }
     for screen in &home.house.screens {
         shop_window(commands, meshes, kit, screen.clone(), places);
@@ -111,8 +107,9 @@ fn shop_window(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, mu
 
 /// Shelves and lights that have been put up.
 pub fn shelves(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, places: Res<Places>, mut fitted: ResMut<Fitted>, mut meshes: ResMut<Assets<Mesh>>) {
+    let ids: HashSet<u32> = game.play.shelves.iter().map(|s| s.id).collect();
     fitted.0.retain(|id, root| {
-        let there = !game.fresh && game.play.shelves.iter().any(|s| s.id == *id);
+        let there = !game.fresh && ids.contains(id);
         if !there {
             commands.entity(*root).despawn();
         }
@@ -125,13 +122,17 @@ pub fn shelves(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Re
             if let Some(shine) = s.kind.shine(s.turn) {
                 commands.spawn((Shine, Mesh3d(meshes.add(mesh(shine))), MeshMaterial3d(kit.grow_off.clone()), Transform::default(), NotShadowCaster, NotShadowReceiver, ChildOf(root)));
             }
+            if let Some(glow) = s.glow() {
+                let light = SpotLight { color: Color::srgb(1.0, 0.78, 0.95), intensity: GROW_LUMENS, range: glow.reach + SPILLS, radius: 0.1, inner_angle: 0.5, outer_angle: 1.25, shadow_maps_enabled: false, ..default() };
+                commands.spawn((GrowSpot, light, Transform::from_translation(glow.at - s.at - Vec3::Y * 0.02).looking_to(Vec3::NEG_Y, Vec3::Z), Visibility::Hidden, ChildOf(root)));
+            }
             root
         });
     }
 }
 
-/// Grow lights go on and off by their timers, and the nearest of them light what is under them.
-pub fn grow_lights(game: Res<Game>, kit: Res<Kit>, mut shines: Query<&mut MeshMaterial3d<StandardMaterial>, With<Shine>>, mut spots: Query<(&GrowSpot, &mut Transform, &mut Visibility)>) {
+/// Grow lights go on and off by their timers.
+pub fn grow_lights(game: Res<Game>, kit: Res<Kit>, mut shines: Query<&mut MeshMaterial3d<StandardMaterial>, With<Shine>>, mut spots: Query<&mut Visibility, With<GrowSpot>>) {
     let on = Glow::ON.contains(&game.play.hour());
     let want = if on { &kit.grow } else { &kit.grow_off };
     for mut m in &mut shines {
@@ -139,15 +140,8 @@ pub fn grow_lights(game: Res<Game>, kit: Res<Kit>, mut shines: Query<&mut MeshMa
             m.0 = want.clone();
         }
     }
-    let eye = game.play.eye();
-    let mut glows: Vec<Vec3> = game.play.shelves.iter().filter(|_| on).filter_map(|s| s.glow()).map(|g| g.at).collect();
-    glows.sort_by(|a, b| a.distance_squared(eye).total_cmp(&b.distance_squared(eye)));
-    for (GrowSpot(i), mut at, mut shown) in &mut spots {
-        let glow = glows.get(*i);
-        shown.set_if_neq(super::visible(glow.is_some()));
-        if let Some(glow) = glow {
-            at.set_if_neq(Transform::from_translation(*glow - Vec3::Y * 0.02).looking_to(Vec3::NEG_Y, Vec3::Z));
-        }
+    for mut shown in &mut spots {
+        shown.set_if_neq(super::visible(on));
     }
 }
 
@@ -252,10 +246,38 @@ const PICKED: u32 = 6;
 /// Two racks and a pallet in each house.
 const RACKS: usize = 3;
 
-#[derive(PartialEq, Clone)]
-pub struct Seen(Vec<u32>);
+/// What lies together in the storage room, and is drawn again together when there is more or less of it. All at once
+/// would take so long that one would see it at every harvest.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Part {
+    Seeds,
+    Pots,
+    /// Cans, fertilizer and remedies.
+    Cans,
+    Flat,
+    Picked,
+    Soil,
+}
 
-fn seen(s: &Stock) -> Seen {
+impl Part {
+    pub const ALL: [Part; 6] = [Part::Seeds, Part::Pots, Part::Cans, Part::Flat, Part::Picked, Part::Soil];
+
+    fn of(item: Item) -> Self {
+        match item {
+            Item::Seeds(_) => Part::Seeds,
+            Item::Pot(_) => Part::Pots,
+            Item::Can(_) | Item::Food(_) | Item::Cure(_) => Part::Cans,
+            Item::Shelf(_) => Part::Flat,
+            Item::Soil(_) => Part::Soil,
+        }
+    }
+}
+
+/// How much is seen of everything in a part, and in which house.
+#[derive(PartialEq, Clone)]
+pub struct Seen(Site, Vec<u32>);
+
+fn seen(s: &Stock, part: Part, site: Site) -> Seen {
     let most = |item: Item| match item {
         Item::Seeds(_) => PACKETS,
         Item::Pot(_) => NESTED,
@@ -264,7 +286,7 @@ fn seen(s: &Stock) -> Seen {
         Item::Shelf(_) => FLAT_PACKS,
         Item::Food(_) | Item::Cure(_) => PACKAGES,
     };
-    Seen(Item::all().map(|i| s.count(i).min(most(i))).chain(s.goods.iter().map(|n| (*n as u32).min(PICKED))).collect())
+    Seen(site, if part == Part::Picked { s.goods.iter().map(|n| (*n as u32).min(PICKED)).collect() } else { Item::all().filter(|i| Part::of(*i) == part).map(|i| s.count(i).min(most(i))).collect() })
 }
 
 /// Adds a pile to another, moved and turned.
@@ -304,11 +326,23 @@ fn board(rack: &(Vec3, Vec3), many: usize, i: usize) -> f32 {
     0.108 + i as f32 * (rack.1.y - 0.11) / many as f32
 }
 
-/// Everything in the storage room, one thing beside the other.
-fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
+/// A part of the storage room, one thing beside the other.
+fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)], part: Part) -> Pile {
+    let mut all = match (part, racks) {
+        (Part::Seeds, [wide, ..]) => seeds_laid_out(s, wide),
+        (Part::Pots, [wide, ..]) => pots_laid_out(s, wide),
+        (Part::Cans, [_, side, _]) => cans_laid_out(s, side),
+        (Part::Flat, [_, side, _]) => flat_laid_out(s, side),
+        (Part::Picked, [_, side, _]) => picked_laid_out(s, side),
+        (Part::Soil, [_, _, pallet]) => soil_laid_out(s, pallet),
+        _ => Pile::new(),
+    };
+    all.retain(|_, s| !s.is_empty());
+    all
+}
+
+fn seeds_laid_out(s: &Stock, wide: &(Vec3, Vec3)) -> Pile {
     let v = Vec3::new;
-    let mut all = Pile::new();
-    let [wide, side, pallet] = racks else { return all };
     let mut paint = Shape::default();
     // Seeds: trays with packets standing in them, on the two boards at eye level. There are more kinds
     // than trays, so they are for those there are any of.
@@ -323,8 +357,13 @@ fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
             paint.block(v(x - 0.034, y + 0.06 + STANDS_OUT, z + 0.003), v(x + 0.034, y + 0.14 + STANDS_OUT, z + 0.0042), super::front(species), 0.0, false);
         }
     }
-    // Pots, one in the other, side by side on the two boards under them, and what finds no place there
-    // on the top.
+    Pile::from([(Look::Paint, paint)])
+}
+
+/// Pots, one in the other, side by side on the two boards under the seeds, and what finds no place there on the top.
+fn pots_laid_out(s: &Stock, wide: &(Vec3, Vec3)) -> Pile {
+    let v = Vec3::new;
+    let mut all = Pile::new();
     const SIDE_OF: f32 = 0.05;
     const APART: f32 = 0.012;
     const UNDER: [usize; 3] = [1, 0, 4];
@@ -353,6 +392,12 @@ fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
             lay(&mut all, pot, at + Vec3::Y * n as f32 * step, n as f32 * 0.4);
         }
     }
+    all
+}
+
+fn cans_laid_out(s: &Stock, side: &(Vec3, Vec3)) -> Pile {
+    let v = Vec3::new;
+    let mut all = Pile::new();
     // Cans, on top of the other rack. (The hose is out in the yard.)
     for (i, kind) in CanKind::ALL.into_iter().enumerate().filter(|(_, k)| *k != CanKind::Hose && s.count(Item::Can(*k)) > 0) {
         lay(&mut all, kind.pile(), v((side.0.x + side.1.x) * 0.5 + 0.06, board(side, 3, 3), side.0.z + 0.24 + i as f32 * 0.37), std::f32::consts::FRAC_PI_2);
@@ -369,7 +414,13 @@ fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
             lay(&mut all, cure.pile(), v(side.0.x + 0.26 + n as f32 * 0.09, board(side, 3, 3), side.0.z + 0.055 + i as f32 * 0.37), -std::f32::consts::FRAC_PI_2);
         }
     }
-    // Shelves and lights, flat in their boxes, on the two upper boards of the other rack.
+    all
+}
+
+/// Shelves and lights, flat in their boxes, on the two upper boards of the other rack.
+fn flat_laid_out(s: &Stock, side: &(Vec3, Vec3)) -> Pile {
+    let v = Vec3::new;
+    let mut paint = Shape::default();
     const FLAT: usize = 14;
     for (i, kind) in ShelfKind::ALL.into_iter().filter(|k| s.count(Item::Shelf(*k)) > 0).take(FLAT).enumerate() {
         let (col, row) = (i % 7, i / 7);
@@ -381,7 +432,12 @@ fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
             paint.block(v(side.0.x + 0.038, y + 0.012, z - 0.07), v(side.0.x + 0.042, y + 0.038, z + 0.07), hex(stripe), 0.0, false);
         }
     }
-    // What was picked, in baskets on its lowest board.
+    Pile::from([(Look::Paint, paint)])
+}
+
+/// What was picked, in baskets on its lowest board.
+fn picked_laid_out(s: &Stock, side: &(Vec3, Vec3)) -> Pile {
+    let v = Vec3::new;
     let mut basket = Shape::default();
     let mut fruit = Shape::default();
     let picked: Vec<(Species, u32)> = Species::ALL.into_iter().zip(s.goods).filter(|x| x.1 > 0).map(|x| (x.0, x.1 as u32)).collect();
@@ -395,37 +451,52 @@ fn laid_out(s: &Stock, racks: &[(Vec3, Vec3)]) -> Pile {
             fruit.ball(at + v(a.cos() * r, 0.055 + (k / 6) as f32 * 0.022, a.sin() * r), 0.026, hex(species.def().packet), 8, 0.9);
         }
     }
-    all.entry(Look::Paint).or_default().join(paint);
-    all.entry(Look::Wood).or_default().join(basket);
-    all.entry(Look::Leaf).or_default().join(fruit);
-    // A bag of each kind first, and then the next ones.
+    Pile::from([(Look::Wood, basket), (Look::Leaf, fruit)])
+}
+
+/// Bags of soil on the pallet: one of each kind first, and then the next ones.
+fn soil_laid_out(s: &Stock, pallet: &(Vec3, Vec3)) -> Pile {
+    let v = Vec3::new;
+    let mut all = Pile::new();
     let bags = (0..BAGS).flat_map(|n| Earth::ALL.into_iter().filter(move |e| s.count(Item::Soil(*e)) > n));
     for (n, earth) in bags.take(BAGS as usize).enumerate() {
         let (col, row) = (n % 2, n / 2);
         lay(&mut all, bag(earth), v(pallet.0.x + 0.37 + col as f32 * 0.66, 0.11 + row as f32 * 0.12, (pallet.0.z + pallet.1.z) * 0.5), if row % 2 == 0 { 0.02 } else { -0.03 });
     }
-    all.retain(|_, s| !s.is_empty());
     all
 }
 
-/// The racks as full as they are.
-pub fn storage(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, places: Res<Places>, mut meshes: ResMut<Assets<Mesh>>, old: Query<Entity, With<Lying>>, mut was: Local<Option<Seen>>) {
-    let now = seen(&game.play.stock);
-    if was.as_ref() == Some(&now) {
-        return;
-    }
-    *was = Some(now);
-    for e in &old {
-        commands.entity(e).despawn();
-    }
-    // The same in every house.
-    for racks in home.house.racks.chunks(RACKS) {
-        let root = commands.spawn((Lying, Transform::default(), Visibility::Inherited, places.at(racks[0].0))).id();
-        dress(&mut commands, &mut meshes, &kit, &home.light, Vec3::ZERO, 0.0, root, laid_out(&game.play.stock, racks));
-        // The foremost packet in each tray shows what it is.
-        for (i, species) in in_trays(&game.play.stock).into_iter().enumerate() {
-            let at = tray(&racks[0], i) + Vec3::new(0.0, 0.1 + STANDS_OUT, -0.03 + 0.0046);
-            super::packets::picture(&mut commands, &kit, species as usize, at, root);
+/// The racks as full as they are, in the house where the player is: a part in each frame.
+#[allow(clippy::too_many_arguments)]
+pub fn storage(mut commands: Commands, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, places: Res<Places>, mut meshes: ResMut<Assets<Mesh>>, old: Query<(Entity, &Lying)>, mut was: Local<[Option<Seen>; Part::ALL.len()]>) {
+    let (stock, site) = (&game.play.stock, game.play.site());
+    let Some(racks) = home.house.racks.chunks(RACKS).find(|r| Site::at(r[0].0) == site) else { return };
+    /// Metres from the racks within which everything on them is as it is.
+    const NEAR: f32 = 6.0;
+    let far = !game.filmed && game.play.eye().distance((racks[0].0 + racks[0].1) * 0.5) > NEAR;
+    for (part, was) in Part::ALL.into_iter().zip(was.iter_mut()) {
+        let now = seen(stock, part, site);
+        // (Pots and cans take long enough to be felt. Nobody sees them from further off.)
+        let later = far && matches!(part, Part::Pots | Part::Cans) && was.as_ref().is_some_and(|w| w.0 == site);
+        if later || was.as_ref() == Some(&now) {
+            continue;
+        }
+        *was = Some(now);
+        for (e, _) in old.iter().filter(|(_, l)| l.0 == part) {
+            commands.entity(e).despawn();
+        }
+        let root = commands.spawn((Lying(part), Transform::default(), Visibility::Inherited, places.at(racks[0].0))).id();
+        dress(&mut commands, &mut meshes, &kit, &home.light, Vec3::ZERO, 0.0, root, laid_out(stock, racks, part));
+        if part == Part::Seeds {
+            // The foremost packet in each tray shows what it is.
+            for (i, species) in in_trays(stock).into_iter().enumerate() {
+                let at = tray(&racks[0], i) + Vec3::new(0.0, 0.1 + STANDS_OUT, -0.03 + 0.0046);
+                super::packets::picture(&mut commands, &kit, species as usize, at, root);
+            }
+        }
+        // (A picture has to have all of it at once.)
+        if !game.filmed {
+            return;
         }
     }
 }
@@ -444,15 +515,32 @@ mod tests {
     }
 
     fn lies_on(racks: &[(Vec3, Vec3)]) {
-        let empty = laid_out(&Stock::EMPTY, racks);
+        let whole = |s: &Stock| -> Vec<Shape> { Part::ALL.into_iter().flat_map(|part| laid_out(s, racks, part).into_values()).collect() };
+        let empty = whole(&Stock::EMPTY);
         let mut full = Stock::plenty();
         full.goods = [9; Species::ALL.len()];
-        let all = laid_out(&full, racks);
-        assert!(all.values().map(|s| s.pos.len()).sum::<usize>() > 4 * empty.values().map(|s| s.pos.len()).sum::<usize>());
+        let all = whole(&full);
+        assert!(all.iter().map(|s| s.pos.len()).sum::<usize>() > 4 * empty.iter().map(|s| s.pos.len()).sum::<usize>());
         let (lo, hi) = racks.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), r| (lo.min(r.0), hi.max(r.1)));
-        for p in all.values().flat_map(|s| &s.pos) {
+        for p in all.iter().flat_map(|s| &s.pos) {
             let p = Vec3::from_array(*p);
             assert!(p.cmpge(lo - 0.2).all() && p.cmple(hi + Vec3::new(0.12, 0.45, 0.05)).all(), "{p}");
+        }
+    }
+
+    /// A harvest changes the baskets and nothing else, and they are soon made.
+    #[test]
+    fn a_harvest_draws_only_the_baskets_again() {
+        let (mut s, site) = (Stock::plenty(), Site::House);
+        let was = Part::ALL.map(|part| seen(&s, part, site));
+        *s.goods_of(Species::Tomato) += 1;
+        let again: Vec<Part> = Part::ALL.into_iter().zip(was).filter(|(part, was)| seen(&s, *part, site) != *was).map(|x| x.0).collect();
+        assert_eq!(again, [Part::Picked]);
+        let racks = home().house.racks.chunks(RACKS).next().expect("racks");
+        for part in Part::ALL {
+            let began = std::time::Instant::now();
+            let points: usize = laid_out(&s, racks, part).into_values().map(|mut shape| { shape.lit(|p, n| dimmed(&home().light, p, n)); shape.pos.len() }).sum();
+            println!("{part:?}: {points} points in {:?}", began.elapsed());
         }
     }
 }

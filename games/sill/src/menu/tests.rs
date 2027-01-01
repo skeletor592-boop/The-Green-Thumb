@@ -67,10 +67,18 @@ fn sliders_go_from_nothing_to_all() {
     }
     assert_eq!((Row::View.value(&g), Row::UiSize.value(&g)), ("110".into(), "130%".into()));
     // What fills the screen does not outgrow it.
-    assert_eq!(g.ui_size(), 1.0);
+    let (drawn_for, higher) = (Vec2::new(1280.0, 720.0), Vec2::new(1280.0, 800.0));
+    assert_eq!(g.ui_size(drawn_for), 1.3);
+    g.page = Page::Controls;
+    assert_eq!(g.ui_size(drawn_for), 1.0);
     g.leave_stage();
     g.paused = false;
-    assert_eq!(g.ui_size(), 1.3);
+    assert_eq!(g.ui_size(drawn_for), 1.3);
+    // A book is as large as there is room for it, and never smaller than it was drawn.
+    g.book = Some(Reading::open(Book::Guide));
+    assert!(g.ui_size(drawn_for) > 1.05 && g.ui_size(higher) > g.ui_size(drawn_for) && g.ui_size(higher) < 1.3);
+    g.settings.ui_size = 0.8;
+    assert_eq!(g.ui_size(drawn_for), 0.8);
 }
 
 #[test]
@@ -306,4 +314,23 @@ fn a_device_for_sound_can_be_chosen_and_stays_chosen_while_it_is_unplugged() {
     assert_eq!(g.picks(Row::Speaker).map(|p| (p.0.len(), p.1)), Some((2, 1)));
     g.speakers = (0..40).map(|i| format!("DEVICE {i}")).collect();
     assert!(g.picks(Row::Speaker).is_some_and(|p| p.0.len() == MOST_PICKS && p.1 == 1));
+}
+
+/// Every part of the figure can be changed with the keys alone, both ways, and by pressing.
+#[test]
+fn one_dresses_as_one_likes() {
+    let (mut g, home) = (game(), home());
+    g.page = Page::Character;
+    assert!(g.rows().len() <= MOST_ROWS);
+    for part in Worn::ALL {
+        let was = g.settings.outfit;
+        g.press(Row::Wear(part), 1, home);
+        assert_ne!(g.settings.outfit, was, "{part:?}");
+        g.press(Row::Wear(part), -1, home);
+        assert_eq!(g.settings.outfit, was);
+        g.press(Row::Wear(part), 0, home);
+        assert!(g.settings.outfit == was.turned(part, 1) && Row::Wear(part).value(&g).contains(&g.settings.outfit.says(part)));
+    }
+    g.back();
+    assert!(g.page == Page::Main && g.rows()[g.row] == Row::Open(Page::Character));
 }

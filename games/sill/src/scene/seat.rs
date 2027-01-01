@@ -90,7 +90,7 @@ mod tests {
         let high = FILLS * DRAWN_FOR.y;
         let wide = high * size.x / size.y;
         assert!(PAGE.x <= wide && PAGE.y <= high && wide <= DRAWN_FOR.x, "{wide} x {high}");
-        for ui_size in [crate::settings::UI_SIZE[0], 1.0] {
+        for ui_size in [crate::settings::UI_SIZE[0], 1.0, 1.2] {
             let far = before(size.y, Game::NARROW.to_radians(), FILLS * ui_size);
             // Clear of what is shown before the page, and not through the back of the chair.
             assert!(far > super::super::things::BEHIND + 0.01 && far < 0.6, "{ui_size}: {far}");

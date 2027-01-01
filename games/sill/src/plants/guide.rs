@@ -38,6 +38,23 @@ impl Chapter {
         }
     }
 
+    /// On the button that puts it before all others.
+    pub fn first(self) -> &'static str {
+        match self {
+            Chapter::Trees => "TREES FIRST",
+            Chapter::Shrubs => "SHRUBS FIRST",
+            Chapter::Herbs => "HERBS FIRST",
+            Chapter::Vegetables => "VEGETABLES FIRST",
+            Chapter::Flowers => "FLOWERS FIRST",
+            Chapter::Climbers => "CLIMBERS FIRST",
+            Chapter::Grasses => "GRASSES FIRST",
+            Chapter::Bulbs => "BULBS FIRST",
+            Chapter::Succulents => "SUCCULENTS FIRST",
+            Chapter::Ferns => "FERNS FIRST",
+            Chapter::Exotic => "EXOTICS FIRST",
+        }
+    }
+
     /// All that is in it, where there is room to say so.
     pub fn whole_name(self) -> &'static str {
         match self {

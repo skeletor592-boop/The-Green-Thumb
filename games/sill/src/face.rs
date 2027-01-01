@@ -7,13 +7,15 @@ mod bar;
 mod board;
 mod books;
 mod fades;
-mod menu;
+pub mod menu;
 mod texts;
 mod report;
 mod toasts;
 
-#[cfg(test)]
 pub use books::PAGE;
+pub use bag::PAGE as BAG_PAGE;
+/// What is left free around a page that is as large as the window lets it be.
+pub const AROUND: Vec2 = Vec2::new(16.0, 12.0);
 pub use bar::Pictures;
 pub use books::PICTURE;
 pub use menu::Pressed;
@@ -124,6 +126,7 @@ enum Says {
     BellKey,
     /// What puts the shop in order, and its buttons.
     BookSorts,
+    BookSellAll,
     BookSort(By),
     /// The box that asks, and its two buttons.
     AsksTitle,
@@ -195,6 +198,7 @@ enum Shows {
     Bell,
     BellCount,
     BookSort,
+    BookSellAll,
     /// A button that is only there where that order makes sense.
     Order(By),
     BagSorts,
@@ -409,7 +413,7 @@ fn show(
             Shows::Story => p.mode == Mode::Story && game.lesson.is_none() && game.bag.is_none(),
             Shows::Asks => game.asks.is_some(),
             Shows::Answer(which) => game.asks.as_ref().is_some_and(|a| a.buttons().contains(which)),
-            Shows::Title => game.title.is_some() && game.page == Page::Main,
+            Shows::Title => game.page == Page::Character && game.paused || game.title.is_some() && game.page == Page::Main,
             Shows::Held => game.hands_free(),
             Shows::Hint => game.hands_free() && !p.hint.is_empty(),
             Shows::Corner => game.bag.is_none(),
@@ -429,6 +433,7 @@ fn show(
             Shows::BagSorts => game.bag.is_some(),
             Shows::BagOrder(by) => game.bag.as_ref().is_some_and(|b| b.offers(*by)),
             Shows::BookSort => game.reads().is_some_and(|b| b.sorts()),
+            Shows::BookSellAll => game.reads().is_some_and(|b| b.sells_all(p).is_some()),
             Shows::Card => pot.is_some() && game.hands_free(),
             Shows::Wrong => pot.is_some_and(|x| !x.troubles(p.light_on(x)).is_empty()),
             Shows::Bar(plant_only) => pot.is_some_and(|x| if *plant_only { x.plant.as_ref().is_some_and(|p| !p.dead) } else { true }),
@@ -514,15 +519,17 @@ fn names(
 fn scale(game: Res<Game>, windows: Query<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>) {
     // (Not while a slider is held: it would run away from the pointer.)
     if !game.slid && let Ok(window) = windows.single() {
-        set_scale(&mut scale, fit(window, DRAWN_FOR) * game.ui_size());
+        let fit = fit(window, DRAWN_FOR);
+        set_scale(&mut scale, fit * game.ui_size(Vec2::new(window.width(), window.height()) / fit));
     }
 }
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Pressed>()
+        .init_resource::<menu::Reach>()
         .init_resource::<bar::Pictures>()
         .add_systems(Startup, build)
         .add_systems(Update, (menu::point, books::point, books::scroll, bag::point, asks::point).before(Rules))
-        .add_systems(Update, (scale, write, fill, show, menu::arrange, menu::veil, books::light, shade, sleep, names, bar::show, bag::light, board::arrange, board::light, asks::light).after(Rules))
+        .add_systems(Update, (scale, write, fill, show, menu::scroll, menu::arrange, menu::veil, books::light, shade, sleep, names, bar::show, bag::light, board::arrange, board::light, asks::light).after(Rules))
         .add_systems(Update, (toasts::show, toasts::ring, fades::fade, report::show).after(Rules));
 }

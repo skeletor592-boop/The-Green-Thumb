@@ -93,7 +93,7 @@ impl Ail {
             Ail::Gnats => &AilDef { id: "gnats", name: "FUNGUS GNATS", bug: true, looks: "TINY BLACK FLIES OVER THE SOIL. THEIR YOUNG EAT THE ROOTS.", from: "THEY COME TO SOIL THAT IS ALWAYS WET.", fix: "STICKY TRAPS HELP. SO DOES LETTING THE SOIL DRY OUT", free: Free::Drying(0.35), hurts: 0.15, spreads: 0.7 },
             Ail::Mildew => &AilDef { id: "mildew", name: "POWDERY MILDEW", bug: false, looks: "WHITE PATCHES ON THE LEAVES, LIKE FLOUR.", from: "IT GROWS WHERE THERE IS TOO LITTLE LIGHT.", fix: "NEEM OIL OR COPPER SPRAY HELPS", free: Free::Picking, hurts: 0.25, spreads: 0.6 },
             Ail::LeafSpot => &AilDef { id: "leafspot", name: "LEAF SPOT", bug: false, looks: "BROWN SPOTS WITH YELLOW EDGES ON THE LEAVES.", from: "IT COMES WHERE PLANTS ARE KEPT VERY WET.", fix: "COPPER SPRAY HELPS", free: Free::Picking, hurts: 0.28, spreads: 0.5 },
-            Ail::RootRot => &AilDef { id: "rootrot", name: "ROOT ROT", bug: false, looks: "THE PLANT HANGS THOUGH ITS SOIL IS WET, AND ITS FOOT TURNS BROWN.", from: "IT COMES WHEN WATER STANDS IN THE POT. PERLITE IN THE SOIL HELPS TO KEEP IT AWAY.", fix: "ROOT RESCUE HELPS. SO DOES LETTING THE SOIL DRY", free: Free::Drying(0.5), hurts: 0.55, spreads: 0.0 },
+            Ail::RootRot => &AilDef { id: "rootrot", name: "ROOT ROT", bug: false, looks: "THE PLANT HANGS THOUGH ITS SOIL IS WET, AND ITS FOOT TURNS BROWN.", from: "IT COMES WHEN WATER STANDS IN THE POT. PERLITE IN THE SOIL HELPS TO KEEP IT AWAY.", fix: "ROOT RESCUE HELPS. SO DOES FRESH SOIL", free: Free::Drying(0.5), hurts: 0.55, spreads: 0.0 },
         }
     }
 

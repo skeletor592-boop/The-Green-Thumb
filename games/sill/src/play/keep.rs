@@ -1,6 +1,6 @@
 //! The house as text, for a save file, and back again.
 
-use super::{BRIMFUL, MARGIN, MOST_POTS, Play, Plant, Pot, Sprinklers, Tally};
+use super::{BRIMFUL, MARGIN, Play, Plant, Pot, Sprinklers, Tally};
 use crate::{ails::{Ail, Cure, Guard, Sick}, bar::Bar, cans::CanKind, foods::{Fed, Food}, house::{House, Room, Site}, light::Light, plants::{PotKind, Species}, shelves::{Shelf, ShelfKind}, soils::{Earth, Mix}, stock::{self, Item, List, MOST_KEPT, MOST_PARCELS, Parcel, Stock}};
 use glam::{Vec2, Vec3};
 
@@ -129,7 +129,7 @@ impl Play {
                     (p.feet, p.yaw, p.pitch) = (at.with_y(house.ground(at)), *yaw, pitch.clamp(-1.5, 1.5));
                 }
                 ("lamp", [n]) => p.lamps.extend(Room::ALL.get(*n as usize).filter(|r| r.lamp().is_some())),
-                ("pot", [kind, x, y, z, soil, wet]) if p.pots.len() < MOST_POTS => {
+                ("pot", [kind, x, y, z, soil, wet]) => {
                     let Some(kind) = PotKind::numbered(*kind as u8) else { continue };
                     let mut pot = p.fresh(kind, Vec3::new(*x, *y, *z));
                     (pot.soil, pot.wet) = (soil.clamp(0.0, 1.0), wet.clamp(0.0, BRIMFUL));

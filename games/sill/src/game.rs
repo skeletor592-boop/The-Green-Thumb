@@ -130,6 +130,8 @@ pub enum Click {
     Line(usize),
     /// The button that says what the chosen line does.
     Does,
+    /// The button that sells everything there is to sell.
+    SellAll,
     /// The buttons beside a line: one less in the cart, and one more.
     Fewer(usize),
     More(usize),
@@ -272,12 +274,25 @@ impl Game {
         if self.book.is_some() || self.film.is_some() || self.title.is_some() { Self::NARROW } else { self.settings.picture.view }
     }
 
-    /// How large everything on the screen is, against what it is drawn for. A page that fills the screen
-    /// cannot be larger than that.
-    pub fn ui_size(&self) -> f32 {
+    /// How large everything on the screen is, against what it is drawn for. `room` is the window in pixels of that
+    /// size. The menu scrolls if it gets too long. A page of a fixed size grows as far as the window lets it.
+    pub fn ui_size(&self, room: Vec2) -> f32 {
         /// The tutorial's plate is wide, and has the clock beside it.
         const BESIDE_LESSON: f32 = 1.1;
-        let most = if self.paused || self.book.is_some() || self.bag.is_some() || self.film.is_some() { 1.0 } else if self.lesson.is_some() { BESIDE_LESSON } else { f32::MAX };
+        let fits = |page: Vec2| (room / page).min_element().max(1.0);
+        let most = if self.film.is_some() || self.paused && self.page.pictured() {
+            1.0
+        } else if self.paused {
+            f32::MAX
+        } else if self.book.is_some() {
+            fits(crate::face::PAGE + crate::face::AROUND)
+        } else if self.bag.is_some() {
+            fits(crate::face::BAG_PAGE + crate::face::AROUND)
+        } else if self.lesson.is_some() {
+            BESIDE_LESSON
+        } else {
+            f32::MAX
+        };
         self.settings.ui_size.min(most)
     }
 
@@ -525,6 +540,7 @@ impl Game {
                 }
                 Some(Click::Search) => book.search.typing = true,
                 Some(Click::Does) => nav.accept = true,
+                Some(Click::SellAll | Click::Sort(None)) if book.sells_all(&self.play).is_some() => book.sell_all(&mut self.play),
                 Some(Click::Sort(by)) if book.sorts() => {
                     book.sort_by(by);
                     self.sort = book.sort;
@@ -563,7 +579,7 @@ impl Game {
 
 fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Option<Res<Curtain>>) {
     let game = &mut *game;
-    (game.play.units, game.play.clock) = (game.settings.units, game.settings.clock);
+    (game.play.units, game.play.clock, game.play.outfit) = (game.settings.units, game.settings.clock, game.settings.outfit);
     if game.play.night.is_some() {
         // Somebody went to bed: whatever the others had open is put away.
         (game.book, game.bag, game.asks) = (None, None, None);

@@ -1,6 +1,6 @@
 //! Plants without soil: hydroponic systems, the net cups in them, and the tank that feeds them.
 
-use super::{Act, FRESH_EARTH, Ghost, Heard, Item, MOST_POTS, Play, Plant, Pours, Wish, rounded};
+use super::{Act, FRESH_EARTH, Ghost, Heard, Item, Play, Plant, Pours, Wish, rounded};
 use crate::{house::{House, called}, light::Light, notices::Kind, plants::{PotKind, Species}, shelves::{Family, Shelf}};
 use glam::Vec3;
 
@@ -10,6 +10,8 @@ pub(super) const HURRIES: f32 = 1.6;
 pub(super) const FLOATS: f32 = 0.8;
 /// Litres that a plant of middling thirst drinks in a day.
 pub(super) const DRINKS: f32 = 0.25;
+/// What goes into the air from an open tank in a day, as a part of a full one, whether anything grows in it or not.
+pub(super) const EVAPORATES: f32 = 0.08;
 /// Under this it is said that a tank gets empty, as a part of a full one.
 const LOW_TANK: f32 = 0.15;
 /// Litres that come out of the first can in a second.
@@ -48,7 +50,6 @@ impl Play {
         let place = match at {
             _ if !species.likes_water() => Err(format!("{name} WANTS SOIL. HERBS, GREENS AND SMALL FRUIT GROW IN WATER")),
             _ if seeds == 0 => Err(format!("NO {name} SEEDS LEFT: ORDER SOME ON THE COMPUTER")),
-            _ if self.pots.len() >= MOST_POTS => Err("THERE IS NO ROOM FOR MORE PLANTS".into()),
             None => Err("EVERY PLACE IN IT IS TAKEN".into()),
             Some(at) => Ok(at),
         };
@@ -115,13 +116,14 @@ impl Play {
         }
     }
 
-    /// Takes what the plants drank out of the tanks: litres for each shelf.
-    pub(super) fn drain(&mut self, drunk: &[f32]) {
+    /// Takes what the plants drank out of the tanks, litres for each shelf, and what went into the air.
+    pub(super) fn drain(&mut self, drunk: &[f32], days: f32) {
         let mut told = Vec::new();
-        for (s, litres) in self.shelves.iter_mut().zip(drunk).filter(|x| *x.1 > 0.0) {
+        for (s, litres) in self.shelves.iter_mut().zip(drunk).filter(|x| x.0.tank > 0.0) {
             let (d, before) = (s.kind.def(), s.tank);
-            s.tank = (before - litres / d.tank).max(0.0);
-            if before >= LOW_TANK && s.tank < LOW_TANK {
+            s.tank = (before - litres / d.tank - EVAPORATES * days).max(0.0);
+            // (With nothing in it nobody has to hurry.)
+            if *litres > 0.0 && before >= LOW_TANK && s.tank < LOW_TANK {
                 told.push(format!("THE {} IN THE {} NEEDS WATER: ITS TANK IS NEARLY EMPTY", d.name, called(s.at)));
             }
         }

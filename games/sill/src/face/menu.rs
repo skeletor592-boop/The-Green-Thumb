@@ -3,7 +3,7 @@
 
 use super::{CLAY, CREAM, LEAF, PLATE, QUIET, Says, Shows, TROUGH, column, words};
 use crate::{game::Game, menu::{MOST_PICKS, MOST_ROWS, Page, Row}};
-use bevy::{prelude::*, ui::{FocusPolicy, RelativeCursorPosition}};
+use bevy::{input::mouse::AccumulatedMouseScroll, prelude::*, ui::{FocusPolicy, RelativeCursorPosition}, window::PrimaryWindow};
 
 /// How high a row of the menu is, and the gap under it.
 const ROW: f32 = 30.0;
@@ -17,6 +17,8 @@ const PICK_PAD: f32 = 5.0;
 const SLIDER: f32 = 220.0;
 const KNOB: f32 = 16.0;
 const BAR_HIGH: f32 = 6.0;
+/// How wide the line is that shows where one is in the rows.
+const RAIL: f32 = 6.0;
 
 /// A row of the menu that was clicked, or a line of the list that is open.
 #[derive(Resource, Default)]
@@ -30,6 +32,8 @@ const VEIL: Color = Color::srgba(0.05, 0.047, 0.03, 0.80);
 /// How wide the main menu is.
 const SIDE: f32 = 510.0;
 const TITLE_ROW: f32 = 400.0;
+/// The same of the page where one is dressed, which leaves room for the figure beside it.
+pub const DRESSING_SIDE: f32 = 672.0;
 /// How far the page is from the window's left edge.
 const MARGIN: f32 = 64.0;
 /// And the build number from its lower edge.
@@ -40,9 +44,49 @@ const TITLE_NOTE: f32 = SIDE - MARGIN - 24.0;
 #[derive(Component)]
 pub struct MenuVeil;
 
+/// The plate under the rows where the page has no veil.
+#[derive(Component)]
+pub struct MenuSide;
+
 /// Around the note under the title.
 #[derive(Component)]
 pub struct NoteRoom;
+
+/// What the rows are seen through, and the plate with all of them that moves behind it.
+#[derive(Component)]
+pub struct Opening;
+#[derive(Component)]
+pub struct Rows;
+/// Shows how long the rows go on, and where one is.
+#[derive(Component)]
+pub struct Rail;
+#[derive(Component)]
+pub struct RailThumb;
+
+/// Which rows are seen: the first of them, and how many at once. All of them, unless everything is drawn so large
+/// that there is no room.
+#[derive(Resource)]
+pub struct Reach {
+    top: usize,
+    many: usize,
+    /// The row that was chosen last, and frames in which a pointer that lies still chooses none because the rows moved.
+    last: usize,
+    still: u8,
+}
+
+impl Default for Reach {
+    fn default() -> Self {
+        Self { top: 0, many: MOST_ROWS, last: 0, still: 0 }
+    }
+}
+
+/// How many rows there is room for in a window so high.
+fn room_for(high: f32) -> usize {
+    /// What stands over them and under them: the title, the note, and the edges.
+    const REST: f32 = 206.0;
+    const LEAST: usize = 4;
+    (((high - REST) / (ROW + ROW_GAP)) as usize).clamp(LEAST, MOST_ROWS)
+}
 
 #[derive(Component)]
 pub struct MenuPlate(pub usize);
@@ -67,6 +111,8 @@ pub struct Full(usize);
 #[derive(Component)]
 pub struct Knob(usize);
 
+/// How far a list may reach over the first row.
+const OVER_ROWS: f32 = 60.0;
 /// How high the line is that says a new key is waited for.
 const LISTENS: f32 = 18.0;
 
@@ -75,15 +121,16 @@ pub fn build(commands: &mut Commands, whole: Node) {
     let page = Node { padding: UiRect::axes(px(MARGIN), px(30.0)), row_gap: px(6.0), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::FlexStart, ..whole };
     // The main menu has its rows on a plate of their own, and the pictures are clear beside it.
     let side = Node { position_type: PositionType::Absolute, left: px(0.0), top: px(0.0), width: px(SIDE), height: Val::Percent(100.0), ..default() };
-    commands.spawn((Shows::Title, GlobalZIndex(1), side, BackgroundColor(VEIL)));
+    commands.spawn((Shows::Title, MenuSide, GlobalZIndex(1), side, BackgroundColor(VEIL)));
     commands.spawn((Shows::Menu, GlobalZIndex(2), page, MenuVeil, BackgroundColor(VEIL))).with_children(|c| {
         words(c, Says::MenuTitle, 48.0, CREAM);
         c.spawn(Node { position_type: PositionType::Absolute, left: px(MARGIN), bottom: px(BUILD_LOW), ..default() }).with_children(|c| words(c, Says::MenuBuild, 14.0, QUIET));
         c.spawn((NoteRoom, Node::default())).with_children(|c| words(c, Says::MenuNote, 16.0, QUIET));
-        let rows = Node { height: px(MOST_ROWS as f32 * (ROW + ROW_GAP)), margin: UiRect { top: px(14.0), bottom: px(8.0), ..default() }, ..column(ROW_GAP) };
-        c.spawn(rows).with_children(|c| {
+        let opening = Node { height: px(MOST_ROWS as f32 * (ROW + ROW_GAP)), flex_shrink: 0.0, margin: UiRect { top: px(14.0), bottom: px(8.0), ..default() }, ..default() };
+        c.spawn((Opening, opening)).with_children(|c| {
+            c.spawn((Rows, ScrollPosition::default(), Node { height: Val::Percent(100.0), overflow: Overflow::scroll_y(), ..column(ROW_GAP) })).with_children(|c| {
             for i in 0..MOST_ROWS {
-                let row = Node { width: px(ROW_WIDE), height: px(ROW), padding: UiRect::axes(px(ROW_PAD), px(0.0)), column_gap: px(12.0), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, border_radius: BorderRadius::all(px(8.0)), ..default() };
+                let row = Node { width: px(ROW_WIDE), height: px(ROW), flex_shrink: 0.0, padding: UiRect::axes(px(ROW_PAD), px(0.0)), column_gap: px(12.0), align_items: AlignItems::Center, justify_content: JustifyContent::SpaceBetween, border_radius: BorderRadius::all(px(8.0)), ..default() };
                 c.spawn((Shows::MenuRow(i), MenuPlate(i), Interaction::None, FocusPolicy::Block, row, BackgroundColor(Color::NONE))).with_children(|c| {
                     words(c, Says::MenuRow(i), 18.0, CREAM);
                     c.spawn(Node { align_items: AlignItems::Center, column_gap: px(16.0), ..default() }).with_children(|c| {
@@ -95,6 +142,11 @@ pub fn build(commands: &mut Commands, whole: Node) {
                     });
                 });
             }
+            });
+            let rail = Node { position_type: PositionType::Absolute, right: px(-RAIL * 2.0), width: px(RAIL), height: Val::Percent(100.0), border_radius: BorderRadius::MAX, ..default() };
+            c.spawn((Rail, rail, Visibility::Hidden, BackgroundColor(TROUGH))).with_children(|c| {
+                c.spawn((RailThumb, Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(QUIET)));
+            });
             // The list that drops down, over the other rows.
             let list = Node { position_type: PositionType::Absolute, left: px(ROW_WIDE - ROW_PAD - FIELD), width: px(FIELD), padding: UiRect::axes(px(PICK_PAD), px(PICK_PAD)), border_radius: BorderRadius::all(px(8.0)), ..column(0.0) };
             c.spawn((PickList, Shows::Picks, GlobalZIndex(4), FocusPolicy::Block, list, BackgroundColor(Color::srgb(0.13, 0.12, 0.09)))).with_children(|c| {
@@ -122,10 +174,16 @@ fn slider(c: &mut ChildSpawnerCommands, i: usize) {
 }
 
 /// No veil over the pictures of the main menu, and shorter rows, so that there is more to be seen of them.
-pub fn veil(game: Res<Game>, mut all: Query<&mut BackgroundColor, With<MenuVeil>>, mut rows: Query<&mut Node, With<MenuPlate>>, mut notes: Query<&mut Node, (With<NoteRoom>, Without<MenuPlate>)>) {
-    let clear = game.title.is_some() && game.page == Page::Main;
+pub fn veil(game: Res<Game>, mut all: Query<&mut BackgroundColor, With<MenuVeil>>, mut rows: Query<&mut Node, With<MenuPlate>>, mut notes: Query<&mut Node, (With<NoteRoom>, Without<MenuPlate>)>, mut sides: Query<&mut Node, (With<MenuSide>, Without<MenuPlate>, Without<NoteRoom>)>) {
+    let (clear, dresses) = (game.title.is_some() && game.page == Page::Main, game.page == Page::Character);
     for mut colour in &mut all {
-        colour.set_if_neq(BackgroundColor(if clear { Color::NONE } else { VEIL }));
+        colour.set_if_neq(BackgroundColor(if clear || dresses { Color::NONE } else { VEIL }));
+    }
+    let side = px(if dresses { DRESSING_SIDE } else { SIDE });
+    for mut plate in &mut sides {
+        if plate.width != side {
+            plate.width = side;
+        }
     }
     let wide = px(if clear { TITLE_ROW } else { ROW_WIDE });
     for mut row in &mut rows {
@@ -141,9 +199,61 @@ pub fn veil(game: Res<Game>, mut all: Query<&mut BackgroundColor, With<MenuVeil>
     }
 }
 
+/// Moves the rows so that the chosen one is seen, or with the wheel, if there are more than there is room for.
+#[allow(clippy::type_complexity)]
+pub fn scroll(
+    game: Res<Game>,
+    wheel: Res<AccumulatedMouseScroll>,
+    scale: Res<UiScale>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut reach: ResMut<Reach>,
+    mut openings: Query<&mut Node, With<Opening>>,
+    mut rows: Query<&mut ScrollPosition, With<Rows>>,
+    mut rails: Query<&mut Visibility, With<Rail>>,
+    mut thumbs: Query<&mut Node, (With<RailThumb>, Without<Opening>)>,
+) {
+    let Ok(window) = windows.single() else { return };
+    let (all, many) = (game.rows().len(), room_for(window.height() / scale.0));
+    let was = reach.top;
+    if reach.many != many || reach.last != game.row {
+        // (From the top there is also what stands over the first row.)
+        reach.top = reach.top.clamp((game.row + 1).saturating_sub(many), game.row);
+    } else if game.paused && game.drop.is_none() && wheel.delta.y != 0.0 {
+        reach.top = if wheel.delta.y < 0.0 { reach.top + 1 } else { reach.top.saturating_sub(1) };
+    }
+    reach.top = reach.top.min(all.saturating_sub(many));
+    (reach.many, reach.last) = (many, game.row);
+    /// Frames until the pointer has been told what it is on now.
+    const SETTLES: u8 = 3;
+    reach.still = if reach.top != was { SETTLES } else { reach.still.saturating_sub(1) };
+    let step = ROW + ROW_GAP;
+    let high = px(many as f32 * step);
+    for mut node in &mut openings {
+        if node.height != high {
+            node.height = high;
+        }
+    }
+    for mut at in &mut rows {
+        let to = Vec2::new(0.0, reach.top as f32 * step);
+        if at.0 != to {
+            at.0 = to;
+        }
+    }
+    for mut shown in &mut rails {
+        shown.set_if_neq(if all > many { Visibility::Inherited } else { Visibility::Hidden });
+    }
+    let share = |n: usize| Val::Percent(n as f32 / all.max(1) as f32 * 100.0);
+    for mut node in &mut thumbs {
+        if (node.top, node.height) != (share(reach.top), share(many)) {
+            (node.top, node.height) = (share(reach.top), share(many));
+        }
+    }
+}
+
 /// The list where it belongs, sliders as far as they are, and plates under what can be opened.
 pub fn arrange(
     game: Res<Game>,
+    reach: Res<Reach>,
     mut list: Query<&mut Node, With<PickList>>,
     mut picks: Query<(&PickPlate, &mut BackgroundColor), Without<Field>>,
     mut fields: Query<(&Field, &mut Node, &mut BackgroundColor), Without<PickList>>,
@@ -157,8 +267,11 @@ pub fn arrange(
         // Down from its row, or up if there is no room under it.
         let high = all.len() as f32 * PICK + PICK_PAD * 2.0;
         let step = ROW + ROW_GAP;
-        let under = (i + 1) as f32 * step;
-        let top = px(if under + high <= MOST_ROWS as f32 * step { under } else { i as f32 * step - ROW_GAP - high });
+        let i = i.saturating_sub(reach.top);
+        let (under, over) = ((i + 1) as f32 * step, i as f32 * step - ROW_GAP - high);
+        // (Where there is room neither over nor under it, it lies over the row itself.)
+        let lowest = reach.many as f32 * step - high;
+        let top = px(if under <= lowest { under } else if over >= 0.0 { over } else { lowest.min(under).max(-OVER_ROWS) });
         if node.top != top {
             node.top = top;
         }
@@ -197,6 +310,7 @@ pub fn arrange(
 pub fn point(
     mut game: ResMut<Game>,
     mut pressed: ResMut<Pressed>,
+    reach: Res<Reach>,
     rows: Query<(&MenuPlate, &Interaction), Changed<Interaction>>,
     picks: Query<(&PickPlate, &Interaction), Changed<Interaction>>,
     tracks: Query<(&Track, &Interaction, &RelativeCursorPosition)>,
@@ -208,7 +322,7 @@ pub fn point(
     for (row, now) in &rows {
         match now {
             Interaction::None => {}
-            Interaction::Hovered => if game.row != row.0 && game.drop.is_none() && row.0 < all.len() { game.row = row.0 },
+            Interaction::Hovered => if reach.still == 0 && game.row != row.0 && game.drop.is_none() && row.0 < all.len() { game.row = row.0 },
             Interaction::Pressed => pressed.row = all.get(row.0).copied(),
         }
     }

@@ -9,6 +9,7 @@ use crate::{
     books::{Book, Reading},
     keys::Do,
     notices::Shown,
+    outfit::{Outfit, Part as Worn},
     play::Mode,
     settings::{BRIGHTNESS, Shadows, Tips, UI_SIZE, VIEW},
     units::{Clock, Units},
@@ -35,6 +36,8 @@ pub enum Page {
     /// To give save files names, on the way to one of the pages for them.
     Names(Why),
     Coop,
+    /// What the player looks like.
+    Character,
     Graphics,
     Sound,
     /// What stands on the screen, and how.
@@ -62,6 +65,7 @@ impl Page {
             Page::Files(Why::Load) => "LOAD GAME",
             Page::Names(_) => "NAME YOUR SAVES",
             Page::Coop => "CO-OP",
+            Page::Character => "CHARACTER",
             Page::Graphics => "GRAPHICS",
             Page::Sound => "SOUND",
             Page::Interface => "UI",
@@ -142,6 +146,9 @@ pub enum Row {
     /// Joins with the code that was copied.
     Paste,
     Called,
+    /// A part of what the player looks like, and all of it by chance.
+    Wear(Worn),
+    Surprise,
     /// A game that was found on the local network.
     Found(usize),
     /// Ends playing together, or trying to.
@@ -160,7 +167,7 @@ pub enum Fixed {
 impl Row {
     /// Whether left and right change it.
     pub fn turns(self) -> bool {
-        self.slides() || matches!(self, Row::LookSpeed | Row::Upside)
+        self.slides() || matches!(self, Row::LookSpeed | Row::Upside | Row::Wear(_))
     }
 
     /// Whether it is a slider.
@@ -206,6 +213,7 @@ impl Row {
             Row::Open(Page::Files(Why::Save)) => "SAVE GAME".into(),
             Row::Open(Page::Files(_)) => "LOAD GAME".into(),
             Row::Open(Page::Coop) => "CO-OP".into(),
+            Row::Open(Page::Character) => "CHARACTER".into(),
             Row::Open(Page::Graphics) => "GRAPHICS SETTINGS".into(),
             Row::Open(Page::Sound) => "SOUND SETTINGS".into(),
             Row::Open(Page::Interface) => "UI SETTINGS".into(),
@@ -259,6 +267,8 @@ impl Row {
             Row::Join => "JOIN WITH A CODE".into(),
             Row::Paste => "PASTE CODE AND JOIN".into(),
             Row::Called => "YOUR NAME".into(),
+            Row::Wear(part) => part.name().into(),
+            Row::Surprise => "SURPRISE ME".into(),
             Row::Found(i) => g.coop.found.get(i).map_or(String::new(), |f| format!("JOIN {}", f.name)),
             Row::Part => match g.coop.state {
                 Company::Joining => "CANCEL",
@@ -299,6 +309,7 @@ impl Row {
             Row::Always(Fixed::Menu) => "ESC".into(),
             Row::Join => "TYPE IT".into(),
             Row::Called => g.name(),
+            Row::Wear(part) => format!("< {} >", g.settings.outfit.says(part)),
             Row::Code => g.coop.code.clone().unwrap_or_else(|| "...".into()),
             Row::Found(i) => g.coop.found.get(i).map_or(String::new(), |f| format!("{} OF {MOST_PEOPLE}", f.people)),
             _ => String::new(),
@@ -415,6 +426,7 @@ impl Game {
                         (!self.saves.is_empty(), Row::Open(Page::Files(Why::Load))),
                         (true, Row::Lesson),
                         (true, Row::Open(Page::Coop)),
+                        (true, Row::Open(Page::Character)),
                         (true, Row::Open(Page::Graphics)),
                         (true, Row::Open(Page::Sound)),
                         (true, Row::Open(Page::Interface)),
@@ -433,6 +445,7 @@ impl Game {
                     (self.can_play() && !learning, Row::Notices),
                     (learning, Row::SkipStep),
                     (!learning, Row::Open(Page::Coop)),
+                    (!learning, Row::Open(Page::Character)),
                     (true, Row::Open(Page::Graphics)),
                     (true, Row::Open(Page::Sound)),
                     (true, Row::Open(Page::Interface)),
@@ -454,6 +467,7 @@ impl Game {
                 Company::Visiting => vec![Row::Continue, Row::Part, Row::Back],
                 _ => vec![Row::Continue, Row::Code, Row::Part, Row::Back],
             },
+            Page::Character => [Row::Called].into_iter().chain(Worn::ALL.map(Row::Wear)).chain([Row::Surprise, Row::Back]).collect(),
             Page::Graphics => vec![Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::Brightness, Row::View, Row::Back],
             Page::Interface => vec![Row::UiSize, Row::Toasts, Row::Bell, Row::Tips, Row::KeysListed, Row::Units, Row::Clock, Row::IntroFirst, Row::Back],
             Page::Sound => vec![Row::Master, Row::Music, Row::Effects, Row::Nature, Row::Song, Row::Speaker, Row::Back],
@@ -579,6 +593,9 @@ impl Game {
             Row::Bind(what) => self.listening = Some(what),
             Row::LookSpeed => self.settings.look_speed = turn(self.settings.look_speed, by, 0.1, 0.3, 2.5),
             Row::Upside => self.settings.upside = !self.settings.upside,
+            // (Pressed, it goes on to the next.)
+            Row::Wear(part) => self.settings.outfit = self.settings.outfit.turned(part, if by < 0 { -1 } else { 1 }),
+            Row::Surprise => self.settings.outfit = Outfit::rolled(oz_net::random_u64() as u32),
             Row::Defaults => (self.settings.binds, self.settings.look_speed, self.settings.upside) = (ActionMap::default(), 1.0, false),
             Row::HostOnline | Row::HostLocal => {
                 // Friends come to the house there is, or to a new one.
@@ -603,7 +620,7 @@ impl Game {
             // Lists and sliders were seen to above; the rest is only there to be read.
             _ => {}
         }
-        if row.turns() || row == Row::Defaults {
+        if row.turns() || matches!(row, Row::Defaults | Row::Surprise) {
             self.keep_settings();
         }
         false

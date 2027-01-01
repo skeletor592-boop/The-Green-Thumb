@@ -13,7 +13,7 @@ pub use guide::Chapter;
 
 use crate::soils::Mix;
 use crate::shape::{Cut, Dice, Look, Shape, Stand, hex, mix, smooth};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use std::{
     collections::BTreeMap,
     f32::consts::{FRAC_PI_2, PI, TAU},
@@ -669,8 +669,21 @@ impl Species {
 
     /// How many times larger than in a pot it is out in the open ground, at an age.
     pub fn spreads(self, kind: PotKind, age: f32) -> f32 {
-        const GROWN: f32 = 2.7;
-        if kind.in_earth() && self.is_tree() { mix(1.0, GROWN, smooth((age - SAPLING) / (1.0 - SAPLING))) } else { 1.0 }
+        /// Those that are dressed from the ground up only grow larger; the others have a trunk under them as well.
+        const GROWN: f32 = 3.2;
+        const DRESSED: f32 = 5.2;
+        mix(1.0, if self == Species::Pine { DRESSED } else { GROWN }, self.planted_out(kind, age))
+    }
+
+    /// How far a tree in the open ground is from a sapling to a whole one, 0 to 1. Nothing for all else.
+    fn planted_out(self, kind: PotKind, age: f32) -> f32 {
+        if kind.in_earth() && self.is_tree() { smooth((age - SAPLING) / (1.0 - SAPLING)) } else { 0.0 }
+    }
+
+    /// How high the trunk under the crown of a tree in the open ground is, at an age, in metres.
+    pub fn trunk(self, kind: PotKind, age: f32) -> f32 {
+        const WHOLE: f32 = 1.35;
+        if self == Species::Pine { 0.0 } else { WHOLE * self.planted_out(kind, age) }
     }
 
     /// Whether it grows over the rim and down, rather than up.
@@ -733,6 +746,8 @@ pub struct State<'a> {
     pub ground: &'a dyn Fn(Vec3) -> f32,
     /// How many times its usual size it is, as trees in the open ground are.
     pub spread: f32,
+    /// How high the trunk under its crown is, if it is such a tree.
+    pub trunk: f32,
 }
 
 mod cuts {
@@ -1223,11 +1238,50 @@ pub fn sample(species: Species) -> Pile {
     let kind = PotKind::Terracotta;
     let high = kind.soil_height(1.0);
     let ground = |_: Vec3| -1.0;
-    plant(&State { species, age: 1.0, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: high, rim: kind.def().height, wide: kind.inside(high), toward: Vec3::Z, ground: &ground, spread: 1.0 })
+    plant(&State { species, age: 1.0, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: high, rim: kind.def().height, wide: kind.inside(high), toward: Vec3::Z, ground: &ground, spread: 1.0, trunk: 0.0 })
 }
 
 /// The plant about the foot of its pot.
 pub fn plant(s: &State) -> Pile {
+    if s.trunk <= 0.0 {
+        return bare(s);
+    }
+    // A whole tree: a trunk, and boughs that each bear as much as one in a pot does.
+    /// One goes straight up, the rest lean out around it, so far.
+    const BOUGHS: usize = 4;
+    const LEANS: f32 = 0.62;
+    const WHOLE: f32 = 1.35;
+    let part = s.trunk / WHOLE;
+    let bark = hex(0x6b5340);
+    let mut all = Pile::new();
+    let foot = Vec3::Y * s.soil;
+    let sway = Vec3::new((s.seed as f32).cos(), 0.0, (s.seed as f32).sin()) * 0.05 * part;
+    let way = [foot, foot + Vec3::Y * s.trunk * 0.5 + sway, foot + Vec3::Y * s.trunk];
+    all.entry(Look::Stem).or_default().tube(&crate::shape::curve(&way, 6), 12, None, |t| (0.062 - 0.02 * t + 0.03 * (1.0 - t).powi(6)) * (0.25 + 0.75 * part), |_| bark);
+    for i in 0..BOUGHS {
+        let yaw = s.seed as f32 + i as f32 * TAU / (BOUGHS - 1) as f32;
+        let (lean, size) = if i == 0 { (0.0, s.spread) } else { (LEANS * part, s.spread * 0.86 * smooth(part * 1.6)) };
+        let turn = Quat::from_axis_angle(Vec3::new(yaw.cos(), 0.0, yaw.sin()), lean);
+        // (The lower ones begin a little under the top, inside the trunk.)
+        let at = foot + Vec3::Y * (s.trunk - if i == 0 { 0.04 } else { 0.1 + 0.05 * i as f32 } * part);
+        let bough = bare(&State { seed: s.seed.wrapping_add(i as u32 * 101), soil: 0.0, rim: 0.0, spread: 1.0, trunk: 0.0, ..*s });
+        for (look, mut shape) in bough {
+            for (p, n) in shape.pos.iter_mut().zip(&mut shape.nor) {
+                *p = (at + turn * Vec3::from_array(*p) * size).to_array();
+                *n = (turn * Vec3::from_array(*n)).to_array();
+            }
+            for t in &mut shape.tan {
+                let along = turn * Vec3::new(t[0], t[1], t[2]);
+                *t = [along.x, along.y, along.z, t[3]];
+            }
+            all.entry(look).or_default().join(shape);
+        }
+    }
+    all
+}
+
+/// The same without a trunk of its own.
+fn bare(s: &State) -> Pile {
     let mut g = Grower { s, leaves: Shape::default(), stems: Shape::default(), petals: Shape::default(), fruit: Shape::default(), dice: Dice::new(s.seed.wrapping_mul(7919).wrapping_add(13)) };
     if !matches!(s.species, Species::SnakePlant | Species::Aloe | Species::Cactus | Species::Echeveria | Species::PricklyPear | Species::LivingStones | Species::Moonshine | Species::Haworthia | Species::Agave) && !matches!(s.species.entry().chapter, Chapter::Bulbs | Chapter::Grasses) {
         g.sprout();
@@ -1388,7 +1442,7 @@ mod tests {
     use super::*;
 
     fn state(species: Species, age: f32) -> State<'static> {
-        State { species, age, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: 0.13, rim: 0.15, wide: 0.08, toward: Vec3::X, ground: &|_| 0.0, spread: 1.0 }
+        State { species, age, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: 0.13, rim: 0.15, wide: 0.08, toward: Vec3::X, ground: &|_| 0.0, spread: 1.0, trunk: 0.0 }
     }
 
     #[test]
@@ -1434,5 +1488,19 @@ mod tests {
             }
             assert!(pot(kind).values().all(|s| !s.is_empty()));
         }
+    }
+
+    /// What a plant weighs in memory: there may be any number of them.
+    #[test]
+    fn plants_do_not_weigh_too_much() {
+        let mut all: Vec<(usize, usize, &str)> = Species::ALL.into_iter().map(|s| {
+            let pile = plant(&state(s, 1.0));
+            (pile.values().map(|x| x.pos.len()).sum(), pile.values().map(|x| x.idx.len()).sum(), s.def().name)
+        }).collect();
+        all.sort_unstable();
+        let mean = all.iter().map(|x| x.0).sum::<usize>() / all.len();
+        println!("points: {mean} on average, {:?} at most", &all[all.len() - 12..]);
+        println!("median {:?}; a pot {}", all[all.len() / 2], pot(PotKind::Terracotta).values().map(|x| x.pos.len()).sum::<usize>());
+        assert!(mean < 40_000);
     }
 }

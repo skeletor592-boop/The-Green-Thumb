@@ -9,6 +9,7 @@ use crate::{
     game::{Game, Home},
     house::{Site, Tap},
     play::{Body, Deed, Pours, Tool},
+    outfit::Outfit,
     plants::Pile,
     shape::{Look, mix, smooth},
 };
@@ -25,6 +26,8 @@ const ARM: f32 = 0.56;
 pub struct Figure {
     root: Entity,
     stream: Entity,
+    /// What they were dressed in when they were built.
+    wears: Outfit,
     pub feet: Vec3,
     yaw: f32,
     pitch: f32,
@@ -195,20 +198,27 @@ type Moves<'w, 's> = (
     Query<'w, 's, &'static mut Transform>,
 );
 
+/// Hangs a piece of somebody, or what they hold, on what moves it.
+pub fn wear(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, pile: Pile, on: Entity, shades: bool) {
+    /// Clothes and skin take the light as walls do, a little under the open sky's.
+    const LIGHT: f32 = 0.72;
+    for (look, mut shape) in pile {
+        shape.lit(|_, _| Vec3::splat(LIGHT));
+        let mut part = commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.looks[&look].clone()), Transform::default(), ChildOf(on)));
+        if !shades {
+            part.insert(NotShadowCaster);
+        }
+    }
+}
+
 /// Somebody new, with everything they may ever hold.
 fn enters(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, seat: u8, b: &Body) -> Figure {
     let root = commands.spawn((Transform::from_translation(b.feet), Visibility::Inherited)).id();
-    // Clothes and skin take the light as walls do, a little under the open sky's.
-    let wears = |commands: &mut Commands, meshes: &mut Assets<Mesh>, pile: Pile, on: Entity| {
-        for (look, mut shape) in pile {
-            shape.lit(|_, _| Vec3::splat(0.72));
-            commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.looks[&look].clone()), Transform::default(), ChildOf(on)));
-        }
-    };
+    let wears = |commands: &mut Commands, meshes: &mut Assets<Mesh>, pile: Pile, on: Entity| wear(commands, meshes, kit, pile, on, true);
     let mut hand = root;
     for which in Piece::ALL {
         let part = commands.spawn((PieceOf(seat, which), Transform::from_translation(which.at()), Visibility::Inherited, ChildOf(root))).id();
-        wears(commands, meshes, folk::piece(which, seat), part);
+        wears(commands, meshes, folk::piece(which, &b.outfit), part);
         if which == Piece::ArmRight {
             hand = part;
         }
@@ -224,7 +234,7 @@ fn enters(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, seat: u
     }
     let stream = commands.spawn((TheirStream(seat), Mesh3d(meshes.add(mesh(super::running()))), MeshMaterial3d(kit.drop.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster)).id();
     Figure {
-        root, stream, feet: b.feet, yaw: b.yaw, pitch: b.pitch, low: 0.0, pace: 0.0, stride: 0.0, seated: 0.0, tipped: 0.0, sunk: 0.0, size: 1.0, can: b.can,
+        root, stream, wears: b.outfit, feet: b.feet, yaw: b.yaw, pitch: b.pitch, low: 0.0, pace: 0.0, stride: 0.0, seated: 0.0, tipped: 0.0, sunk: 0.0, size: 1.0, can: b.can,
         // (What they did before they were seen is over.)
         onto: b.onto, tap: None, hosed: false, deeds: b.deeds, since: Deed::TAKES, spout: b.feet, hose: b.feet,
     }
@@ -234,7 +244,8 @@ fn enters(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, seat: u
 pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Res<Game>, kit: Res<Kit>, mut folk: ResMut<Folk>, mut meshes: ResMut<Assets<Mesh>>, mut all: ParamSet<Moves>) {
     let others = &game.play.others;
     folk.0.retain(|seat, f| {
-        let there = others.iter().any(|o| o.seat == *seat);
+        // (In other clothes they are built anew.)
+        let there = others.iter().any(|o| o.seat == *seat && o.body.outfit == f.wears);
         if !there {
             commands.entity(f.root).despawn();
             commands.entity(f.stream).despawn();

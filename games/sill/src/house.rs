@@ -671,7 +671,9 @@ impl House {
 
     /// Two slopes that meet in a ridge, with boards along the edges, gutters, and walls under the ends.
     /// `eaves` are the middles of the lower edges, `ridge` its two ends.
-    fn gable(&mut self, ridge: [Vec3; 2], eaves: [Vec3; 2], out: [f32; 2], ends: [bool; 2]) {
+    fn gable(&mut self, ridge: [Vec3; 2], eaves: [Vec3; 2], past: [f32; 2], ends: [bool; 2]) {
+        /// How thick the boards along the edges are.
+        const EDGE: f32 = 0.03;
         let Roofing { tiles, ridge: ridge_colour, gable, trim: edges } = self.roofing;
         let along = (ridge[1] - ridge[0]).normalize_or(Vec3::X);
         for (k, eave) in eaves.into_iter().enumerate() {
@@ -679,7 +681,7 @@ impl House {
             let rise = ridge[0] - on(ridge[0]);
             // Past the walls, on down the same slope.
             let level = Vec3::new(rise.x, 0.0, rise.z);
-            let over = rise * (out[k] / level.length().max(0.01));
+            let over = rise * (past[k] / level.length().max(0.01));
             let (a, b) = (on(ridge[0]) - over, on(ridge[1]) - over);
             self.slope(a, b, rise + over, tiles + k as u32);
             let trim = self.roof.entry(Look::Paint).or_default();
@@ -687,10 +689,13 @@ impl House {
             // The underside, a board along the edge, and a gutter before it.
             let first: Vec<u32> = [a, b, b + over, a + over].iter().map(|p| trim.point(*p - Vec3::Y * 0.012, Vec3::NEG_Y, Vec2::new(p.x, p.z), along, hex(edges))).collect();
             trim.quad(first[0], first[1], first[2], first[3]);
-            let board: Vec<u32> = [a - Vec3::Y * 0.15, b - Vec3::Y * 0.15, b, a].iter().map(|p| trim.point(*p, away, Vec2::new(p.x + p.z, p.y), along, hex(edges))).collect();
-            trim.quad(board[0], board[1], board[2], board[3]);
+            trim.plank([a, b], Vec3::NEG_Y * 0.15, -away * EDGE, hex(edges));
             let gutter = away * 0.06 - Vec3::Y * 0.045;
             trim.tube(&[a + gutter, b + gutter], 14, None, |_| 0.058, |_| hex(0x5a5550));
+            // (A tube has no ends of its own: one would look right through it.)
+            for end in [a, b] {
+                trim.ball(end + gutter, 0.058, hex(0x5a5550), 14, 1.0);
+            }
         }
         let ridge_up = Vec3::Y * 0.02;
         self.roof.entry(Look::Terracotta).or_default().tube(&[ridge[0] + ridge_up, ridge[1] + ridge_up], 14, None, |_| 0.075, |_| hex(ridge_colour));
@@ -707,11 +712,18 @@ impl House {
             wall.tri(at[0], at[1], at[2]);
             // Boards along the slanting edges.
             let trim = self.roof.entry(Look::Paint).or_default();
-            for e in eaves {
+            for (k, e) in eaves.into_iter().enumerate() {
+                /// As high as the lowest course of tiles, so that nobody looks in under them from the side.
+                const OVER: f32 = 0.036;
                 let from = e + along * (end - e).dot(along);
-                let drop = Vec3::Y * 0.16;
-                let edge: Vec<u32> = [from - drop, end - drop, end + Vec3::Y * 0.02, from + Vec3::Y * 0.02].iter().map(|p| trim.point(*p, out, Vec2::new(p.x + p.z, p.y), Vec3::Y, hex(edges))).collect();
-                trim.quad(edge[0], edge[1], edge[2], edge[3]);
+                let rise = end - from;
+                // (Down past the walls as the tiles do.)
+                let from = from - rise * (past[k] / Vec3::new(rise.x, 0.0, rise.z).length().max(0.01));
+                trim.plank([from + Vec3::Y * OVER, end + Vec3::Y * OVER], Vec3::NEG_Y * (0.16 + OVER), -out * EDGE, hex(edges));
+                // And the underside of what stands out over the wall: tiles are only to be seen from above.
+                let (low, back) = (Vec3::NEG_Y * 0.012, inward * 1.05);
+                let under: Vec<u32> = [from, end, end + back, from + back].iter().map(|p| trim.point(*p + low, Vec3::NEG_Y, Vec2::new(p.x, p.z), out, hex(edges))).collect();
+                trim.quad(under[0], under[1], under[2], under[3]);
             }
         }
     }

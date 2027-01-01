@@ -6,6 +6,7 @@ use crate::{
     foods::{Fed, Food, MOST_DAYS},
     house::{fittings::Fitting, Room, Site},
     notices::Kind,
+    outfit::{Outfit, Part},
     plants::{PotKind, Species},
     play::{Mode, Night, Tally, BRIMFUL, Body, Deed, Plant, Pot, Pours, Sprinklers, Tool, Water},
     shelves::{Shelf, ShelfKind},
@@ -90,7 +91,11 @@ impl Pen {
     }
     fn body(&mut self, b: &Body) -> &mut Self {
         self.at(b.feet).f32(b.yaw).f32(b.pitch).u8(b.crouched as u8).u8(place(&Tool::ALL, &b.tool)).u8(place(&Pours::ALL, &b.pours));
-        self.u8(b.kind).share(b.can, 1.0).u8(b.typing as u8).u8(place(&Deed::ALL, &b.deed)).u8(b.deeds).at(b.onto).share(b.turn, TAU)
+        self.u8(b.kind).share(b.can, 1.0).u8(b.typing as u8).u8(place(&Deed::ALL, &b.deed)).u8(b.deeds).at(b.onto).share(b.turn, TAU);
+        for part in Part::ALL {
+            self.u8(b.outfit.which(part) as u8);
+        }
+        self
     }
     fn item(&mut self, item: Item) -> &mut Self {
         self.u16(Item::all().position(|i| i == item).unwrap_or(0) as u16)
@@ -126,11 +131,11 @@ impl Pen {
         }
         self.u32(w.lamps.iter().fold(0, |bits, r| bits | 1 << place(&Room::ALL, r)));
         self.u16(w.on.iter().fold(0, |bits, x| bits | 1 << place(&Fitting::ALL, x))).u8(place(&Mode::ALL, &w.mode)).u8(w.tale.0).u32(w.tale.1);
-        self.u8(w.pots.len() as u8);
+        self.u32(w.pots.len() as u32);
         for p in &w.pots {
             self.pot(p);
         }
-        self.u8(w.shelves.len() as u8);
+        self.u32(w.shelves.len() as u32);
         for s in &w.shelves {
             self.shelf(s);
         }
@@ -230,7 +235,14 @@ impl Reader<'_> {
     fn body(&mut self) -> Option<Body> {
         let (feet, yaw, pitch, crouched, tool, pours) = (self.at()?, self.f32()?, self.f32()?.clamp(-1.6, 1.6), self.yes()?, self.one(&Tool::ALL)?, self.one(&Pours::ALL)?);
         let (kind, can, typing) = (self.u8()?, self.share(1.0)?, self.yes()?);
-        Some(Body { feet, yaw, pitch, crouched, tool, kind, pours, can, typing, deed: self.one(&Deed::ALL)?, deeds: self.u8()?, onto: self.at()?, turn: self.share(TAU)? })
+        Some(Body { feet, yaw, pitch, crouched, tool, kind, pours, can, typing, deed: self.one(&Deed::ALL)?, deeds: self.u8()?, onto: self.at()?, turn: self.share(TAU)?, outfit: self.outfit()? })
+    }
+    fn outfit(&mut self) -> Option<Outfit> {
+        let mut outfit = Outfit::default();
+        for part in Part::ALL {
+            outfit = outfit.with(part, self.u8()? as usize)?;
+        }
+        Some(outfit)
     }
     fn item(&mut self) -> Option<Item> {
         Item::all().nth(self.u16()? as usize)
@@ -264,8 +276,8 @@ impl Reader<'_> {
         let bits = self.u16()?;
         let on = Fitting::ALL.into_iter().enumerate().filter(|(i, _)| bits >> i & 1 == 1).map(|(_, x)| x).collect();
         let (mode, tale) = (self.one(&Mode::ALL)?, (self.u8()?, self.u32()?));
-        let pots = (0..self.u8()?).map(|_| self.pot()).collect::<Option<_>>()?;
-        let shelves = (0..self.u8()?).map(|_| self.shelf()).collect::<Option<_>>()?;
+        let pots = (0..self.u32()?).map(|_| self.pot()).collect::<Option<_>>()?;
+        let shelves = (0..self.u32()?).map(|_| self.shelf()).collect::<Option<_>>()?;
         let parcels = (0..self.u8()?).map(|_| self.parcel()).collect::<Option<_>>()?;
         let stock = self.stock()?;
         let people = self.people()?;
@@ -314,6 +326,7 @@ impl Reader<'_> {
             21 => Act::BuySprinklers(self.one(&Site::ALL)?),
             22 => Act::Sprinklers(self.one(&Site::ALL)?, self.yes()?),
             23 => Act::Root { id: self.u32()?, at: self.at()? },
+            26 => Act::Renew { id: self.u32()?, earth: self.one(&Earth::ALL)? },
             24 => Act::Sleep { at: self.at()? },
             _ => return None,
         })
@@ -332,6 +345,7 @@ impl Says {
                     match act {
                         Act::Put { id, kind, at, turn } => p.u8(0).u32(*id).u8(kind.number()).at(*at).share(*turn, TAU),
                         Act::Soil { id, earth, by } => p.u8(1).u32(*id).u8(place(&Earth::ALL, earth)).f32(*by),
+                        Act::Renew { id, earth } => p.u8(26).u32(*id).u8(place(&Earth::ALL, earth)),
                         Act::Water { id, by } => p.u8(2).u32(*id).f32(*by),
                         Act::Sow { id, species, seed } => p.u8(3).u32(*id).u8(place(&Species::ALL, species)).u32(*seed),
                         Act::Lift { id } => p.u8(4).u32(*id),

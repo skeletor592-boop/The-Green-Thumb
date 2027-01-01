@@ -25,7 +25,7 @@ cargo run --release -p sill
 | Faster time | T | D-pad down |
 | List of notifications | N | Menu: NOTIFICATIONS |
 | Sleep till morning, from 16:00 on | look at the bed in the bedroom, left click | the same with RT |
-| In the shop and the bag: put it in order by type, name, price, what you have, days to grow or the light it likes | click on the buttons, or R | X |
+| In the shop and the bag: put it in order by type (again for the next type: trees first, shrubs first and so on), name, price, what you have, days to grow or the light it likes | click on the buttons, or R | X |
 | In the bag: the same | click on the buttons, or R | LT |
 | Crouch, hurry | C, Shift | right stick, left stick |
 | Menu | Escape | Start |
@@ -37,7 +37,8 @@ second page (Q and E, or LB and RB) a controller. Press a label, then the new ke
 A minute in the house is a second for you, so a day takes 24 minutes.
 Time stands still while the menu, the bag, the computer, the storage list or the encyclopedia is open; with friends,
 while the host has the menu open. T makes it quicker. How bright a spot is counts: the card beside a pot says so. Plants in the
-dark grow long and pale, dry ones hang and die, and soaked roots suffer too. Too little light, or too much sun for one
+dark grow long and pale, dry ones hang and die, and soaked roots suffer too: take a bag of soil, look at the pot and click,
+and the wet soil is swapped for fresh. Too little light, or too much sun for one
 that likes shade, costs health every day, the more the further off it is, until it stands where it likes it. The lamp in the
 sunroom is one for plants. Cans are filled at a sink, or at a tap outside.
 
@@ -60,7 +61,7 @@ sleep. The clock counts 24 hours, or AM and PM (UI SETTINGS).
 parcel is open it hangs on every spigot outside, joined to the tap (`scene/spigot.rs`): cans are filled with it there, and
 taken along, by the spigot or from the bag, it sprays seven metres far and never runs empty. Whenever it is not in
 somebody's hand it hangs there, and it goes back by itself when they step into the house. Automatic watering is on the computer under WATER, $150 for each house: sprinklers in the
-beds and a dripper in every pot, at 6 every morning. It can be turned off there. Water costs $1 for ten litres, from
+beds that spray all around them, and a dripper in every pot, at 6 every morning. It can be turned off there. Water costs $1 for ten litres, from
 cans too; the bill comes in the morning, and is never more than there is.
 
 **Notifications** (`notices.rs`): thirsty, sick and grown plants, bills, parcels and friends show up at the top right.
@@ -79,7 +80,7 @@ fast they pour and how wide; each keeps its own water, and one of a kind is enou
 
 **Trees** begin in a pot like everything else, but a pot only holds them until they are saplings (a little under
 half grown). Then they ask to go outside: carry one out, look at a bed or the lawn and put it down. It takes root,
-the pot goes back to the storage room, and the tree grows to more than twice the size. Trees that
+the pot goes back to the storage room, and the tree grows a trunk and becomes several times the size. Leave room around it. Trees that
 were fully grown in pots before this was so stay as they are.
 
 **Flower beds** (`shelves/beds.rs`) are on the computer under BEDS: of timber or stone, 0.8 m square or twice as long, and
@@ -97,7 +98,7 @@ fertilizer and a remedy can be used three times each (`stock::USES`). Long lists
 **Hydroponics** (`shelves/hydro.rs`, `play/hydro.rs`) is under HYDRO: a counter garden with its own lamp, a tub,
 a tower and a rack of channels. Herbs, greens and small fruit are sown into the cups without soil or food. As long as there is
 water in the tank they never dry out and grow 1.6 times as fast. The tank is filled with a can, the hose or
-automatic watering, and it says so when it is nearly empty.
+automatic watering, and it says so when it is nearly empty. A little goes into the air every day, whether anything grows in it or not.
 
 The **yard** can be walked, and seeds go straight into the soil of its beds. Pots stand on the lawn too.
 
@@ -110,7 +111,13 @@ quit or to go to the main menu; both save.
 The intro is not a video: `film.rs` plays it in the cabin itself. Any key ends it, and it can be turned
 off under **GRAPHICS SETTINGS**.
 
-**FIELD OF VIEW** goes from 65 to 110 degrees, counted from the lower edge of the picture to the upper, and **UI SIZE** from 70% to 130%.
+**CHARACTER** in the menu (`outfit.rs`, `folk.rs`, `scene/mirror.rs`) is how friends see you: skin, hair, face, hat and the
+colors of the clothes, with the figure beside the page. **SURPRISE ME** picks something at random.
+
+There is **no limit** to pots, plants, shelves and lights. What can no longer be drawn in time is drawn with fewer pixels.
+
+**FIELD OF VIEW** goes from 65 to 110 degrees, counted from the lower edge of the picture to the upper, and **UI SIZE** from 70% to 130%. A menu that gets too long
+for the window scrolls. The bag, the computer and the encyclopedia grow as far as they fit, about 110% on a 16:9 screen.
 
 **UI SETTINGS** holds what stands on the screen: its size, which notifications come up, whether the tips over the ten
 boxes fade away, stay or are off, whether the list of controls is at the left, and whether amounts and sizes are
@@ -174,7 +181,7 @@ All stand in one world, 100 metres apart (`house/site.rs`), and only the one som
 
 ## Money, parcels and the storage room
 
-* The **computer** is in the workroom of the cabin, in the study of the apartment, and in the office of the house. **SELL** lists the harvest and every plant that is fully grown; the
+* The **computer** is in the workroom of the cabin, in the study of the apartment, and in the office of the house. **SELL** lists the harvest and every plant that is fully grown, and **SELL ALL** (R, or X on a controller) sells all of it: it asks once more if plants go with it; the
   pot and its soil stay. The other pages say how much you HAVE
   of each thing, and − and + beside it take it out of the cart or put it in; the cart orders them. You sit down
   for it, and the menu is on the monitor.

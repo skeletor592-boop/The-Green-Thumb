@@ -395,7 +395,7 @@ mod tests {
         bag.go(1);
         assert_eq!(seeds(&bag, &p)[0], Species::Mango);
         // A key goes through all of them, and only through those that make sense on a page.
-        for (tab, many) in [(1, 10), (2, 10), (3, 5)] {
+        for (tab, many) in [(1, Sort::OTHERS.iter().filter(|s| s.by().suits(Some(Goods::Seeds))).count() + crate::plants::Chapter::ALL.len()), (2, 10), (3, 5)] {
             bag.go(tab);
             bag.sort = Sort::Name;
             let mut met = Vec::new();
@@ -423,5 +423,22 @@ mod tests {
         p.take(Pick { tool: Tool::Water, kind: Some(0) });
         let bag = Bag::open(&p, None);
         assert!(bag.tab == 0 && matches!(bag.held(&p), Some(Item::Can(_))));
+    }
+
+    /// The button for the type goes through them all: each in turn comes before the rest.
+    #[test]
+    fn every_type_of_plant_can_come_first() {
+        let mut p = Play::bare();
+        p.stock = crate::stock::Stock::plenty();
+        let mut bag = Bag { sort: Sort::Name, ..Bag::default() };
+        bag.go(1);
+        for chapter in crate::plants::Chapter::ALL {
+            bag.sort_by(Some(By::Kind));
+            assert_eq!(bag.sort.says(By::Kind), chapter.first());
+            let many = chapter.plants().len();
+            assert!(bag.things(&p).iter().take(many).all(|t| matches!(t, Some(Item::Seeds(s)) if s.entry().chapter == chapter)), "{chapter:?}");
+        }
+        bag.sort_by(Some(By::Kind));
+        assert_eq!(bag.sort, Sort::default(), "and then the first again");
     }
 }

@@ -2,6 +2,7 @@
 //! the eye that sees it. The other people in it are in `scene/people.rs`.
 
 mod packets;
+mod mirror;
 mod people;
 mod ready;
 mod things;
@@ -28,9 +29,10 @@ use crate::{
 use bevy::{
     anti_alias::fxaa::Fxaa,
     asset::RenderAssetUsages,
+    mesh::{AttributeQuantization, MeshAttributeCompressionFlags, MeshCompressionArgs},
     light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster, NotShadowReceiver},
     pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel},
-    platform::collections::HashMap,
+    platform::collections::{HashMap, HashSet},
     post_process::bloom::Bloom,
     prelude::*,
     render::{
@@ -169,13 +171,24 @@ struct Drawn {
 struct Pots(HashMap<u32, Drawn>);
 
 fn mesh(shape: Shape) -> Mesh {
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+    // (Only the graphics card needs it. Kept here as well, a house full of plants would fill the memory.)
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, shape.pos)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, shape.nor)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, shape.uv)
         .with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, shape.tan)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, shape.col)
         .with_inserted_indices(Indices::U32(shape.idx))
+}
+
+/// The same in half the memory, for all there can be any number of: pots, plants and furniture.
+fn packed(shape: Shape) -> Mesh {
+    // (Colours keep more steps than a screen has: in eight bits dark leaves get patches.)
+    // (Places stay whole: Bevy 0.20.1 forgets how large a mesh with packed ones is once it is on the graphics card alone,
+    // and then draws nothing.)
+    let packs = MeshAttributeCompressionFlags::all() - MeshAttributeCompressionFlags::COMPRESS_POSITION;
+    let small = MeshCompressionArgs { compress_attributes: packs, quantize_attributes: vec![(Mesh::ATTRIBUTE_COLOR.id, AttributeQuantization::Float16)].into(), ..MeshCompressionArgs::regular() };
+    mesh(shape).compressed_mesh(&small).unwrap_or_else(|(whole, _)| whole)
 }
 
 /// What the light of a day does to a colour there: far from the windows it is dimmer, and tinted by
@@ -201,7 +214,7 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
         screen: materials.add(bright(Vec3::splat(1.5))),
         ground: materials.add(bright(Vec3::new(0.020, 0.019, 0.014))),
         drop: materials.add(StandardMaterial { base_color: Color::srgba(0.8, 0.9, 0.95, 0.7), perceptual_roughness: 0.05, alpha_mode: AlphaMode::Blend, ..default() }),
-        mist: materials.add(StandardMaterial { base_color: Color::srgba(0.95, 0.98, 1.0, 0.09), perceptual_roughness: 1.0, reflectance: 0.0, alpha_mode: AlphaMode::Blend, ..default() }),
+        mist: materials.add(StandardMaterial { base_color: Color::srgba(0.95, 0.98, 1.0, 0.14), perceptual_roughness: 1.0, reflectance: 0.0, alpha_mode: AlphaMode::Blend, ..default() }),
         flame: materials.add(StandardMaterial { base_color: Color::WHITE, unlit: true, cull_mode: None, fog_enabled: false, alpha_mode: AlphaMode::Add, ..default() }),
         labels: packets::labels(&mut materials),
         label: meshes.add(Rectangle::new(packets::SIZE, packets::SIZE)),
@@ -516,7 +529,7 @@ fn dress(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, light: &
     let q = Quat::from_rotation_y(turn);
     for (look, mut shape) in pile {
         shape.lit(|p, n| dimmed(light, at + q * p, q * n));
-        commands.spawn((Mesh3d(meshes.add(mesh(shape))), MeshMaterial3d(kit.looks[&look].clone()), Transform::default(), ChildOf(part)));
+        commands.spawn((Mesh3d(meshes.add(packed(shape))), MeshMaterial3d(kit.looks[&look].clone()), Transform::default(), ChildOf(part)));
     }
     part
 }
@@ -558,8 +571,9 @@ fn pots(
     let theirs = p.others.iter().filter_map(|o| Some(Pot { at: folk.0.get(&o.seat)?.before(), ..o.holds.clone()? }));
     let held: Vec<Pot> = mine.into_iter().chain(theirs).collect();
     let all: Vec<&Pot> = p.pots.iter().chain(&held).collect();
+    let ids: HashSet<u32> = all.iter().map(|pot| pot.id).collect();
     drawn.0.retain(|id, d| {
-        let there = all.iter().any(|pot| pot.id == *id);
+        let there = ids.contains(id);
         if !there {
             commands.entity(d.root).despawn();
         }
@@ -582,8 +596,9 @@ fn pots(
         });
         // A notch at a time, but not in jerks, and the short way round.
         d.turning += ((pot.turn - d.turning + PI).rem_euclid(TAU) - PI) * (1.0 - (-14.0 * time.delta_secs()).exp());
+        // (Most stand still, and then nothing has to be worked out again for all that hangs on them.)
         if let Ok(mut at) = places.get_mut(d.root) {
-            (at.translation, at.rotation) = (pot.at, Quat::from_rotation_y(d.turning));
+            at.set_if_neq(Transform::from_translation(pot.at).with_rotation(Quat::from_rotation_y(d.turning)));
         }
         // Set down somewhere else, it is lit by what there is there.
         let settled = !held && (d.at != pot.at || d.turn != pot.turn);
@@ -620,7 +635,7 @@ fn pots(
             let high = pot.kind.soil_height(pot.soil);
             let about = Quat::from_rotation_y(d.turn);
             let ground = |q: Vec3| crate::house::cast(&home.house.solids, d.at + about * q + Vec3::Y * 0.02, Vec3::NEG_Y, 3.0).map_or(-3.0, |h| h.at.y - d.at.y);
-            let mut pile = plants::plant(&State { species: x.species, age: x.age, seed: x.seed, wilt: pot.wilt(), leggy: x.leggy, dead: x.dead, soil: high, rim: pot.kind.def().height, wide: if pot.kind == PotKind::Tree { TRUNK } else { pot.kind.inside(high) }, spread: x.species.spreads(pot.kind, x.age), toward: about.inverse() * pot.toward, ground: &ground });
+            let mut pile = plants::plant(&State { species: x.species, age: x.age, seed: x.seed, wilt: pot.wilt(), leggy: x.leggy, dead: x.dead, soil: high, rim: pot.kind.def().height, wide: if pot.kind == PotKind::Tree { TRUNK } else { pot.kind.inside(high) }, spread: x.species.spreads(pot.kind, x.age), trunk: x.species.trunk(pot.kind, x.age), toward: about.inverse() * pot.toward, ground: &ground });
             ails::mark(&mut pile, x.sick, x.guard, x.seed, high, pot.kind.inside(high));
             let swarm = x.sick.filter(|s| s.ail == Ail::Gnats).map_or(0, |s| (ails::GNATS as f32 * s.much).ceil() as usize);
             d.plant = Some(dress(&mut commands, &mut meshes, &kit, light, d.at, d.turn, d.root, pile));
@@ -939,7 +954,7 @@ pub fn plugin(app: &mut App) {
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(ClearColor(Color::BLACK))
         .add_systems(Startup, build)
-        .add_systems(Update, (picture, widen, day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, (fittings::shows, fittings::flames, fittings::waters, fittings::doors), people::people, pots, ghosts, stores::ghost, hand, things::show, pour, spray::pull, (spray::mist, water::hoses, spigot::hang, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
+        .add_systems(Update, (picture, widen, day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, (fittings::shows, fittings::flames, fittings::waters, fittings::doors), people::people, mirror::mirror, pots, ghosts, stores::ghost, hand, things::show, pour, spray::pull, (spray::mist, water::hoses, spigot::hang, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
         .add_systems(Update, (ready::dismiss, gnats, packets::print))
         .add_systems(Update, (keep_smooth, oz_engine::small::keep_pace.run_if(|game: Res<Game>| !game.paused)).chain());
 }

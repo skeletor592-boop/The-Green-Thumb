@@ -192,9 +192,19 @@ fn leaves(p: &Play, onto: Vec3) -> Vec3 {
 /// The heads of the sprinklers of a house, for as long as they are theirs.
 #[derive(Component)]
 pub struct Heads(Site);
-/// What flies out of one of them.
+/// The thin veil of water over one of them.
 #[derive(Component)]
-pub struct Jets(Site, f32);
+pub struct Veil(Site);
+/// One of the rings of drops that fly out of one, all the time one after another.
+#[derive(Component)]
+pub struct Jets {
+    site: Site,
+    head: Vec3,
+    /// How much of its throw the head has.
+    far: f32,
+    /// How far this ring is behind the first, as a part of the way.
+    behind: f32,
+}
 /// The drippers in all pots of a house.
 #[derive(Component)]
 pub struct Drippers;
@@ -202,6 +212,8 @@ pub struct Drippers;
 /// How high a head is, and how far it throws.
 const HEAD: f32 = 0.2;
 const THROWS: f32 = 2.4;
+/// Rings of drops that are on their way at a time.
+const RINGS: usize = 10;
 
 fn head(at: Vec3) -> Pile {
     let (iron, brass) = (hex(0x2b2f2d), hex(0xb08a4e));
@@ -227,46 +239,47 @@ fn drop(s: &mut Shape, at: Vec3, r: f32) {
     }
 }
 
-/// Three curved fans of drops, from the middle of the head.
-fn jets() -> Shape {
-    const ARMS: usize = 3;
-    const DROPS: usize = 150;
+/// How high the water is at a part of its way, 0 at the head and 1 where it falls.
+fn arc(t: f32) -> f32 {
+    /// Metres it would rise by the end if it did not fall.
+    const RISES: f32 = 1.9;
+    HEAD + t * RISES - t * t * (RISES + HEAD)
+}
+
+/// A ring of drops a metre from the middle, in no order. It is drawn wider and wider on its way out.
+fn ring() -> Shape {
+    const DROPS: usize = 110;
     let mut s = Shape::default();
     let mut dice = Dice::new(12);
-    for arm in 0..ARMS {
-        for i in 0..DROPS {
-            let t = (i as f32 + dice.roll()) / DROPS as f32;
-            // (What left the head earlier lags behind: a spiral.)
-            let a = arm as f32 / ARMS as f32 * TAU - t * 0.55 + (dice.roll() - 0.5) * 0.12;
-            let out = t * THROWS * (0.9 + dice.roll() * 0.1);
-            let high = HEAD + t * 1.9 - t * t * (1.9 + HEAD) + (dice.roll() - 0.5) * 0.12 * t;
-            drop(&mut s, Vec3::new(a.cos() * out, high.max(0.01), a.sin() * out), 0.006 + t * 0.008 * dice.roll());
-        }
+    for i in 0..DROPS {
+        let a = (i as f32 + dice.roll()) / DROPS as f32 * TAU;
+        let out = 0.86 + dice.roll() * 0.28;
+        drop(&mut s, Vec3::new(a.cos() * out, (dice.roll() - 0.5) * 0.14, a.sin() * out), 0.004 + dice.roll() * 0.004);
     }
     s
 }
 
-/// The finest drops between them, too small to be seen one by one: a thin veil along each fan.
+/// The finest drops between them, too small to be seen one by one: a thin veil all round that stays where it is.
 fn veil() -> Shape {
-    const ARMS: usize = 3;
-    const STEPS: usize = 14;
+    const AROUND: u32 = 28;
+    const STEPS: u32 = 12;
     let mut s = Shape::default();
-    for arm in 0..ARMS {
-        let first = s.pos.len() as u32;
-        for i in 0..=STEPS {
-            let t = i as f32 / STEPS as f32;
-            let a = arm as f32 / ARMS as f32 * TAU - t * 0.55;
-            let (out, high) = (t * THROWS * 0.95, HEAD + t * 1.9 - t * t * (1.9 + HEAD));
-            for side in [-1.0, 1.0] {
-                s.pos.push([a.cos() * out, (high + side * (0.006 + t * 0.09)).max(0.01), a.sin() * out]);
-                s.nor.push([0.0, 1.0, 0.0]);
-                s.uv.push([0.0, 0.0]);
-                s.tan.push([1.0, 0.0, 0.0, 1.0]);
-                s.col.push([1.0; 4]);
-            }
+    for i in 0..=STEPS {
+        let t = i as f32 / STEPS as f32;
+        for j in 0..=AROUND {
+            let (sin, cos) = (j as f32 / AROUND as f32 * TAU).sin_cos();
+            s.pos.push([cos * t * THROWS, arc(t).max(0.01), sin * t * THROWS]);
+            s.nor.push([0.0, 1.0, 0.0]);
+            s.uv.push([0.0, 0.0]);
+            s.tan.push([1.0, 0.0, 0.0, 1.0]);
+            // (Thickest at the head, and nothing at all where it ends: an edge would make a dome of glass of it.)
+            s.col.push([1.0, 1.0, 1.0, (1.0 - t).powi(2)]);
         }
-        for i in 0..STEPS as u32 {
-            let [a, b, c, d] = [0, 1, 2, 3].map(|k| first + i * 2 + k);
+    }
+    for i in 0..STEPS {
+        for j in 0..AROUND {
+            let a = i * (AROUND + 1) + j;
+            let (b, c, d) = (a + 1, a + AROUND + 1, a + AROUND + 2);
             // (From both sides.)
             s.idx.extend([a, b, c, b, d, c, a, c, b, b, c, d]);
         }
@@ -282,7 +295,7 @@ fn reaches(at: Vec3) -> f32 {
 }
 
 pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home: &Home, places: &Places) {
-    let water = [(meshes.add(mesh(jets())), &kit.drop), (meshes.add(mesh(veil())), &kit.mist)];
+    let (drops, thin) = (meshes.add(mesh(ring())), meshes.add(mesh(veil())));
     for site in Site::ALL {
         let root = commands.spawn((Heads(site), Transform::default(), Visibility::Hidden, places.of(site))).id();
         let mut all = Pile::new();
@@ -291,28 +304,46 @@ pub fn make(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, home:
                 all.entry(look).or_default().join(shape);
             }
             let far = reaches(*at);
-            for (shape, look) in &water {
-                commands.spawn((Jets(site, at.x + at.z), Mesh3d(shape.clone()), MeshMaterial3d((*look).clone()), Transform::from_translation(*at).with_scale(Vec3::new(far, far.sqrt(), far)), Visibility::Hidden, NotShadowCaster, places.of(site)));
+            commands.spawn((Veil(site), Mesh3d(thin.clone()), MeshMaterial3d(kit.mist.clone()), Transform::from_translation(*at).with_scale(Vec3::new(far, far.sqrt(), far)), Visibility::Hidden, NotShadowCaster, places.of(site)));
+            for i in 0..RINGS {
+                let jet = Jets { site, head: *at, far, behind: i as f32 / RINGS as f32 };
+                commands.spawn((jet, Mesh3d(drops.clone()), MeshMaterial3d(kit.drop.clone()), Transform::from_translation(*at), Visibility::Hidden, NotShadowCaster, places.of(site)));
             }
         }
         dress(commands, meshes, kit, &home.light, Vec3::ZERO, 0.0, root, all);
     }
 }
 
-/// Shows the heads of whoever bought them, and turns their water.
-pub fn sprinklers(time: Res<Time>, game: Res<Game>, mut heads: Query<(&Heads, &mut Visibility), Without<Jets>>, mut jets: Query<(&Jets, &mut Transform, &mut Visibility)>) {
-    /// Radians in a second.
-    const TURNS: f32 = 2.6;
+/// Shows the heads of whoever bought them, and lets their water fly: out to all sides at once, and nothing turns.
+pub fn sprinklers(time: Res<Time>, game: Res<Game>, mut heads: Query<(&Heads, &mut Visibility), (Without<Jets>, Without<Veil>)>, mut veils: Query<(&Veil, &mut Visibility), Without<Jets>>, mut jets: Query<(&Jets, &mut Transform, &mut Visibility)>, mut flown: Local<f32>) {
+    /// Seconds from the head to the ground.
+    const FLIES: f32 = 0.85;
+    /// How wide a ring is as it leaves the head, in metres.
+    const NARROW: f32 = 0.03;
+    /// Radians from one ring to the next, so that no two drops follow each other.
+    const ASIDE: f32 = 2.4;
     let p = &game.play;
     for (head, mut shown) in &mut heads {
         shown.set_if_neq(visible(p.sprinklers(head.0) != Sprinklers::Missing));
     }
+    for (veil, mut shown) in &mut veils {
+        shown.set_if_neq(visible(p.sprinkling(veil.0)));
+    }
+    if !game.waits() {
+        *flown += time.delta_secs() / FLIES;
+    }
     for (jet, mut at, mut shown) in &mut jets {
-        let on = p.sprinkling(jet.0);
+        let on = p.sprinkling(jet.site);
         shown.set_if_neq(visible(on));
-        if on && !game.waits() {
-            at.rotation = Quat::from_rotation_y(jet.1 + time.elapsed_secs() * TURNS);
+        if !on {
+            continue;
         }
+        let gone = *flown + jet.behind;
+        let t = gone.fract();
+        let wide = (t * THROWS * jet.far).max(NARROW);
+        *at = Transform::from_translation(jet.head + Vec3::Y * (arc(t) * jet.far.sqrt()).max(0.01))
+            .with_rotation(Quat::from_rotation_y((gone.floor() + jet.behind * RINGS as f32) * ASIDE % TAU))
+            .with_scale(Vec3::new(wide, 0.5 + t, wide));
     }
 }
 

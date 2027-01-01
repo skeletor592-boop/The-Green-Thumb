@@ -4,8 +4,6 @@ use super::{Act, Deed, HIGH, Heard, Item, Play, REACH, ShelfGhost, Wish, SLACK, 
 use crate::{coop::rounded, house::{House, LOW, Site}, plants::PotKind, shelves::{Family, Mount, Shelf, ShelfKind, front, turn_to}};
 use glam::{Vec2, Vec3};
 
-/// Shelves there may be, so that weak machines keep up.
-pub(crate) const MOST_SHELVES: usize = 220;
 /// Between a shelf and the wall behind it.
 const GAP: f32 = 0.004;
 /// What may touch without being in the way.
@@ -316,8 +314,6 @@ impl Play {
         let name = kind.def().name;
         let fits = if self.stock.count(Item::Shelf(kind)) == 0 {
             Err(format!("NO {name} LEFT: ORDER ONE ON THE COMPUTER"))
-        } else if self.shelves.len() >= MOST_SHELVES {
-            Err("THERE IS NO MORE ROOM FOR SUCH THINGS".into())
         } else {
             self.shelf_spot(kind, w.snap, house).map(|(at, turn)| if w.snap { self.over_bed(kind, at, turn).unwrap_or((in_line(kind, at, turn), turn)) } else { (at, turn) }).map(|(at, turn)| (if w.snap { self.beside_others(kind, at, turn) } else { at }, turn)).map_err(String::from).and_then(|(at, turn)| {
                 // (Without snapping it goes where one looks, or not at all.)
@@ -351,7 +347,7 @@ impl Play {
     pub(crate) fn stand_shelf(&mut self, shelf: Shelf, house: &House) -> bool {
         const NEAR: f32 = 0.05;
         let Shelf { kind, at, turn, .. } = shelf;
-        if self.shelves.len() >= MOST_SHELVES || !at.is_finite() || self.shelves.iter().any(|s| s.id == shelf.id) || !self.shelf_fits(kind, at, turn, house).is_ok_and(|to| to.distance(at) < NEAR) {
+        if !at.is_finite() || self.shelves.iter().any(|s| s.id == shelf.id) || !self.shelf_fits(kind, at, turn, house).is_ok_and(|to| to.distance(at) < NEAR) {
             return false;
         }
         self.shelves.push(shelf);

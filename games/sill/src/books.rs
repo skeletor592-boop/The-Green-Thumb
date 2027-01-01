@@ -168,11 +168,10 @@ impl By {
 }
 
 /// The order they are in.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Sort {
-    /// Seeds by what sort of plant they are, and everything else as it is made.
-    #[default]
-    Kind,
+    /// Seeds by what sort of plant they are, this sort first, and everything else as it is made.
+    Kind(Chapter),
     Name,
     Cheapest,
     Dearest,
@@ -190,13 +189,20 @@ pub enum Sort {
     FloorFirst,
 }
 
+impl Default for Sort {
+    fn default() -> Self {
+        Sort::Kind(Chapter::ALL[0])
+    }
+}
+
 impl Sort {
-    const ALL: [Sort; 15] = [Sort::Kind, Sort::Name, Sort::Cheapest, Sort::Dearest, Sort::Most, Sort::Fewest, Sort::Fastest, Sort::Slowest, Sort::Shadiest, Sort::Sunniest,
+    /// All but those by what sort of plant it is.
+    pub const OTHERS: [Sort; 14] = [Sort::Name, Sort::Cheapest, Sort::Dearest, Sort::Most, Sort::Fewest, Sort::Fastest, Sort::Slowest, Sort::Shadiest, Sort::Sunniest,
         Sort::Smallest, Sort::Largest, Sort::WallFirst, Sort::CeilingFirst, Sort::FloorFirst];
 
     pub fn by(self) -> By {
         match self {
-            Sort::Kind => By::Kind,
+            Sort::Kind(_) => By::Kind,
             Sort::Fastest | Sort::Slowest => By::Days,
             Sort::Shadiest | Sort::Sunniest => By::Light,
             Sort::Smallest | Sort::Largest => By::Size,
@@ -210,6 +216,7 @@ impl Sort {
     /// What a button says: the one that is in use, also which way round.
     pub fn says(self, by: By) -> &'static str {
         match (by, self) {
+            (By::Kind, Sort::Kind(first)) => first.first(),
             (By::Kind, _) => "TYPE",
             (By::Days, Sort::Fastest) => "FASTEST",
             (By::Days, Sort::Slowest) => "SLOWEST",
@@ -234,10 +241,11 @@ impl Sort {
         }
     }
 
-    /// After a button was pressed. The one that is in use turns the order round.
+    /// After a button was pressed. The one that is in use turns the order round, or puts the next sort of plant first.
     pub fn pressed(self, by: By) -> Self {
         match (by, self) {
-            (By::Kind, _) => Sort::Kind,
+            (By::Kind, Sort::Kind(first)) => Sort::Kind(Chapter::ALL[(first as usize + 1) % Chapter::ALL.len()]),
+            (By::Kind, _) => Sort::default(),
             (By::Days, Sort::Fastest) => Sort::Slowest,
             (By::Days, _) => Sort::Fastest,
             (By::Light, Sort::Shadiest) => Sort::Sunniest,
@@ -257,8 +265,9 @@ impl Sort {
 
     /// The next of them all that makes sense, for a key.
     pub fn next(self, goods: Option<Goods>) -> Self {
-        let after = (1..=Self::ALL.len()).map(|n| Self::ALL[(self as usize + n) % Self::ALL.len()]);
-        after.into_iter().find(|s| s.by().suits(goods)).unwrap_or(self)
+        let all: Vec<Self> = Chapter::ALL.map(Sort::Kind).into_iter().chain(Self::OTHERS).collect();
+        let now = all.iter().position(|s| *s == self).unwrap_or(0);
+        (1..=all.len()).map(|n| all[(now + n) % all.len()]).find(|s| s.by().suits(goods)).unwrap_or(self)
     }
 
     pub fn order(self, items: &mut [Item], p: &Play) {
@@ -278,7 +287,7 @@ impl Sort {
             let place = pot.map_or(0, |k| if k.on_wall() { WALL } else if k.hangs() { CEILING } else { FLOOR });
             let from = |first: i64| (place - first).rem_euclid(FLOOR + 1);
             let first = match self {
-                Sort::Kind => seed.map_or(0, |s| s.entry().chapter as i64),
+                Sort::Kind(first) => seed.map_or(0, |s| (s.entry().chapter as i64 - first as i64).rem_euclid(Chapter::ALL.len() as i64)),
                 Sort::Fastest => seed.map_or(0, tenths),
                 Sort::Slowest => -seed.map_or(0, tenths),
                 Sort::Shadiest => seed.map_or(0, |s| s.sunny() as i64),
@@ -389,6 +398,8 @@ pub struct Reading {
     pub search: Search,
     /// What came of the last press.
     pub said: String,
+    /// The button that sells everything was pressed once, and says what it will do.
+    pub sure: bool,
 }
 
 const AUTOMATIC: &str = "AUTOMATIC WATERING";
@@ -434,7 +445,7 @@ fn wanted(cart: &List, item: Item) -> u8 {
 
 impl Reading {
     pub fn open(book: Book) -> Self {
-        Self { book, tab: 0, row: 0, top: 0, sort: Sort::Name, search: Search::default(), said: String::new() }
+        Self { book, tab: 0, row: 0, top: 0, sort: Sort::Name, search: Search::default(), said: String::new(), sure: false }
     }
 
     /// The encyclopedia, at a plant.
@@ -531,6 +542,8 @@ impl Reading {
                 let dollars = item.price() * if self.now() == Tab::Cart && !self.search.on() { wanted(cart, item) as u32 } else { 1 };
                 (item.name(), format!("HAVE {}  {:>4}", p.stock.amount(item, p.units), format!("${dollars}")))
             }
+            // (On a page of nothing but seeds that need not be said of each.)
+            Line::Item(Item::Seeds(s)) if self.goods() == Some(Goods::Seeds) => (s.def().name.into(), p.stock.amount(Item::Seeds(s), p.units)),
             Line::Item(item) => (item.name(), p.stock.amount(item, p.units)),
             Line::Parcel(id) => p.parcels.iter().find(|x| x.id == id).map_or_else(Default::default, |x| {
                 let many: u32 = x.holds.iter().map(|h| h.1 as u32).sum();
@@ -665,6 +678,42 @@ impl Reading {
         }
     }
 
+    /// What all that can be sold would bring, and how many plants go with it. Nothing on any other page.
+    pub fn sells_all(&self, p: &Play) -> Option<(u32, usize)> {
+        if self.book != Book::Computer || self.search.on() || self.now() != Tab::Sell {
+            return None;
+        }
+        let grown: Vec<u32> = p.pots.iter().filter_map(Play::worth).collect();
+        let picked: u32 = Species::ALL.iter().zip(p.stock.goods).map(|(s, n)| s.def().harvest_sells * n as u32).sum();
+        let all = grown.iter().sum::<u32>() + picked;
+        (all > 0).then_some((all, grown.len()))
+    }
+
+    /// The button that sells everything. It has to be pressed twice if plants go with it.
+    pub fn sell_all(&mut self, p: &mut Play) {
+        let Some((dollars, plants)) = self.sells_all(p) else { return };
+        if plants > 0 && !self.sure {
+            self.said = format!("THAT SELLS {plants} GROWN {} TOO. PRESS IT AGAIN IF YOU ARE SURE", if plants == 1 { "PLANT" } else { "PLANTS" });
+            self.sure = true;
+            p.heard.push(crate::play::Heard::Choose);
+            return;
+        }
+        let quiet = p.heard.len();
+        let grown: Vec<u32> = p.pots.iter().filter(|x| Play::worth(x).is_some()).map(|x| x.id).collect();
+        for id in grown {
+            p.trade(Act::Sell { id });
+        }
+        for (s, n) in Species::ALL.into_iter().zip(p.stock.goods) {
+            if n > 0 {
+                p.trade(Act::SellGoods(s));
+            }
+        }
+        // (One till rings for all of it.)
+        p.heard.truncate(quiet + 1);
+        (self.row, self.top, self.sure) = (0, 0, false);
+        self.said = format!("ALL SOLD FOR ${dollars}");
+    }
+
     /// What is chosen, as a thing to be looked at.
     pub fn shows(&self, p: &Play, cart: &List) -> Option<Item> {
         match self.chosen(p, cart) {
@@ -689,7 +738,7 @@ impl Reading {
     }
 
     pub fn go(&mut self, tab: usize) {
-        (self.tab, self.row, self.top) = (tab, 0, 0);
+        (self.tab, self.row, self.top, self.sure) = (tab, 0, 0, false);
         self.search.stop();
         self.said.clear();
     }
@@ -741,6 +790,7 @@ impl Reading {
 
     /// Chooses a line, and keeps it in sight.
     pub fn choose(&mut self, row: usize) {
+        self.sure &= row == self.row;
         self.row = row;
         self.top = self.top.clamp((row + 1).saturating_sub(SHOWN), row);
     }
@@ -1023,11 +1073,11 @@ mod tests {
         assert!(items(&r, &p).iter().map(|i| p.stock.count(*i)).is_sorted());
         // With one key all of them can be come to.
         let mut met = Vec::new();
-        for _ in 0..Sort::ALL.len() {
+        for _ in 0..Sort::OTHERS.len() + Chapter::ALL.len() {
             r.sort_by(None);
             met.push(r.sort);
         }
-        assert!(Sort::ALL.iter().filter(|s| s.by().suits(Some(Goods::Seeds))).all(|s| met.contains(s)));
+        assert!(Sort::OTHERS.iter().chain(&Chapter::ALL.map(Sort::Kind)).filter(|s| s.by().suits(Some(Goods::Seeds))).all(|s| met.contains(s)));
         r.sort_by(Some(By::Name));
         // From what is happy in a dim corner to what wants the full sun, and the other way round.
         let likes = |r: &Reading| items(r, &p).iter().map(|i| if let Item::Seeds(s) = i { s.def().likes } else { "" }).collect::<Vec<_>>();
@@ -1154,5 +1204,31 @@ mod tests {
         for s in Species::ALL {
             assert_eq!(Reading::about(s).chosen(&p, &List::new()), Line::Species(s));
         }
+    }
+
+    /// One button sells all there is, and asks again if plants go with it.
+    #[test]
+    fn everything_is_sold_at_once() {
+        let mut p = Play::bare();
+        let mut r = Reading::open(Book::Computer);
+        r.tab = r.book.tabs().iter().position(|t| *t == Tab::Sell).expect("it");
+        assert_eq!(r.sells_all(&p), None);
+        p.stock.goods = Species::ALL.map(|s| if s.def().harvest.is_some() { 2 } else { 0 });
+        let (money, all) = (p.stock.money, r.sells_all(&p).expect("something").0);
+        r.sell_all(&mut p);
+        assert!(p.stock.money == money + all && p.stock.goods.iter().all(|n| *n == 0) && r.sells_all(&p).is_none());
+        for i in 0..3 {
+            let mut pot = p.fresh(PotKind::Terracotta, Vec3::new(1.0 + i as f32, 0.0, 6.0));
+            (pot.soil, pot.plant) = (1.0, Some(crate::play::Plant::new(Species::Basil, if i == 0 { 0.4 } else { 1.0 }, i)));
+            p.pots.push(pot);
+        }
+        let (money, (all, plants)) = (p.stock.money, r.sells_all(&p).expect("plants"));
+        r.sell_all(&mut p);
+        assert!(plants == 2 && p.stock.money == money && r.sure && r.said.contains("2 GROWN PLANTS"), "{}", r.said);
+        r.choose(1);
+        assert!(!r.sure, "something else came between");
+        r.sell_all(&mut p);
+        r.sell_all(&mut p);
+        assert!(p.stock.money == money + all && p.pots.iter().filter(|x| x.plant.is_some()).count() == 1, "{}", r.said);
     }
 }

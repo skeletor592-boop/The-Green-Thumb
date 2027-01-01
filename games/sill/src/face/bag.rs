@@ -18,13 +18,16 @@ const PICTURE: f32 = 58.0;
 const PLATE_GAP: f32 = 8.0;
 const PAD: f32 = 12.0;
 const HEAD: f32 = 92.0;
-const TOP: f32 = 24.0;
+/// (In the middle of what the ten boxes leave free, as it grows.)
+const TOP: f32 = 38.0;
 /// The line under the boxes that says how many there are.
 const MORE: f32 = 32.0;
 const LIST: Vec2 = Vec2::new(ACROSS as f32 * (BOX + GAP) - GAP + PAD * 2.0, ROWS as f32 * (BOX + GAP) - GAP + PAD * 2.0 + MORE);
 const SIDE: f32 = 312.0;
 const WIDE: f32 = LIST.x + PLATE_GAP + SIDE;
 const LARGE: f32 = 132.0;
+/// How much room all of it takes in a window: as much over the middle as under it, where the ten boxes are.
+pub const PAGE: Vec2 = Vec2::new(WIDE, DRAWN_FOR.y - TOP * 2.0);
 
 const PAPER: Color = Color::srgba(0.085, 0.080, 0.058, 0.95);
 const REST: Color = Color::srgba(0.95, 0.92, 0.82, 0.16);

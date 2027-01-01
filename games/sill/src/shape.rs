@@ -191,6 +191,23 @@ impl Shape {
         self.tri(a, c, d);
     }
 
+    /// A board that may lie aslant: from one point to another along its edge, so far down and so thick. All its
+    /// sides are there to be seen.
+    pub fn plank(&mut self, [a, b]: [Vec3; 2], down: Vec3, thick: Vec3, colour: Vec3) {
+        let long = b - a;
+        let middle = a + (long + down + thick) * 0.5;
+        for (to, by, off) in [(long, down, thick), (long, thick, down), (down, thick, long)] {
+            for from in [a, a + off] {
+                let face = from + (to + by) * 0.5;
+                let n = to.cross(by).normalize_or(Vec3::Y);
+                let n = if n.dot(face - middle) < 0.0 { -n } else { n };
+                let size = Vec2::new(to.length(), by.length());
+                let at = [(from, Vec2::ZERO), (from + to, Vec2::new(size.x, 0.0)), (from + to + by, size), (from + by, Vec2::new(0.0, size.y))].map(|(p, uv)| self.point(p, n, uv, to, colour));
+                self.quad(at[0], at[1], at[2], at[3]);
+            }
+        }
+    }
+
     /// A box from corner to corner. `round` is how far its edges are rounded off; soft things
     /// have a `soft` rounding of several steps. Wood grain runs along its longest side.
     pub fn block(&mut self, lo: Vec3, hi: Vec3, colour: Vec3, round: f32, soft: bool) -> &mut Self {

@@ -28,6 +28,8 @@ const GAME: &str = "greenthumb";
 pub const STRICT: &str = "THE CODE WORKS, BUT YOUR ROUTER IS STRICT. IF A FRIEND CANNOT COME IN, LET THEM HOST";
 /// Seconds between two words of the house, of who is where in it, of oneself, and between two looks for games nearby.
 const HOUSE_EVERY: f32 = 0.12;
+/// Up to so many pots it is said as often as that.
+const MANY_POTS: f32 = 250.0;
 const PEOPLE_EVERY: f32 = 1.0 / 30.0;
 const SELF_EVERY: f32 = 1.0 / 30.0;
 const LOOK_EVERY: f32 = 3.0;
@@ -335,7 +337,9 @@ fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
         }
     }
     h.clock += dt;
-    if h.clock > HOUSE_EVERY {
+    // (A house full of plants is a long message: then it is said less often, for the sake of slow lines.)
+    let every = HOUSE_EVERY * (game.play.pots.len() as f32 / MANY_POTS).max(1.0);
+    if h.clock > every {
         h.clock = 0.0;
         for (peer, seat) in &h.seats {
             let world = Hears::World(h.hosting.world(*seat, &game.shared.name, &game.play));
