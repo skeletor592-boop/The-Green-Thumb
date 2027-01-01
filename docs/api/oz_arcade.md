@@ -51,6 +51,81 @@ pub fn run(game: &'static Game, plugin: impl FnOnce(&mut App))
 ```
 
 
+## `oz_arcade::bricks`
+
+Walls of blocks: big shapes whose faces each show one of many small pictures, and that carry
+their own light. What lamps give is worked out beforehand, corner by corner, and so is how much
+of the sky gets there: a cave is dark although the sun shines above it. The sun and the lamps of
+the [`Easel`](crate::easel::Easel) come on top, as everywhere.
+
+```rust
+pub struct Sheets {
+    /// Pixels along each side; a power of two.
+    pub side: usize,
+    /// Each from its upper left corner, as on the screen; what is not opaque is not there.
+    pub sheets: Vec<Vec<[u8; 4]>>,
+}
+```
+
+Small pictures of one size, by number. Number 0 stands for a plain color, see [`Bricks::plain`].
+
+```rust
+pub enum Through {
+    /// Not at all.
+    Solid,
+    /// Where its pictures have holes.
+    Holes,
+    /// All of it, a little: water, glass.
+    Sheer,
+}
+```
+
+How a wall is seen through.
+
+* `pub const ALL: [Through; 3]` - All of them.
+
+```rust
+pub struct Bricks { /* private fields */ }
+```
+
+The faces of a wall.
+
+* `pub fn is_empty(&self) -> bool` - Whether there is nothing.
+* `pub fn triangles(&self) -> usize` - How many triangles there are.
+* `pub fn plain(color: Vec3) -> Vec2` - Where on picture 0 a plain color is.
+* `pub fn face(&mut self, sheet: usize, normal: Vec3, corners: [Corner; 4])` - A face with four corners, against the clock, that looks this way.
+* `pub fn triangle(&mut self, sheet: usize, normal: Vec3, corners: [Corner; 3])` - Three corners.
+
+```rust
+pub struct Corner {
+    /// Where it is.
+    pub at: Vec3,
+    /// Where it is on the picture, from its upper left corner.
+    pub uv: Vec2,
+    /// How dark it is for sitting in a corner, 1 is not at all; above 1 it shines by itself.
+    pub shade: f32,
+    /// What lamps give it.
+    pub lamps: Vec3,
+    /// How much of the sky gets there, 0 to 1.
+    pub sky: f32,
+}
+```
+
+One corner of a face.
+
+```rust
+pub type BrickMaterial = ExtendedMaterial<StandardMaterial, BrickSheets>;
+```
+
+What walls are made of.
+
+```rust
+pub struct BrickSheets { /* private fields */ }
+```
+
+The pictures of a wall.
+
+
 ## `oz_arcade::clipboard`
 
 Copy and paste, for share codes and invites.
@@ -100,6 +175,7 @@ pub struct Play {
 
 What the player does this frame. Nothing while a menu is open or something is typed.
 
+* `pub fn of(hands: Hands, settings: &Settings, before: &Play, dt: f32) -> Play` - What one pad does, or everything somebody has in their hands. `before` is what they did a frame ago, and `dt` how long that was.
 * `pub fn held(&self, action: Do) -> bool`
 * `pub fn hit(&self, action: Do) -> bool` - Pressed this frame.
 * `pub fn off(&self, action: Do) -> bool` - Let go this frame.
@@ -129,6 +205,13 @@ Menu input this frame, and how to talk about buttons.
 * `pub fn prompt(&self, settings: &Settings, action: Do) -> String` - What to press for this, on what is in hand.
 
 ```rust
+pub struct Beside(pub Vec<Entity>);
+```
+
+Pads that others hold who play on this same machine. They move nobody else, but every pad
+still steers the menus. The game reads them with [`Play::of`].
+
+```rust
 pub struct Shakes(pub Vec<(f32, f32)>);
 ```
 
@@ -144,6 +227,7 @@ pub fn read(
     pads: Query<(Entity, &Gamepad, Option<&Name>)>,
     settings: Res<Settings>,
     shell: Res<Shell>,
+    beside: Option<Res<Beside>>,
     time: Res<Time<Real>>,
     mut families: Local<HashMap<Entity, Family>>,
 )
@@ -167,6 +251,17 @@ What does not move is built into the scene once ([`Easel::build`]). The one came
 [`Eye`], and [`Easel::air`] says what sky, sun and haze it looks through.
 
 ```rust
+pub struct Picture {
+    /// How many pixels it is wide.
+    pub wide: u32,
+    /// Its pixels from the top left, as on the screen; what is not opaque is not there.
+    pub pixels: Vec<[u8; 4]>,
+}
+```
+
+A small picture made in code, for faces that show one: each pixel stays a sharp square.
+
+```rust
 pub struct Sculpt {
     /// Everything added is placed in here first.
     pub at: Transform,
@@ -178,9 +273,16 @@ A shape put together from simple ones, each with a color, a surface, or its own 
 
 * `pub fn new() -> Self`
 * `pub fn of(&mut self, surface: Surface) -> &mut Self` - What follows is made of this.
+* `pub fn metal(&mut self, surface: Surface) -> &mut Self` - What follows is made of this, and polished: it takes its color from what is around it.
 * `pub fn wet(&mut self, surface: Surface) -> &mut Self` - The same, but wet, or polished: lamps are mirrored in it.
 * `pub fn glow(&mut self, power: f32) -> &mut Self` - What follows shines this many times as bright as white.
+* `pub fn over(&mut self, holders: Holders) -> &mut Self` - All of it is a skin over bones: it bends when it is put with [`Easel::put_bent`].
 * `pub fn plain(&mut self) -> &mut Self` - What follows is plain and does not shine.
+* `pub fn skin(&mut self, mesh: Mesh, at: Transform) -> &mut Self` - Something with colors of its own, a triangle at a time.
+* `pub fn face(&mut self, picture: &Arc<Picture>, corners: [Vec3; 4], part: Rect, tint: Vec3) -> &mut Self` - A face with a part of a picture on it. Its corners go around against the clock from the lower left one; `part` is the part's upper left and lower right corner, as shares.
+* `pub fn wall(&mut self, sheets: &Arc<Sheets>, through: Through, bricks: Bricks) -> &mut Self` - A wall that shows these pictures and carries its own light.
+* `pub fn faces_of_walls(&self) -> usize` - How many triangles its walls have, two and two.
+* `pub fn net(&mut self, places: Vec<[f32; 3]>, normals: Vec<[f32; 3]>, colors: Vec<[f32; 4]>, triangles: Vec<u32>) -> &mut Self` - Bare triangles: places, the way each looks, a color each, and which three belong together.
 * `pub fn add(&mut self, mesh: Mesh, at: Transform, tint: Vec3) -> &mut Self`
 * `pub fn pool(&mut self, centre: Vec3, normal: Vec3, long: Vec3, wide: f32, tint: Vec3) -> &mut Self` - A soft patch of light on something: bright in the middle, nothing at the edge. It lies across `normal`, and is `long` in one direction and `wide` in the other.
 * `pub fn shaft(&mut self, from: Vec3, to: Vec3, r0: f32, r1: f32, tint: Vec3) -> &mut Self` - The light one sees in the air under a lamp, fading on its way.
@@ -194,6 +296,12 @@ A shape put together from simple ones, each with a color, a surface, or its own 
 * `pub fn parts<'a>(&mut self, parts: impl IntoIterator<Item = &'a oz_core::model::Part>) -> &mut Self` - Parts painted the way Opnix Zone's other games paint them.
 * `pub fn plate(&mut self, corners: &[Vec3], tint: Vec3) -> &mut Self` - A flat plate in the plane of these corners, seen from both sides.
 * `pub fn both(&mut self, make: impl Fn(&mut Sculpt)) -> &mut Self` - The same shape on the other side of the YZ plane too.
+
+```rust
+pub type Holders = Arc<dyn Fn(Vec3) -> [(u16, f32); 4] + Send + Sync>;
+```
+
+Says of a place which bones hold it and how much each: four at most, the shares make 1.
 
 ```rust
 pub enum Paint {
@@ -220,10 +328,17 @@ The color light needs to still look like `c` on the screen: what is bright washe
 starts out deeper, and very bright light is held back a little.
 
 ```rust
+pub type Sky = Arc<dyn Fn(Vec3) -> Vec3 + Send + Sync>;
+```
+
+What is seen in a direction: how much of each light comes from there.
+
+```rust
 pub struct Air {
-    /// Two airs with the same name are the same; skies are kept by it.
+    /// Two skies with the same name are the same; they are kept by it. Those whose first word is the
+    /// same are one that goes on changing: it is not waited for.
     pub name: String,
-    pub sky: fn(Vec3) -> Vec3,
+    pub sky: Sky,
     pub sun_from: Vec3,
     pub sun: Vec3,
     pub lux: f32,
@@ -260,19 +375,36 @@ pub struct Easel {
     pub fov: f32,
     /// 0..1: brightness of the picture, for fades.
     pub dim: f32,
+    /// The part of the window the world is drawn in, as shares of it: its corner and its size.
+    /// None is all of it.
+    pub frame: Option<Rect>,
+    /// So many metres from top to bottom and nothing smaller with distance, as on a drawing.
+    /// None sees as eyes do.
+    pub flat: Option<f32>,
+    /// How much is seen through what is put from now on, until this is set again: 0 is solid, 1 is
+    /// not there. For what stands in the way. Its shadow stays.
+    pub sheer: f32,
+    /// How much is missing of the light on what is put from now on, until this is set again: 0 is
+    /// nothing, 1 is all of it. For what stands in a cave. What shines by itself still does.
+    pub gloom: f32,
+    /// What is put down from now on throws no shadow: what somebody holds before their own eyes.
+    pub airy: bool,
     // and private fields
 }
 ```
 
 * `pub fn shape(&mut self, name: impl Into<String>, sculpt: Sculpt)` - Gives a shape a name. Do this once.
 * `pub fn knows(&self, name: &str) -> bool`
+* `pub fn forget(&mut self, name: &str)` - This shape is not needed any more.
 * `pub fn put(&mut self, name: &str, at: Transform, paint: Paint)` - This frame, that shape stands here.
 * `pub fn put_light(&mut self, name: &str, at: Transform, paint: Paint)` - The same without a shadow, for small or bright things.
+* `pub fn put_bent(&mut self, name: &str, at: Transform, bones: Vec<Transform>, paint: Paint, shadow: bool)` - This frame, a skin made with [`Sculpt::over`] stands here, and each bone is turned and moved so from where it is at rest.
 * `pub fn beam(&mut self, from: Vec3, to: Vec3, thick: f32, paint: Paint)` - A bar of light between two points.
 * `pub fn lamp(&mut self, at: Vec3, color: Vec3, power: f32, reach: f32)` - This frame, light comes from here. The strongest near the camera are kept.
 * `pub fn spot(&mut self, at: Vec3, to: Vec3, color: Vec3, power: f32, reach: f32, wide: f32)` - A floodlight that throws shadows, from here to there, `wide` in radians. The first two asked for are lit.
 * `pub fn clear(&mut self)` - Takes down what was built before.
 * `pub fn build(&mut self, sculpt: Sculpt)` - Puts something up to stay.
+* `pub fn sweep(&mut self) -> usize` - Throws away what waits to be drawn and says how many things that were: for weighing a game where there is no screen.
 * `pub fn sky_ready(&self) -> bool`
 
 ```rust
@@ -323,6 +455,12 @@ pub struct Faces {
     pub loud: Handle<Font>,
 }
 ```
+
+```rust
+pub fn long(text: &str, tall: f32, loud: bool) -> f32
+```
+
+How wide words are in one of the two faces, when they are this tall.
 
 ```rust
 pub fn install(app: &mut App)
@@ -462,18 +600,39 @@ pub enum At {
 Where a thing hangs; its offset goes right and down from there.
 
 ```rust
+pub struct Pixels {
+    /// How many are side by side, and how many rows there are.
+    pub size: UVec2,
+    /// Red, green, blue and how much each covers, as on the screen.
+    pub all: Vec<[u8; 4]>,
+}
+```
+
+Pixels of a picture, a row after another, from the top down.
+
+```rust
 pub struct Hud {
     /// Size of the area in the units everything is given in.
     pub area: Vec2,
+    /// The part of the window it is laid over, as shares of it; none is all of it.
+    pub frame: Option<Rect>,
     // and private fields
 }
 ```
 
+* `pub fn blank(area: Vec2) -> Self` - An empty one for a window of this size, as it is before anything is drawn: for tests.
+* `pub fn grow(&self) -> f32` - How much larger everything is drawn than it is asked for. Things hung from an [`At::Share`] are not, so whoever hangs them multiplies by this.
+* `pub fn inward(&self, at: At, point: Vec2) -> Vec2` - Where a point of the window is, counted from where things hang that hang there.
+* `pub fn over(&self, at: At, off: Vec2, size: Vec2, point: Vec2) -> bool` - Is this point of the window over that area? In the units of [`Hud::area`].
 * `pub fn on_page(&mut self)` - What follows this frame belongs to the page that is open: it is shown with it, and is not made larger or fainter by the settings for the numbers.
 * `pub fn word(&mut self, at: At, off: Vec2, size: f32, ink: Vec3, text: impl Into<String>)`
 * `pub fn loud(&mut self, at: At, off: Vec2, size: f32, ink: Vec3, text: impl Into<String>)`
 * `pub fn write(&mut self, at: At, off: Vec2, size: f32, ink: Vec3, alpha: f32, text: impl Into<String>, loud: bool)`
+* `pub fn lean(&mut self, at: At, off: Vec2, size: f32, ink: Vec3, alpha: f32, text: impl Into<String>, loud: bool, lean: f32)` - The same, but leaning as asked: 0 grows to the right, 0.5 both ways, 1 to the left.
 * `pub fn plate(&mut self, at: At, off: Vec2, size: Vec2, ink: Vec3, alpha: f32, round: f32)` - A filled shape by its top left corner.
+* `pub fn picture(&mut self, at: At, off: Vec2, size: Vec2, alpha: f32, key: u64, paint: impl FnOnce() -> Pixels)` - A picture of pixels by its top left corner. It is made only the first time its key is seen, so what is different needs another key: a hash of what is on it.
+* `pub fn rim(&mut self, at: At, off: Vec2, size: Vec2, ink: Vec3, alpha: f32, round: f32, thick: f32)` - The edge of a shape by its top left corner, this thick.
+* `pub fn rise(&mut self)` - What is asked for from now on lies over everything so far, words too.
 * `pub fn disc(&mut self, at: At, off: Vec2, radius: f32, ink: Vec3, alpha: f32, ring: f32)` - A circle by its middle: filled, or a ring this thick.
 * `pub fn diamond(&mut self, at: At, off: Vec2, radius: f32, ink: Vec3, alpha: f32)` - A square standing on its corner, by its middle.
 * `pub fn tick(&mut self, at: At, off: Vec2, size: Vec2, ink: Vec3, alpha: f32, turn: f32)` - A bar by its middle, turned.
@@ -708,6 +867,7 @@ pub struct Room {
 * `pub fn tell<T: Serialize>(&mut self, what: &T)` - The host: to everyone, me too.
 * `pub fn news<T: DeserializeOwned>(&mut self) -> Vec<T>`
 * `pub fn pose<T: Serialize>(&mut self, what: &T)` - Where my player is. Call every frame; it is sent as often as it needs to be.
+* `pub fn newest<T: DeserializeOwned>(&self) -> Vec<(u8, T)>` - The last that each of the others sent with [`Room::pose`], as it came.
 * `pub fn others<T: Blend + DeserializeOwned>(&self) -> Vec<(u8, T)>` - Everyone else, smoothed.
 * `pub fn publish<T: Serialize>(&mut self, all: impl FnOnce() -> T)` - The host: all there is to know. Asked for only when it is time to send it.
 * `pub fn learn<T: DeserializeOwned>(&mut self) -> Option<(f32, T)>` - A guest: the newest of those, once each, and how old it is.
@@ -798,6 +958,8 @@ Numbers a game keeps: best times, what is open, what was met.
 Drives a game from a script, for pictures and for checking it without hands:
 `OZ_SCRIPT="wait 1; key Enter; shot title" OZ_SHOTS=dir reflex`. One frame is a thirtieth of
 a second here however long it takes to draw. A game adds words of its own with [`Words`].
+
+`film name` keeps every picture from then on until `cut`, and what was heard ([`crate::film`]).
 
 ```rust
 pub struct Words(pub Vec<(&'static str, fn(&mut World, &[f32]))>);
@@ -911,6 +1073,12 @@ pub struct Shell {
     /// A page of the game's own that comes up when this round is over.
     pub results: Option<u8>,
     pub accent: Vec3,
+    /// A desk with buttons of its own is open: the pointer stays free, and no page comes up here.
+    pub desk: bool,
+    /// While playing there is something to click on.
+    pub free: bool,
+    /// BACK and the letters of the keyboard are the game's own just now; START still pauses.
+    pub claims: bool,
     // and private fields
 }
 ```
@@ -1147,6 +1315,25 @@ pub fn render(song: &Song) -> [Vec<f32>; 2]
 The tune and the drive, each as interleaved stereo.
 
 ```rust
+pub fn render_round(song: &Song) -> [Vec<f32>; 2]
+```
+
+Only the eight bars as they are written, going round: what somebody who writes them wants to
+hear, and made in a fraction of the time.
+
+```rust
+pub fn blend(layers: &[Vec<f32>; 2], drive: f32) -> Vec<f32>
+```
+
+Both layers as one, with so much of the drive (0..1).
+
+```rust
+pub fn strike(song: &Song, voice: Lead, steps: &[i32]) -> Vec<f32>
+```
+
+A few notes of the scale at once, as one of its players plays them: 0 is the first step.
+
+```rust
 pub fn wav(samples: &[f32], channels: u16) -> Vec<u8>
 ```
 
@@ -1205,6 +1392,24 @@ What is heard: sounds where they happen, a few that never stop, and songs that f
 each other with drums that come in as it gets hot.
 
 ```rust
+pub struct Trial {
+    pub wav: Vec<u8>,
+    /// Goes round until something else is tried out in its place.
+    pub round: bool,
+    /// How loud, of what the player's own volume allows.
+    pub volume: f32,
+}
+```
+
+Something tried out in an editor: a file as [`wav`] makes it.
+
+```rust
+pub const TRIALS: usize = 2;
+```
+
+So many things can be tried out beside each other: a song, and the note one adds to it.
+
+```rust
 pub struct Speaker {
     /// Which of the game's songs, and how much of its drums (0..1).
     pub song: usize,
@@ -1217,6 +1422,12 @@ pub struct Speaker {
 }
 ```
 
+* `pub fn learn(&mut self, sound: usize, wav: Vec<u8>)` - A sound made while the game runs, as the file [`wav`] makes. Numbers from the end of the game's own list on; one learnt again is another from now on.
+* `pub fn learn_song(&mut self, song: usize, what: Song)` - A song made while the game runs, or changed.
+* `pub fn audition(&mut self, place: usize, what: Trial)` - Tries something out, in place of what is tried out there now. Only the player's volume has a say in how loud it is, and not how loud they want music or sounds in a game.
+* `pub fn hold(&mut self, place: usize)` - Ends what is tried out there.
+* `pub fn heard(&self, place: usize) -> Option<f32>` - Where what is tried out there has got to, in seconds since it began; none when nothing is.
+* `pub fn lost(&self) -> bool` - Nothing can be heard at all: there is nothing in this computer to play it.
 * `pub fn play(&mut self, sound: usize)`
 * `pub fn play_as(&mut self, sound: usize, volume: f32, pitch: f32)`
 * `pub fn at(&mut self, sound: usize, at: Vec3, volume: f32, pitch: f32)` - Somewhere: quieter far off, and from its side.

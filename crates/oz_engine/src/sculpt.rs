@@ -93,6 +93,11 @@ impl Skin {
             self.index.extend(other.index.iter().map(|i| i + from));
         }
     }
+    /// Its corners, which way each faces, their colors, and which three belong together.
+    pub(crate) fn triangles(&self) -> (Vec<Vec3>, Vec<Vec3>, Vec<Vec3>, Vec<[u32; 3]>) {
+        let of = |v: &[[f32; 3]]| v.iter().map(|p| Vec3::from(*p)).collect();
+        (of(&self.at), of(&self.normal), self.color.iter().map(|c| Vec3::new(c[0], c[1], c[2])).collect(), self.index.as_chunks::<3>().0.to_vec())
+    }
     /// A shell round all of it, `thick` metres out and wound the other way: drawn in one bright colour
     /// it is an outline, for whatever has to be seen from across a dark room.
     fn rim(&self, thick: f32) -> Option<Mesh> {
@@ -107,7 +112,8 @@ impl Skin {
         let index = self.index.as_chunks::<3>().0.iter().flat_map(|t| [t[0], t[2], t[1]]).collect();
         (!at.is_empty()).then(|| Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::all()).with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.normal.clone()).with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at).with_inserted_indices(Indices::U32(index)))
     }
-    fn mesh(&self) -> Option<Mesh> {
+    /// As the renderer takes it; none if there is nothing to it.
+    pub fn mesh(&self) -> Option<Mesh> {
         (!self.at.is_empty()).then(|| {
             Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::all())
                 .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.at.clone())
@@ -479,7 +485,12 @@ impl Shape {
     }
 }
 
+/// How far a place is from something, in metres; below zero inside of it.
+type Felt = Box<dyn Fn(Vec3) -> f32 + Send + Sync>;
+
 enum Form {
+    /// Whatever somebody knows how to feel, inside of this box.
+    Own(Felt, (Vec3, Vec3)),
     Ball(Vec3, Vec3, Quat),
     Bone(Vec3, Vec3, f32, f32),
     Slab(Vec3, Vec3, f32, Quat),
@@ -490,6 +501,11 @@ enum Form {
 impl Form {
     fn far(&self, p: Vec3) -> f32 {
         match self {
+            // (Far off, the box will do: what is in it may take long to feel.)
+            Form::Own(f, (lo, hi)) => {
+                let out = (*lo - p).max(p - *hi).max(Vec3::ZERO).length();
+                if out > 0.12 { out } else { f(p) }
+            }
             Form::Ball(at, r, turn) => {
                 let q = turn.inverse() * (p - at);
                 let (a, b) = ((q / r).length(), (q / (r * r)).length());
@@ -526,6 +542,7 @@ impl Form {
 
     fn bounds(&self) -> (Vec3, Vec3) {
         match self {
+            Form::Own(_, b) => *b,
             Form::Ball(at, r, _) => (at - Vec3::splat(r.max_element()), at + Vec3::splat(r.max_element())),
             Form::Bone(a, b, ra, rb) => (a.min(*b) - Vec3::splat(ra.max(*rb)), a.max(*b) + Vec3::splat(ra.max(*rb))),
             Form::Slab(at, half, _, turn) => {
@@ -595,6 +612,11 @@ impl Clay {
     }
     pub fn robe(&mut self, at: Vec3, line: &[(f32, f32)], deep: f32, folds: f32, many: f32, s: Stain) -> &mut Self {
         self.add(Form::Lathe { at, turn: Quat::IDENTITY, line: line.to_vec(), deep, folds, many }, s)
+    }
+    /// Anything that can be felt: how far a place is from it, below zero inside. It is all in the
+    /// box from `low` to `high`.
+    pub fn own(&mut self, felt: impl Fn(Vec3) -> f32 + Send + Sync + 'static, low: Vec3, high: Vec3, s: Stain) -> &mut Self {
+        self.add(Form::Own(Box::new(felt), (low, high)), s)
     }
     /// The last form is taken away instead of added, and leaves its own colour in the hole.
     pub fn cut(&mut self) -> &mut Self {

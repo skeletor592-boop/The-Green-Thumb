@@ -148,7 +148,7 @@ fn build(easel: &mut Easel, k: u8) {
         _ => {}
     }
     easel.build(s);
-    easel.air = Some(Air { name: "night".into(), sky: night, sun_from: Vec3::new(0.35, 0.82, -0.45), sun: PALE.lerp(light, 0.3), lux: 2500.0, fill: 9.0, fog: light * 0.012 + Vec3::splat(0.004), fog_far: 90.0, shadow_far: 60.0 });
+    easel.air = Some(Air { name: "night".into(), sky: std::sync::Arc::new(night), sun_from: Vec3::new(0.35, 0.82, -0.45), sun: PALE.lerp(light, 0.3), lux: 2500.0, fill: 9.0, fog: light * 0.012 + Vec3::splat(0.004), fog_far: 90.0, shadow_far: 60.0 });
 }
 
 fn shapes(easel: &mut Easel) {

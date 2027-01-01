@@ -25,6 +25,7 @@
 
 mod dht;
 pub mod doorway;
+pub mod fetch;
 mod house;
 pub mod lan;
 pub mod meet;

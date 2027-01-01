@@ -4674,6 +4674,7 @@ name = "oz_core"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
+ "libc",
  "serde",
 ]
 
@@ -4688,6 +4689,7 @@ dependencies = [
  "oz_shell",
  "oz_sound",
  "ttf-parser",
+ "wgsl-parse",
 ]
 
 [[package]]

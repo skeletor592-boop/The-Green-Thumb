@@ -165,7 +165,7 @@ pub fn air(n: usize) -> Air {
     let n = n % 10;
     let (from, lux) = SUNS[n];
     let warm = (paint(n, 5) * 0.6 + paint(n, 7) * 0.4) * 1.0 + 0.55;
-    Air { name: crate::book::SKIES[n].name.into(), sky: LOOKS[n], sun_from: from, sun: warm / warm.max_element(), lux, fill: [3.0, 1.6, 4.6, 2.6, 2.8, 2.2, 3.0, 5.0, 3.0, 1.5][n], fog: paint(n, 3) * 0.95 + paint(n, 4) * 0.55, fog_far: FAR[n], shadow_far: 70.0 }
+    Air { name: crate::book::SKIES[n].name.into(), sky: std::sync::Arc::new(LOOKS[n]), sun_from: from, sun: warm / warm.max_element(), lux, fill: [3.0, 1.6, 4.6, 2.6, 2.8, 2.2, 3.0, 5.0, 3.0, 1.5][n], fog: paint(n, 3) * 0.95 + paint(n, 4) * 0.55, fog_far: FAR[n], shadow_far: 70.0 }
 }
 
 // ---- What goes by ---------------------------------------------------------------------------

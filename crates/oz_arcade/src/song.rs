@@ -529,15 +529,76 @@ impl Maker<'_> {
 
 /// The tune and the drive, each as interleaved stereo.
 pub fn render(song: &Song) -> [Vec<f32>; 2] {
+    arrange(song, &[0, 1, 2, 3, 4])
+}
+
+/// Only the eight bars as they are written, going round: what somebody who writes them wants to
+/// hear, and made in a fraction of the time.
+pub fn render_round(song: &Song) -> [Vec<f32>; 2] {
+    arrange(song, &[1])
+}
+
+/// Both layers as one, with so much of the drive (0..1).
+pub fn blend(layers: &[Vec<f32>; 2], drive: f32) -> Vec<f32> {
+    layers[0].iter().zip(&layers[1]).map(|(a, b)| (a + b * drive).tanh()).collect()
+}
+
+/// A few notes of the scale at once, as one of its players plays them: 0 is the first step.
+pub fn strike(song: &Song, voice: Lead, steps: &[i32]) -> Vec<f32> {
+    /// How long they are held, and how long they may take to be gone, in seconds.
+    const HELD: f32 = 0.35;
+    const GONE: f32 = 1.9;
+    let mut m = Maker { song, rng: Rng::new(1) };
+    let mut bus = Bus::new(((HELD + GONE) * R) as usize);
+    let up = song.lift();
+    for (i, step) in steps.iter().enumerate() {
+        let note = m.note(*step) + up;
+        m.tone(&mut bus, voice, i as f32 * 0.012 * R, HELD * R, note, 0.5 / (steps.len() as f32).sqrt(), 0.0);
+    }
+    bus.l.iter().zip(&bus.r).flat_map(|(l, r)| [l.tanh(), r.tanh()]).collect()
+}
+
+impl Song {
+    /// How many half tones the tune lies over its key.
+    fn lift(&self) -> f32 {
+        if self.key < 46 { 24.0 } else { 12.0 }
+    }
+}
+
+/// A line of the tune as its notes: when each begins, how long it is held (both in eighths) and
+/// its step of the scale. What is held goes on over the end of a bar.
+fn notes(bars: &[&str]) -> Vec<(usize, usize, i32)> {
+    let mut out: Vec<(usize, usize, i32)> = Vec::new();
+    let mut on = false;
+    for (i, c) in bars.iter().flat_map(|b| b.bytes().chain(std::iter::repeat(b'.')).take(8)).enumerate() {
+        let step = match c {
+            b'1'..=b'7' => Some((c - b'1') as i32),
+            b'a'..=b'g' => Some((c - b'a') as i32 + 7),
+            _ => None,
+        };
+        match step {
+            Some(s) => out.push((i, 1, s)),
+            None if c == b'-' && on => if let Some(l) = out.last_mut() { l.1 += 1 },
+            None => {}
+        }
+        on = step.is_some() || c == b'-' && on;
+    }
+    out
+}
+
+/// The parts of a song (0 opens it, 1 has the tune, 2 goes up high, 3 is quiet, 4 has it all),
+/// one after the other.
+fn arrange(song: &Song, parts: &[usize]) -> [Vec<f32>; 2] {
     let eighth = R * 30.0 / song.bpm;
-    const BARS: usize = 40;
-    let n = (eighth * 8.0 * BARS as f32) as usize;
+    let n = (eighth * 8.0 * 8.0 * parts.len() as f32) as usize;
     let mut m = Maker { song, rng: Rng::new(song.seed) };
     let (mut pads, mut arp, mut lead, mut drums, mut bass, mut wash) = (Bus::new(n), Bus::new(n), Bus::new(n), Bus::new(n), Bus::new(n), Bus::new(n));
     let bar_length = eighth * 8.0;
     let mut kicks: Vec<usize> = Vec::new();
-    for bar in 0..BARS {
-        let start = bar as f32 * bar_length;
+    let main = notes(&song.tune);
+    let other = song.other.map(|(_, t)| notes(&t));
+    for (k, bar) in parts.iter().flat_map(|p| (0..8).map(move |b| p * 8 + b)).enumerate() {
+        let start = k as f32 * bar_length;
         let part = bar / 8;
         let quiet = part == 3 && bar % 8 < 6;
         // Chords, held.
@@ -558,36 +619,26 @@ pub fn render(song: &Song) -> [Vec<f32>; 2] {
         }
         // The tune: from the second part on, doubled up high in the third.
         if part >= 1 {
-            let line = match song.other {
-                Some((_, tune)) if part == 2 => tune[bar % 4],
-                _ => song.tune[bar % 8],
-            }
-            .as_bytes();
-            let mut i = 0;
-            while i < 8 {
-                let degree = match line[i] {
-                    c @ b'1'..=b'7' => Some((c - b'1') as i32),
-                    c @ b'a'..=b'g' => Some((c - b'a') as i32 + 7),
-                    _ => None,
-                };
-                let held = 1 + line[i + 1..].iter().take_while(|c| **c == b'-').count();
-                if let Some(mut degree) = degree {
-                    // On the strong beats the tune agrees with the chord under it.
-                    if song.other.is_some() && i % 4 == 0 {
-                        degree += [0, -1, 0, -1, 0, -1, 1][(degree - m.root(bar)).rem_euclid(7) as usize];
-                    }
-                    let at = start + i as f32 * eighth;
-                    let length = held as f32 * eighth * if song.beat == Beat::Factory && held == 1 { 0.6 } else { 0.92 };
-                    let at = at + if i % 2 == 1 { song.swing * eighth * 0.3 } else { 0.0 };
-                    let up = if song.key < 46 { 24.0 } else { 12.0 };
-                    let note = m.note(degree) + up;
-                    m.tone(&mut lead, song.lead, at, length, note, if quiet { 0.16 } else { 0.24 }, 0.0);
-                    if part == 4 || part == 2 && song.other.is_none() {
-                        m.tone(&mut lead, if matches!(song.lead, Lead::Saw | Lead::Brass | Lead::Organ) { Lead::Pluck } else { song.lead }, at, length, note + 12.0, 0.08, 0.35);
-                        m.tone(&mut lead, Lead::Pluck, at, length, m.note(degree - 2) + up, 0.08, -0.35);
-                    }
+            let (line, first) = match &other {
+                Some(o) if part == 2 => (o, bar % 4 * 8),
+                _ => (&main, bar % 8 * 8),
+            };
+            for (at, held, degree) in line.iter().filter(|n| (first..first + 8).contains(&n.0)) {
+                let (i, held, mut degree) = (at - first, *held, *degree);
+                // On the strong beats the tune agrees with the chord under it.
+                if song.other.is_some() && i % 4 == 0 {
+                    degree += [0, -1, 0, -1, 0, -1, 1][(degree - m.root(bar)).rem_euclid(7) as usize];
                 }
-                i += if degree.is_some() { held } else { 1 };
+                let at = start + i as f32 * eighth;
+                let length = held as f32 * eighth * if song.beat == Beat::Factory && held == 1 { 0.6 } else { 0.92 };
+                let at = at + if i % 2 == 1 { song.swing * eighth * 0.3 } else { 0.0 };
+                let up = song.lift();
+                let note = m.note(degree) + up;
+                m.tone(&mut lead, song.lead, at, length, note, if quiet { 0.16 } else { 0.24 }, 0.0);
+                if part == 4 || part == 2 && song.other.is_none() {
+                    m.tone(&mut lead, if matches!(song.lead, Lead::Saw | Lead::Brass | Lead::Organ) { Lead::Pluck } else { song.lead }, at, length, note + 12.0, 0.08, 0.35);
+                    m.tone(&mut lead, Lead::Pluck, at, length, m.note(degree - 2) + up, 0.08, -0.35);
+                }
             }
         }
         // Bass.
@@ -700,7 +751,10 @@ pub fn render(song: &Song) -> [Vec<f32>; 2] {
                 m.clang(&mut drums, hit(i), 0.8, if i % 4 == 2 { 0.5 } else { -0.5 });
             }
         }
-        // A roll and a sweep into each new part.
+        // A roll and a sweep into each new part. (Where it only goes round there is none.)
+        if parts.len() == 1 {
+            continue;
+        }
         if bar % 8 == 7 {
             for i in 8..16 {
                 m.snare(&mut drums, hit(i), 0.16 + 0.05 * (i - 8) as f32);
@@ -780,3 +834,35 @@ pub fn wav(samples: &[f32], channels: u16) -> Vec<u8> {
     out
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_held_goes_on_over_the_bar() {
+        assert_eq!(notes(&["1-------", "--3.-.a-"]), vec![(0, 10, 0), (10, 1, 2), (14, 2, 7)]);
+        assert_eq!(notes(&["--------", "2"]), vec![(8, 1, 1)]);
+    }
+
+    /// Whoever writes a tune hears it at once, and not after a part without it.
+    #[test]
+    fn the_round_begins_with_the_tune() {
+        let song = Song { tune: ["5-3-1-2-"; 8], beat: Beat::House, ..PLAIN };
+        let [tune, drive] = render_round(&song);
+        assert_eq!(tune.len(), drive.len());
+        assert!(tune.len() < render(&song)[0].len() / 4);
+        let loud = |v: &[f32]| (v.iter().map(|x| x * x).sum::<f32>() / v.len() as f32).sqrt();
+        let second = RATE as usize * 2;
+        let whole = blend(&[tune, drive], 0.6);
+        assert!(loud(&whole[..second]) > 0.08, "{}", loud(&whole[..second]));
+        assert!(whole.iter().all(|v| v.abs() <= 1.0));
+    }
+
+    #[test]
+    fn every_player_can_be_heard_alone() {
+        for voice in [Lead::Saw, Lead::Bell, Lead::Pluck, Lead::Square, Lead::String, Lead::Organ, Lead::Flute, Lead::Brass, Lead::Marimba, Lead::Chip] {
+            let top = strike(&PLAIN, voice, &[0, 2, 4]).iter().fold(0.0f32, |a, v| a.max(v.abs()));
+            assert!((0.08..=1.0).contains(&top), "{top}");
+        }
+    }
+}

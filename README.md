@@ -18,5 +18,5 @@ The sounds are free recordings: [games/sill/sounds/SOURCES.md](games/sill/sounds
 ## The engine
 
 Made with [Opnix Zone](https://github.com/pyrotek45/opnix-zone) by pyrotek45 (MIT licence), whose code
-and other games are in this repository as well, from commit `97e866b`. Its own page is
+and other games are in this repository as well, from commit `97e866b`, with the engine's crates brought up to `124c4f2`. Its own page is
 [docs/OPNIX_ZONE.md](docs/OPNIX_ZONE.md). The Green Thumb itself is in `games/sill`.

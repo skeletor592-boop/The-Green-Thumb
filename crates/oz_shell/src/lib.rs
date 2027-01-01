@@ -12,6 +12,7 @@ mod icon;
 #[cfg(feature = "profile")]
 pub mod profile;
 pub mod shared;
+pub mod outside;
 #[cfg(feature = "audio")]
 pub mod speaker;
 pub mod typeface;

@@ -171,6 +171,21 @@ pub struct Doorway { /* private fields */ }
 * `pub fn poll(&mut self, socket: &UdpSocket, six: Option<&UdpSocket>) -> Vec<SocketAddr>` - Keeps looking, and returns addresses to try. They can come more than once: a friend who asks again wants to be tried again. `six` is the IPv6 twin of `socket`.
 
 
+## `oz_net::fetch`
+
+A large file from the web, onto the disk, on a thread of its own.
+
+```rust
+pub struct Fetch(Arc<State>);
+```
+
+A file on its way. Letting go of it gives it up.
+
+* `pub fn begin(address: &str, to: &Path) -> Self` - Begins to fetch an `https` address into a file. Until all of it is there it has another name, so that half a file is never taken for a whole one.
+* `pub fn share(&self) -> Option<f32>` - How much of it is here, 0 to 1; nothing if nobody said how large it is.
+* `pub fn end(&self) -> Option<Result<PathBuf, String>>` - Where it is, or what went wrong, once it is over.
+
+
 ## `oz_net::lan`
 
 Finding games and getting reachable without any cloud service.

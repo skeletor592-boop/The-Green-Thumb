@@ -39,8 +39,15 @@ impl Bind {
         }
     }
 
+    /// From its name in the settings, or from a longer one that says the same (`MOUSE_LEFT`).
     pub fn parse(text: &str) -> Option<Bind> {
         let text = text.trim();
+        match text {
+            "MOUSE_LEFT" => return Some(Bind::Mouse(MouseButton::Left)),
+            "MOUSE_RIGHT" => return Some(Bind::Mouse(MouseButton::Right)),
+            "MOUSE_MIDDLE" => return Some(Bind::Mouse(MouseButton::Middle)),
+            _ => {}
+        }
         if let Some(n) = text.strip_prefix("MOUSE").and_then(|n| n.parse::<u16>().ok()) {
             return Some(Bind::Mouse(match n {
                 1 => MouseButton::Left,
@@ -54,9 +61,13 @@ impl Bind {
         if text == "ESC" {
             return Some(Bind::Key(KeyCode::Escape));
         }
+        let text = ALSO.iter().find(|(also, _)| *also == text).map_or(text, |(_, name)| name);
         KEYS.iter().find(|(_, name)| *name == text).map(|(code, _)| Bind::Key(*code))
     }
 }
+
+/// Longer names some keys can be given in files, and the ones they have here.
+const ALSO: &[(&str, &str)] = &[("SHIFT_LEFT", "LSHIFT"), ("SHIFT_RIGHT", "RSHIFT"), ("CONTROL_LEFT", "LCTRL"), ("CONTROL_RIGHT", "RCTRL"), ("ALT_LEFT", "LALT"), ("ALT_RIGHT", "RALT")];
 
 /// Keys that can be bound, with their names.
 pub const KEYS: &[(KeyCode, &str)] = &[
@@ -150,4 +161,25 @@ pub const KEYS: &[(KeyCode, &str)] = &[
     (KeyCode::Numpad7, "NUM7"),
     (KeyCode::Numpad8, "NUM8"),
     (KeyCode::Numpad9, "NUM9"),
+    (KeyCode::NumpadAdd, "NUM+"),
+    (KeyCode::NumpadSubtract, "NUM-"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_name_says_the_same_there_and_back_and_so_do_the_longer_ones() {
+        for (key, name) in KEYS {
+            assert_eq!(Bind::parse(name), Some(Bind::Key(*key)));
+            assert_eq!(Bind::Key(*key).name(), *name);
+        }
+        for (also, name) in ALSO {
+            assert!(Bind::parse(also).is_some() && Bind::parse(also) == Bind::parse(name), "{also}");
+        }
+        assert_eq!(Bind::parse("MOUSE_LEFT"), Bind::parse("MOUSE1"));
+        assert_eq!(Bind::parse("MOUSE_RIGHT"), Bind::parse("MOUSE2"));
+        assert_eq!(Bind::parse("MOUSE_MIDDLE"), Bind::parse("MOUSE3"));
+    }
+}

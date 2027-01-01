@@ -205,6 +205,30 @@ pub fn config_dir() -> Option<PathBuf>
 Opnix Zone's folder in the user's config directory.
 
 
+## `oz_shell::outside`
+
+Handing things to the system: opening a file with its program, showing it in its folder, an
+address in the browser. Never through a shell, so a strange name is only ever a name.
+
+```rust
+pub fn open(path: &Path) -> bool
+```
+
+Opens a file or folder with whatever the system has for it. Programs must not come here.
+
+```rust
+pub fn show(path: &Path) -> bool
+```
+
+Shows it in its folder.
+
+```rust
+pub fn browse(address: &str) -> bool
+```
+
+Opens an address of the web in the browser; one that is not `http` or `https` is refused.
+
+
 ## `oz_shell::speaker`
 
 Which device is heard. The player's choice is kept with what is set once for all games

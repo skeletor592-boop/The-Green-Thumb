@@ -40,6 +40,7 @@ pub fn furnish(app: &mut App) {
         .init_resource::<shell::Heard>()
         .init_resource::<controls::Menu>()
         .init_resource::<controls::Play>()
+        .init_resource::<controls::Beside>()
         .init_resource::<controls::Shakes>();
 }
 
@@ -53,7 +54,7 @@ pub fn run(game: &'static Game, plugin: impl FnOnce(&mut App)) {
     });
     let mut pane = oz_shell::window(game.title);
     if let Some((w, h)) = size {
-        pane.resolution = WindowResolution::new(w as u32, h as u32).with_scale_factor_override(1.0);
+        pane.resolution = WindowResolution::new(w as u32, h as u32).with_scale_factor_override(std::env::var("OZ_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0));
     }
     (pane.mode, pane.present_mode) = (mode(&settings), present(&settings));
     let mut app = App::new();
@@ -96,7 +97,7 @@ fn window(settings: Res<Settings>, shell: Res<Shell>, menu: Res<controls::Menu>,
             w.present_mode = p;
         }
     }
-    let hold = !shell.busy() && w.focused;
+    let hold = !shell.busy() && !shell.desk && !shell.free && w.focused;
     let grab = if hold { CursorGrabMode::Locked } else { CursorGrabMode::None };
     let seen = !hold && !menu.device.is_pad();
     if pointer.grab_mode != grab {

@@ -57,7 +57,7 @@ fn evening(d: Vec3) -> Vec3 {
 }
 
 fn air() -> Air {
-    Air { name: "whirl city".into(), sky: evening, sun_from: SUN, sun: Vec3::new(1.0, 0.52, 0.34), lux: 4_200.0, fill: 4.2, fog: Vec3::new(0.21, 0.11, 0.20), fog_far: 190.0, shadow_far: 60.0 }
+    Air { name: "whirl city".into(), sky: std::sync::Arc::new(evening), sun_from: SUN, sun: Vec3::new(1.0, 0.52, 0.34), lux: 4_200.0, fill: 4.2, fog: Vec3::new(0.21, 0.11, 0.20), fog_far: 190.0, shadow_far: 60.0 }
 }
 
 /// A piece of a burst top on its way.

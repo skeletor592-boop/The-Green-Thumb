@@ -9,6 +9,7 @@ game could want it, add it to the engine (see `AGENTS.md`).
 `oz_arcade` - everything a small game needs around its rules.
 
 * [`oz_arcade::app`](oz_arcade.md#oz_arcadeapp): Puts a game together and runs it.
+* [`oz_arcade::bricks`](oz_arcade.md#oz_arcadebricks): Walls of blocks: big shapes whose faces each show one of many small pictures, and that carry their own light. What lamps give is worked out beforehand, corner by corner, and so is how much of the sky gets there: a cave is dark although the sun shines above it. The sun and the lamps of the [`Easel`](crate::easel::Easel) come on top, as everywhere.
 * [`oz_arcade::clipboard`](oz_arcade.md#oz_arcadeclipboard): Copy and paste, for share codes and invites.
 * [`oz_arcade::controls`](oz_arcade.md#oz_arcadecontrols): This frame's hands. Every game walks, looks, pauses and talks the same way; the rest are the game's own [`crate::game::Deed`]s, numbered on from [`Do::first`].
 * [`oz_arcade::easel`](oz_arcade.md#oz_arcadeeasel): Drawing by asking. Games build shapes once ([`Sculpt`]), then say each frame what stands where ([`Easel::put`]) and what shines ([`Easel::lamp`]); entities are reused behind it. What does not move is built into the scene once ([`Easel::build`]). The one camera is [`Eye`], and [`Easel::air`] says what sky, sun and haze it looks through.
@@ -147,14 +148,19 @@ game could want it, add it to the engine (see `AGENTS.md`).
 * [`oz_core::body`](oz_core.md#oz_corebody): What a creature is built like. The rules may ask (how tall is it, can it be tripped), and `oz_engine::skeleton` gives each of them bones.
 * [`oz_core::collide`](oz_core.md#oz_corecollide): Static collision: every wall, floor, stair and prop as an axis-aligned box, bucketed in a coarse grid so movement, line-of-sight and bullets only test the handful of boxes near them.
 * [`oz_core::content`](oz_core.md#oz_corecontent): Content definitions and the [`Catalog`] that a game hands to the engine.
+* [`oz_core::cost`](oz_core.md#oz_corecost): What each part of a program costs, for whoever makes it quicker: name a part with [`part`], begin with [`watch`], and [`take`] what was spent. As long as nobody watches, a part costs next to nothing.
 * [`oz_core::economy`](oz_core.md#oz_coreeconomy): Shared team stock and prices.
 * [`oz_core::flush`](oz_core.md#oz_coreflush): Faces that lie in one plane. Two overlapping faces of different paint at the same depth flicker against each other as the camera moves (z-fighting): neither is in front. [`fights`] finds every such pair in a set of parts, and [`separate`] settles them, by growing the smaller piece (the plate on the casing, the cap on the barrel, the trim on the wall) just far enough that it is drawn in front.
 * [`oz_core::forge`](oz_core.md#oz_coreforge): Maps players build themselves: a catalogue of props ([`props`]), a map as a base world with a list of placed objects ([`ForgeMap`]), and how those objects collide and are drawn.
 * [`oz_core::forge::file`](oz_core.md#oz_coreforgefile): Forged maps as text files: one line per setting, then one line per object.
 * [`oz_core::forge::props`](oz_core.md#oz_coreforgeprops): The prop catalogue: everything that can be placed in Forge, made from primitives.
 * [`oz_core::forge::starters`](oz_core.md#oz_coreforgestarters): Maps to start from: played as they are, or opened in Forge and taken apart to see how a map with every kind of place in it is made.
+* [`oz_core::handling`](oz_core.md#oz_corehandling): How two hands hold a gun and work it: where the grip, the fore end, the magazine and the bolt of any gun are, where each hand is at every moment of a shot and a reload, how a gun kicks and comes back, and where it sits when the eye looks down its sights. One's own hands and those of a friend across the street ask the same functions, so the two cannot differ.
+* [`oz_core::history`](oz_core.md#oz_corehistory): Undo that never forgets: going back and doing something else starts a new branch, and the old one stays there to return to.
+* [`oz_core::inside`](oz_core.md#oz_coreinside): How far one solid thing is in another: for tests that want nobody's knee in a door. Both are the parts models are made of, as they are drawn, so that what is tested is what is seen.
 * [`oz_core::kit`](oz_core.md#oz_corekit): A ready-made arsenal any game can start from.
 * [`oz_core::kit::gun`](oz_core.md#oz_corekitgun): Index of each kit gun in [`standard_guns`].
+* [`oz_core::letters`](oz_core.md#oz_coreletters): Letters to read: capitals, small letters and the accents of most of Europe, each drawn as a few lines and arcs and made into a real font here. [`Face`] says how: as wide as they are for words, or all as wide as each other for code. ([`crate::strokes`] is lettering for show.)
 * [`oz_core::legible`](oz_core.md#oz_corelegible): Whether writing can be read on what is behind it. A game's colors are tested with this, so a pretty gray that nobody can read is found by `cargo test` and not on somebody's sofa.
 * [`oz_core::lighting`](oz_core.md#oz_corelighting): Lighting: how every light in the game looks and behaves, apart from any renderer.
 * [`oz_core::material`](oz_core.md#oz_corematerial): Surface properties shared by map collision and combat.
@@ -166,7 +172,9 @@ game could want it, add it to the engine (see `AGENTS.md`).
 * [`oz_core::robot::face`](oz_core.md#oz_corerobotface): Facial expressions, in the order they are baked.
 * [`oz_core::sights`](oz_core.md#oz_coresights): Checks a gun's sight picture as it is actually built, block by block.
 * [`oz_core::spread`](oz_core.md#oz_corespread): Shares a big job out over the processor's cores.
+* [`oz_core::spring`](oz_core.md#oz_corespring): A spring for what is held or worn: it goes to where it should be, and may go a little past.
 * [`oz_core::strokes`](oz_core.md#oz_corestrokes): Lettering drawn as strokes on a small grid: thickened into a real font here, or drawn straight onto a picture by whoever needs small signs and labels.
+* [`oz_core::swing`](oz_core.md#oz_coreswing): How a blow with something in the hand goes through the air, as whoever swings it sees it: drawn back, through what it hits, and home again, by the same clock the rules strike by.
 * [`oz_core::synth`](oz_core.md#oz_coresynth): Procedural sound effects. No audio files ship with the game.
 * [`oz_core::synth::engines`](oz_core.md#oz_coresynthengines): Engines, rotors, jets and tracks, modelled on how they make their noise.
 * [`oz_core::particles`](oz_core.md#oz_coreparticles): A small CPU particle system: data-driven emitters, a fixed-capacity pool, and nothing engine-specific, so it runs (and is tested) without a renderer. The client draws the pool as camera-facing quads in two batched meshes (glowing and plain); see `oz_client::particles`.
@@ -191,11 +199,14 @@ creatures, words and sound. It knows nothing of any game, nor of shooting: the s
 * [`oz_engine::canvas`](oz_engine.md#oz_enginecanvas): Everything flat is drawn here, on one sheet of real pixels laid over the world: bars, words, maps, marks. One size of pixel for all of it, whatever the window.
 * [`oz_engine::capture`](oz_engine.md#oz_enginecapture): Pictures and timings, for checking a game without somebody there to look. Nothing happens unless it is asked for:
 * [`oz_engine::clipboard`](oz_engine.md#oz_engineclipboard): The system clipboard (copy the lobby code, paste it into JOIN). Never fatal: with no clipboard to talk to (a headless box, a sandbox) copying reports failure and pasting finds nothing.
+* [`oz_engine::cost`](oz_engine.md#oz_enginecost): [`oz_core::cost`] for systems: [`timed`] around one, and what it takes is counted under a name.
 * [`oz_engine::eye`](oz_engine.md#oz_engineeye): A camera for the world that looks after itself. Spawn [`WorldEye`] and turn it as you like: its picture is made, kept the right size and shown by [`crate::present`]; how much detail there is follows what the machine can manage ([`crate::pace`]), and what cannot be seen from it is not drawn ([`crate::lod`]).
 * [`oz_engine::files`](oz_engine.md#oz_enginefiles): Where a game keeps what is the user's: a folder of its own in this one.
 * [`oz_engine::frugal`](oz_engine.md#oz_enginefrugal): What Bevy hands to the graphics card that these games are better off without.
 * [`oz_engine::lean`](oz_engine.md#oz_enginelean): The light on everything, for as little as it can be had.
 * [`oz_engine::lod`](oz_engine.md#oz_enginelod): Drawing no more than can be seen.
+* [`oz_engine::net`](oz_engine.md#oz_enginenet): Closed forms made of triangles, and what can be done to them: turned on a lathe, cut out of a sheet, drawn as a tube, rounded, bent, painted, and cut into one another.
+* [`oz_engine::omens`](oz_engine.md#oz_engineomens): The mark over somebody's head who is about to strike: its shape says how the blow comes, and so what answers it; what closes on it says when.
 * [`oz_engine::pace`](oz_engine.md#oz_enginepace): How much a machine can be asked to draw, found out by watching it.
 * [`oz_engine::present`](oz_engine.md#oz_enginepresent): What is drawn small is shown large, in one go.
 * [`oz_engine::retro`](oz_engine.md#oz_engineretro): Full-screen ordered colour quantisation, after tonemapping and before UI.
@@ -217,6 +228,7 @@ creatures, words and sound. It knows nothing of any game, nor of shooting: the s
 
 * [`oz_input::actions`](oz_input.md#oz_inputactions): A game's whole control scheme: for every action up to two keys (or mouse buttons) and a pad button, all rebindable, saved as text, and named for prompts.
 * [`oz_input::bind`](oz_input.md#oz_inputbind): Keyboard keys and mouse buttons as things a player can bind, name and save.
+* [`oz_input::chord`](oz_input.md#oz_inputchord): A key or mouse button together with Ctrl, Shift or Alt: "CTRL+SHIFT+Z". For editors, which have more shortcuts than there are keys.
 * [`oz_input::device`](oz_input.md#oz_inputdevice): Which device the player is using right now, for prompts, the cursor and rumble.
 * [`oz_input::hands`](oz_input.md#oz_inputhands): All the devices, gathered once a frame into one resource. HUSH runs on this.
 * [`oz_input::hands::bind`](oz_input.md#oz_inputhandsbind): One physical button: a key, a mouse button or a pad button, with a name for the settings file and one for the screen.
@@ -236,6 +248,7 @@ creatures, words and sound. It knows nothing of any game, nor of shooting: the s
 `oz_net` - a small host/client message transport over UDP.
 
 * [`oz_net::doorway`](oz_net.md#oz_netdoorway): Finding each other for programs that bring their own transport.
+* [`oz_net::fetch`](oz_net.md#oz_netfetch): A large file from the web, onto the disk, on a thread of its own.
 * [`oz_net::lan`](oz_net.md#oz_netlan): Finding games and getting reachable without any cloud service.
 * [`oz_net::meet`](oz_net.md#oz_netmeet): Everything it takes for two players to find each other, in one place: a game opens a [`Lobby`] or an [`Attempt`], polls it every frame, and is handed a working connection.
 * [`oz_net::rendezvous`](oz_net.md#oz_netrendezvous): Join codes, and the message boards that are their second way to work.
@@ -265,6 +278,7 @@ settings that are about the player rather than a game ([`shared`]).
 * [`oz_shell::frame`](oz_shell.md#oz_shellframe): The one window, and what is in it now.
 * [`oz_shell::profile`](oz_shell.md#oz_shellprofile): Where a frame's time goes, in any game: `cargo run --release -p opnix_zone --features profile -- slipstone` with `OPNIX_PROFILE=5` prints, every five seconds, what each system, render pass and wait took of each frame. `OPNIX_PROFILE_TOP=n` prints only the first n of them.
 * [`oz_shell::shared`](oz_shell.md#oz_shellshared): What a player sets once for every game: their name, how loud it is, and the window.
+* [`oz_shell::outside`](oz_shell.md#oz_shelloutside): Handing things to the system: opening a file with its program, showing it in its folder, an address in the browser. Never through a shell, so a strange name is only ever a name.
 * [`oz_shell::speaker`](oz_shell.md#oz_shellspeaker): Which device is heard. The player's choice is kept with what is set once for all games ([`Shared::speaker`]). A game's settings write [`Speaker::chosen`], and show [`Speaker::all`].
 * [`oz_shell::typeface`](oz_shell.md#oz_shelltypeface): The game's own typeface, built in code like everything else.
 

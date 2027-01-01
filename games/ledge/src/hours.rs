@@ -62,7 +62,7 @@ pub fn air(hour: u8) -> Air {
         4 => (night, MOON, v(0.55, 0.65, 1.0), 2_400.0, 8.0, v(0.055, 0.040, 0.095), 210.0),
         _ => (fog, DAWN, v(1.0, 0.9, 0.75), 1_800.0, 0.9, v(0.54, 0.57, 0.60), 62.0),
     };
-    Air { name: HOURS[hour as usize % 6].into(), sky, sun_from, sun, lux, fill, fog, fog_far, shadow_far: 90.0 }
+    Air { name: HOURS[hour as usize % 6].into(), sky: std::sync::Arc::new(sky), sun_from, sun, lux, fill, fog, fog_far, shadow_far: 90.0 }
 }
 
 /// How many windows are lit, and how bright.
