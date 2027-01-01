@@ -217,7 +217,7 @@ impl Bag {
         };
         let (sort, about) = match item {
             Item::Seeds(s) => (s.entry().chapter.whole_name().into(), format!("LIKES {}. GROWN IN ABOUT {} DAYS.", s.def().likes, s.def().days)),
-            other => describe(other, p.units),
+            other => describe(other, p.units, p.clock),
         };
         [item.name(), sort, left, about]
     }
@@ -246,14 +246,14 @@ mod tests {
                     had.push(pick);
                     let [name, _, left, about] = bag.says(&p);
                     assert!(!name.is_empty() && !about.is_empty() && about.len() < 170, "{about}");
-                    // (The first can and the hose are always there.)
-                    let there = full || matches!(bag.held(&p), Some(Item::Can(crate::cans::CanKind::Classic | crate::cans::CanKind::Hose)));
+                    // (The first can is always there.)
+                    let there = full || matches!(bag.held(&p), Some(Item::Can(crate::cans::CanKind::Classic)));
                     assert_eq!(left.starts_with("NONE"), !there, "{name}: {left}");
                 }
             }
             assert_eq!(had.len(), Item::all().count());
             // The first page has the hands, and only what there is.
-            assert_eq!(Bag::default().things(&p).len(), if full { 1 + Item::all().count() } else { 3 });
+            assert_eq!(Bag::default().things(&p).len(), if full { 1 + Item::all().count() } else { 2 });
             assert_eq!(Bag::default().pick(&p).tool, Tool::Hands);
         }
     }

@@ -243,8 +243,8 @@ pub struct Tap {
     pub spout: Vec3,
     pub stand: Vec3,
     pub turn: f32,
-    /// The hose hangs by it.
-    pub hose: bool,
+    /// The top of the post it is on, out in the yard, where a hose can be hung up.
+    pub hose: Option<Vec3>,
 }
 
 /// What a ray met first.
@@ -912,7 +912,7 @@ impl House {
         let middle = v((w + e) * 0.5, 0.0, (n + s) * 0.5);
         self.of(Look::Metal).lathe(middle + Vec3::Y * (SINK_FLOOR + SHEET), &[(0.0, 0.003), (0.026, 0.003), (0.03, 0.0)], hex(BLACK), 24);
         self.tap(v(middle.x, 0.9, 9.835), middle + Vec3::Y * 1.0, 1.062, 0.012);
-        self.taps.push(Tap { lo: v(9.0, SINK_FLOOR, 9.3), hi: v(9.7, 1.08, 9.9), spout: middle + Vec3::Y * 1.0, stand: middle + Vec3::Y * (SINK_FLOOR + SHEET), turn: FRAC_PI_2, hose: false });
+        self.taps.push(Tap { lo: v(9.0, SINK_FLOOR, 9.3), hi: v(9.7, 1.08, 9.9), spout: middle + Vec3::Y * 1.0, stand: middle + Vec3::Y * (SINK_FLOOR + SHEET), turn: FRAC_PI_2, hose: None });
         for i in 0..8 {
             let x = 7.14 + i as f32 * 0.595;
             self.put(v(x + 0.006, 0.13, 9.302), v(x + 0.589, 0.835, 9.322), CABINET, Look::Paint, Is::Slight);
@@ -1010,7 +1010,7 @@ impl House {
         self.of(Look::Glaze).lathe(v(7.6, 0.835, 1.85), &[(0.0, 0.02), (0.13, 0.03), (0.19, 0.11), (0.2, 0.125), (0.19, 0.12), (0.12, 0.045), (0.0, 0.035)], hex(WHITE), 32);
         let spout = v(7.63, 1.15, 1.85);
         self.tap(v(7.845, 0.84, 1.85), spout, 1.225, 0.011);
-        self.taps.push(Tap { lo: v(7.38, 0.8, 1.6), hi: v(7.9, 1.24, 2.1), spout, stand: v(7.61, 0.868, 1.85), turn: 0.0, hose: false });
+        self.taps.push(Tap { lo: v(7.38, 0.8, 1.6), hi: v(7.9, 1.24, 2.1), spout, stand: v(7.61, 0.868, 1.85), turn: 0.0, hose: None });
         self.put(v(7.88, 1.15, 1.4), v(7.895, 1.95, 2.3), 0xdde4e6, Look::Metal, Is::Air);
         self.cushion(v(7.42, 0.0, 0.2), v(7.85, 0.42, 0.72), WHITE, Look::Glaze, 0.06, Is::Solid);
         self.cushion(v(7.66, 0.4, 0.18), v(7.88, 0.82, 0.74), WHITE, Look::Glaze, 0.04, Is::Solid);
@@ -1093,20 +1093,7 @@ impl House {
         let foot = v(at.x, TOP, at.y);
         self.tap(foot, spout, TOP + 0.1, 0.012);
         let half = v(0.16, 0.0, 0.2);
-        self.taps.push(Tap { lo: stand.min(foot.with_y(LOW)) - half, hi: stand.max(foot) + half + Vec3::Y * 0.14, spout, stand, turn: if to.y > 0.0 { FRAC_PI_2 } else { -FRAC_PI_2 }, hose: true });
-        self.coil(at);
-    }
-
-    /// The hose, rolled up on a hook at the back of such a post.
-    fn coil(&mut self, at: Vec2) {
-        let hose = self.of(Look::Paint);
-        for ring in 0..5 {
-            let (out, r) = (0.052 + ring as f32 * 0.017, 0.15 - (ring % 2) as f32 * 0.012);
-            let way: Vec<Vec3> = (0..=28).map(|i| { let (sin, cos) = (i as f32 / 28.0 * std::f32::consts::TAU).sin_cos(); v(at.x - out, 0.2 + cos * r, at.y + sin * r) }).collect();
-            hose.tube(&way, 8, None, |_| 0.0105, |_| hex(crate::cans::HOSE));
-        }
-        let hook = v(at.x - 0.03, 0.34, at.y);
-        self.of(Look::Metal).tube(&[hook, hook - Vec3::X * 0.115, hook + v(-0.13, 0.05, 0.0)], 8, None, |_| 0.008, |_| hex(STEEL));
+        self.taps.push(Tap { lo: stand.min(foot.with_y(LOW)) - half, hi: stand.max(foot) + half + Vec3::Y * 0.14, spout, stand, turn: if to.y > 0.0 { FRAC_PI_2 } else { -FRAC_PI_2 }, hose: Some(foot) });
     }
 
     fn outside(&mut self) {

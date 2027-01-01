@@ -657,6 +657,7 @@ fn in_the_yard() -> Play {
         pot.plant = Some(Plant::new(Species::Tomato, 0.5, 1));
         p.pots.push(pot);
     }
+    p.stock.add(Item::Can(CanKind::Hose), 1);
     p.take(Pick { tool: Tool::Water, kind: Some(CanKind::Hose as usize) });
     p.feet = Vec3::new(3.6, LOW, 19.2);
     look_at(&mut p, Vec3::new(3.6, LOW + 0.1, 17.0));
@@ -681,10 +682,10 @@ fn the_hose_waters_from_afar_and_never_runs_empty() {
 fn water_is_paid_for_every_morning_and_costs_little() {
     let mut p = in_the_yard();
     (p.stock.money, p.water.meter) = (100, 27.0);
-    p.time = 3.0 + 5.5 / 24.0;
+    p.time = 3.0 + 4.5 / 24.0;
     go(&mut p, with(Tool::Hands), 90);
     assert_eq!(p.stock.money, 100);
-    p.time = 3.0 + 6.1 / 24.0;
+    p.time = 3.0 + 7.1 / 24.0;
     go(&mut p, with(Tool::Hands), 90);
     assert_eq!(p.stock.money, 98);
     assert!((p.water.meter - 7.0).abs() < 0.01 && p.notices.list[0].text.contains("WATER BILL"));
@@ -705,10 +706,10 @@ fn sprinklers_are_bought_and_then_keep_everything_watered() {
     p.trade(Act::BuySprinklers(Site::House));
     assert_eq!((p.sprinklers(Site::House), p.stock.money), (Sprinklers::On, 0));
     p.stock.money = 500;
-    p.time = 4.0 + 5.9 / 24.0;
+    p.time = 4.0 + 4.5 / 24.0;
     go(&mut p, with(Tool::Hands), 90);
     assert!(!p.sprinkling(Site::House));
-    p.time = 4.0 + 6.2 / 24.0;
+    p.time = 4.0 + 7.1 / 24.0;
     go(&mut p, with(Tool::Hands), 90);
     assert!(p.sprinkling(Site::House) && !p.sprinkling(Site::Cabin));
     assert!(p.pots.iter().filter(|x| Site::at(x.at) == Site::House && x.plant.is_some()).all(|x| x.wet > 0.85));
@@ -909,4 +910,60 @@ fn p_with(p: &mut Play, kind: ShelfKind, h: &House, l: &Light) -> Play {
     go(&mut p, Wish::default(), 1);
     assert_eq!(p.shelves.len(), 1, "{kind:?} {}", p.hint);
     p
+}
+
+/// The hose is ordered like everything else, comes in a parcel, and then hangs on the spigots for good.
+#[test]
+fn a_hose_has_to_be_bought() {
+    let (h, l) = world();
+    let hose = Item::Can(CanKind::Hose);
+    let mut p = Play::bare();
+    let tap = h.taps.iter().find(|t| t.hose.is_some() && Site::at(t.spout) == Site::House).expect("a spigot");
+    p.feet = tap.stand.with_y(LOW) + Vec3::Z * 0.8;
+    look_at(&mut p, tap.stand.lerp(tap.spout, 0.5));
+    go(&mut p, with(Tool::Hands), 1);
+    go(&mut p, HOLD, 1);
+    assert!(p.tool == Tool::Hands && p.hint.contains("ORDER ONE"), "{}", p.hint);
+    // A file from when everybody had one does not give it away.
+    assert!(!Play::load(&format!("{}has=hose,1\n", p.save()), h, l).expect("a house").has_hose());
+    let money = p.stock.money;
+    p.order(vec![(hose, 1)]).expect("there is money for it");
+    assert!(p.stock.money + hose.price() == money && !p.has_hose());
+    let id = p.parcels[0].id;
+    p.parcels[0].slot = Some(0);
+    p.open(id);
+    assert!(p.has_hose() && Play::load(&p.save(), h, l).expect("a house").has_hose());
+    // A can is filled with it, and bare hands take it along.
+    p.take(Pick { tool: Tool::Water, kind: Some(0) });
+    go(&mut p, Wish::default(), 1);
+    p.can = 0.2;
+    go(&mut p, HOLD, 30);
+    assert!(p.pours == Pours::Tap && p.can > 0.2 && p.hint.contains("WITH THE HOSE"), "{}", p.hint);
+    go(&mut p, with(Tool::Hands), 1);
+    go(&mut p, HOLD, 1);
+    assert!(p.hosing(), "{}", p.hint);
+}
+
+/// Whoever does not sleep gets no further than five in the morning, and neither do the plants.
+#[test]
+fn time_stops_for_whoever_stays_up() {
+    let (h, l) = world();
+    // (Late in a long game too, where a time is rounded more.)
+    for day in [2.0, 411.0] {
+        let mut p = Play::garden_house(h, l);
+        p.time = day + 4.9 / 24.0;
+        p.speed = SPEEDS.len() - 1;
+        go(&mut p, Wish::default(), 60 * 3);
+        assert!(p.up_all_night() && (p.hour() - 5.0).abs() < 0.01 && p.speed == 0, "{}", p.hour());
+        let said = |p: &Play| p.notices.list.iter().filter(|n| n.kind == Kind::Sleep).count();
+        assert_eq!(said(&p), 1);
+        let ages = |p: &Play| -> Vec<f32> { p.pots.iter().filter_map(|x| x.plant.as_ref().map(|x| x.age)).collect() };
+        let (time, old) = (p.time, ages(&p));
+        go(&mut p, Wish { faster: true, ..Default::default() }, 1);
+        go(&mut p, Wish::default(), 60 * 5);
+        assert!(p.time == time && ages(&p) == old && said(&p) == 1);
+        p.go_to_bed(0, p.feet);
+        go(&mut p, Wish::default(), 60 * 12);
+        assert!(!p.up_all_night() && p.hour() > 7.0 && p.time.floor() == day, "{}", p.time);
+    }
 }

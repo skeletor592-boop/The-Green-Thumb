@@ -7,6 +7,7 @@ use crate::{
     notices::Kind,
     plants::PotKind,
 };
+use crate::stock::Item;
 use glam::{Vec2, Vec3};
 
 /// Whether a house waters itself.
@@ -83,6 +84,11 @@ impl Site {
 }
 
 impl Play {
+    /// The garden hose has been bought, and hangs on the spigots outside.
+    pub fn has_hose(&self) -> bool {
+        self.stock.count(Item::Can(CanKind::Hose)) > 0
+    }
+
     /// The hose is what they have in the hand.
     pub fn hosing(&self) -> bool {
         self.carried.is_none() && self.tool == Tool::Water && CanKind::ALL.get(self.can_kind) == Some(&CanKind::Hose)

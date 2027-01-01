@@ -52,11 +52,12 @@ impl Play {
             }
             return;
         }
+        let bed = self.awake_because();
         self.hint = match thing {
             Thing::Computer => "USE THE COMPUTER",
             Thing::Storage => "SEE WHAT IS IN STORAGE",
             Thing::Parcel(_) => "OPEN THE PARCEL",
-            Thing::Bed => self.awake_because().unwrap_or("SLEEP TILL MORNING"),
+            Thing::Bed => bed.as_deref().unwrap_or("SLEEP TILL MORNING"),
         }.into();
         if !w.used {
             return;

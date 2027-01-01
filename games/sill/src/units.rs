@@ -70,9 +70,44 @@ impl Units {
     }
 }
 
+/// How the time of a day is told.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Clock {
+    #[default]
+    Whole,
+    Halves,
+}
+
+impl Clock {
+    pub const ALL: [Clock; 2] = [Clock::Whole, Clock::Halves];
+
+    /// (A settings file calls it that too.)
+    pub fn name(self) -> &'static str {
+        ["24 HOURS", "AM AND PM"][self as usize]
+    }
+
+    /// An hour of the day, with its minutes behind the point.
+    pub fn at(self, hour: f32) -> String {
+        // (The clock is as good as its rounding: a minute that has just begun is there.)
+        let minutes = (hour * 60.0 + 0.01) as u32 % (24 * 60);
+        let (hour, minutes) = (minutes / 60, minutes % 60);
+        match self {
+            Clock::Whole => format!("{hour:02}:{minutes:02}"),
+            Clock::Halves => format!("{}:{minutes:02} {}", (hour + 11) % 12 + 1, if hour < 12 { "AM" } else { "PM" }),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_day_has_24_hours_or_twice_12() {
+        let told = |clock: Clock| [0.0, 5.0, 12.0, 16.5, 23.99].map(|h| clock.at(h));
+        assert_eq!(told(Clock::Whole), ["00:00", "05:00", "12:00", "16:30", "23:59"]);
+        assert_eq!(told(Clock::Halves), ["12:00 AM", "5:00 AM", "12:00 PM", "4:30 PM", "11:59 PM"]);
+    }
 
     #[test]
     fn everything_is_told_in_both() {

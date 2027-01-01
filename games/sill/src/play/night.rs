@@ -7,6 +7,8 @@ use glam::{Vec2, Vec3};
 
 /// The hour a night's sleep ends.
 pub(super) const MORNING: f32 = 7.0;
+/// The hour at which time stops for whoever is still up.
+const CURFEW: f32 = 5.0;
 /// The hour from which one can sleep, until [`MORNING`].
 const BEDTIME: f32 = 16.0;
 /// Seconds it takes to sleep through a night: long enough to read what was done.
@@ -58,12 +60,40 @@ impl Play {
         !(MORNING..BEDTIME).contains(&self.hour())
     }
 
+    /// Whether they stayed up so long that time stands still, and nothing grows, until they sleep.
+    pub fn up_all_night(&self) -> bool {
+        /// Hours before the morning that are left out: whoever gets up is not late because of some rounding.
+        const SPARE: f32 = 0.1;
+        (CURFEW..MORNING - SPARE).contains(&self.hour())
+    }
+
+    /// The next time at which the clock stops.
+    pub(super) fn curfew(&self) -> f32 {
+        let at = (self.time - CURFEW / 24.0).floor() + 1.0 + CURFEW / 24.0;
+        // (Never a hair before the hour because of its rounding.)
+        if at.fract() * 24.0 < CURFEW { at.next_up() } else { at }
+    }
+
+    /// Says once that time stands still, when it does. True for as long as that lasts.
+    pub(super) fn stays_up(&mut self) -> bool {
+        let late = self.up_all_night();
+        if late && !self.told_late && !self.guest {
+            self.speed = 0;
+            self.note(Kind::Sleep, "TIME STOPS AND NOTHING GROWS UNTIL YOU SLEEP. GO TO BED");
+        }
+        self.told_late = late;
+        if late {
+            self.owed = 0.0;
+        }
+        late
+    }
+
     /// Why nobody can go to bed now; nothing if they can.
-    pub(super) fn awake_because(&self) -> Option<&'static str> {
+    pub(super) fn awake_because(&self) -> Option<String> {
         if !self.sleepy() {
-            Some("YOU CAN SLEEP FROM 16:00 ON")
+            Some(format!("YOU CAN SLEEP FROM {} ON", self.clock.at(BEDTIME)))
         } else if self.guest && self.still {
-            Some("THE HOST IS IN THE MENU. WAIT A MOMENT")
+            Some("THE HOST IS IN THE MENU. WAIT A MOMENT".into())
         } else {
             None
         }

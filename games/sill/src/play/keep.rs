@@ -107,6 +107,7 @@ impl Play {
                     let [harvests, sown, grown, died, earned, spent] = [0, 1, 2, 3, 4, 5].map(|i| rest[i] as u32);
                     p.tally = Tally { since: since.max(0.0), harvests, sown, grown, died, earned, spent, litres: litres.max(0.0) };
                 }
+                ("hose", [n]) if *n > 0.0 => p.stock.add(Item::Can(CanKind::Hose), 1),
                 ("harvests", [n]) => p.harvests = *n as u32,
                 ("at", [x, z, yaw, pitch]) => {
                     let at = Site::at(Vec3::new(*x, 0.0, *z)).within(Vec2::new(*x, *z), MARGIN);
@@ -201,7 +202,10 @@ impl Play {
         for e in Earth::ALL.into_iter().filter(|e| *e != Earth::Potting && s.litres(*e) > 0.0) {
             out += &format!("litres={},{}\n", e.def().id, s.litres(e));
         }
-        for item in Item::all().filter(|i| !matches!(i, Item::Soil(_)) && s.count(*i) > 0) {
+        if self.has_hose() {
+            out += "hose=1\n";
+        }
+        for item in Item::all().filter(|i| !matches!(i, Item::Soil(_) | Item::Can(CanKind::Hose)) && s.count(*i) > 0) {
             out += &format!("has={},{}\n", stock::word(item), s.count(item));
         }
         for (species, n) in Species::ALL.iter().zip(&s.goods).filter(|x| *x.1 > 0) {
@@ -229,7 +233,7 @@ impl Play {
                     *self.stock.litres_of(e) = n.parse().unwrap_or(0.0);
                 }
             }
-            // (Those are always there already.)
+            // (The first can is always there. The hose was too, for a while, and old files name it so: it is bought now.)
             ("has", Some((what, _))) if matches!(of(what), Some(Item::Can(k)) if k == CanKind::Classic || k == CanKind::Hose) => {}
             ("has", Some((what, n))) => {
                 if let Some(item) = of(what) {

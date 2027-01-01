@@ -406,6 +406,9 @@ pub struct Play {
     pub notices: Notices,
     /// What this player wants amounts told in. (A setting, not a part of the house.)
     pub units: crate::units::Units,
+    pub clock: crate::units::Clock,
+    /// It was said already that time stands still until they sleep.
+    told_late: bool,
     pub heard: Vec<Heard>,
     /// Plants picked, for good.
     pub harvests: u32,
@@ -604,7 +607,7 @@ impl Play {
             name: String::new(),
             pots: Vec::new(), carried: None, time: 1.0 + 9.5 / 24.0, speed: 0, still: false, can: 1.0, lamps: Vec::new(),
             feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, going: Vec2::ZERO, paces: 0.0,
-            units: Default::default(), bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), notices: Notices::default(), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
+            units: Default::default(), clock: Default::default(), told_late: false, bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), notices: Notices::default(), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
             stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, aim_shelf: None, thing: None, called: None, typing: false,
             deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, nights: 0, tally: Tally::default(), counted: None, seat: 0, owns_house: true, trip: None, water: Water::default(), dawn: None,
         }
@@ -1100,14 +1103,14 @@ impl Play {
 
     /// Lets the clock go on, and what grows with it.
     fn pass(&mut self, dt: f32) {
-        if self.still {
+        if self.still || self.stays_up() {
             return;
         }
         // A frame is so small a part of a day that it would be lost in the rounding of a late one:
         // what could not be added is added with the next.
         self.owed += dt / DAY * SPEEDS[self.speed];
         let before = self.time;
-        self.time += self.owed;
+        self.time = (self.time + self.owed).min(self.curfew());
         let gone = self.time - before;
         self.owed -= gone;
         if self.guest {
@@ -1152,6 +1155,9 @@ impl Play {
         }
         if w.faster && self.guest {
             return self.tell("ONLY THE HOST CAN CHANGE THE TIME");
+        }
+        if w.faster && self.up_all_night() {
+            return self.tell("SLEEP FIRST: TIME STANDS STILL");
         }
         if w.faster {
             self.speed = (self.speed + 1) % SPEEDS.len();
@@ -1260,7 +1266,11 @@ impl Play {
         if self.hosing() {
             return self.hose(w, house, dt);
         }
-        if self.tool == Tool::Hands && self.aim.is_none() && self.at_tap(house).is_some_and(|t| t.hose) {
+        if self.tool == Tool::Hands && self.aim.is_none() && self.at_tap(house).is_some_and(|t| t.hose.is_some()) {
+            if !self.has_hose() {
+                self.hint = "A GARDEN HOSE FITS HERE: ORDER ONE ON THE COMPUTER".into();
+                return;
+            }
             self.hint = "TAKE THE HOSE".into();
             if w.used {
                 self.take(Pick { tool: Tool::Water, kind: CanKind::ALL.iter().position(|k| *k == CanKind::Hose) });
@@ -1272,7 +1282,7 @@ impl Play {
         }
         let tap = self.at_tap(house).copied().filter(|_| self.tool == Tool::Water && self.aim.is_none());
         if let Some(tap) = tap {
-            self.hint = if self.can >= 1.0 { "THE CAN IS FULL" } else { "HOLD TO FILL THE CAN" }.into();
+            self.hint = if self.can >= 1.0 { "THE CAN IS FULL" } else if tap.hose.is_some() && self.has_hose() { "HOLD TO FILL THE CAN WITH THE HOSE" } else { "HOLD TO FILL THE CAN" }.into();
             if w.using && self.can < 1.0 {
                 self.can = (self.can + dt * FILLS / can.def().holds).min(1.0);
                 (self.pours, self.onto) = (Pours::Tap, tap.stand);

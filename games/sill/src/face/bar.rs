@@ -108,7 +108,7 @@ pub fn build(c: &mut ChildSpawnerCommands) {
 pub fn many(game: &Game, what: Item) -> String {
     let p = &game.play;
     match what {
-        Item::Can(CanKind::Hose) => String::new(),
+        Item::Can(CanKind::Hose) if p.has_hose() => String::new(),
         Item::Can(k) if p.stock.count(what) > 0 => format!("{:.0}%", p.full(k) * 100.0),
         _ => p.stock.amount(what, p.units),
     }

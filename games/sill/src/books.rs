@@ -15,7 +15,7 @@ use crate::{
     shelves::{Family, ShelfKind},
     search::Search,
     stock::{Item, List, MOST_ORDERED, cost},
-    units::Units,
+    units::{Clock, Units},
 };
 use glam::Vec3;
 use oz_input::nav::UiNav;
@@ -84,11 +84,6 @@ pub enum Goods {
 }
 
 impl Item {
-    /// Whether the shop has it. (The hose comes with the house.)
-    fn is_sold(self) -> bool {
-        self != Item::Can(CanKind::Hose)
-    }
-
     /// Whether it is among what is looked for: by its name, or by what sort of thing it is.
     pub fn fits(self, search: &Search) -> bool {
         let kind = if let Item::Seeds(s) = self { s.entry().chapter.whole_name() } else { "" };
@@ -351,9 +346,8 @@ fn cut(text: &str) -> String {
 }
 
 /// A time of a day, in words.
-fn when(time: f32) -> String {
-    let minutes = (time.fract() * crate::play::MINUTES) as u32;
-    format!("DAY {} {:02}:{:02}", time.floor(), minutes / 60, minutes % 60)
+fn when(time: f32, clock: Clock) -> String {
+    format!("DAY {} {}", time.floor(), clock.at(time.fract() * 24.0))
 }
 
 /// Lines that fit under one another.
@@ -405,7 +399,7 @@ impl Reading {
             let found = match self.book {
                 // (Only what is for sale: nothing is sold by mistake here.)
                 Book::Computer => {
-                    let mut items: Vec<Item> = stock().filter(|i| i.is_sold()).collect();
+                    let mut items: Vec<Item> = stock().collect();
                     self.sort.order(&mut items, p);
                     let homes = Site::ALL.into_iter().filter(|s| self.search.fits(&[s.name(), "HOUSES"])).map(Line::Home);
                     let sprinklers = sprinklers(p).filter(|_| self.search.fits(&[AUTOMATIC, "SPRINKLERS"]));
@@ -434,7 +428,7 @@ impl Reading {
                 or(lines, "NOTHING IS READY TO SELL YET")
             }
             Tab::Shop(goods) => {
-                let mut items: Vec<Item> = goods.all().filter(|i| i.is_sold()).collect();
+                let mut items: Vec<Item> = goods.all().collect();
                 self.sort.order(&mut items, p);
                 let first = sprinklers(p).filter(|_| goods == Goods::Cans);
                 first.chain(items.into_iter().map(Line::Item)).collect()
@@ -489,7 +483,7 @@ impl Reading {
                 Sprinklers::Off => "OFF".into(),
                 Sprinklers::On => "ON".into(),
             }),
-            Line::Notice(i) => p.notices.list.get(i).map_or_else(Default::default, |n| (cut(&n.text), when(n.time))),
+            Line::Notice(i) => p.notices.list.get(i).map_or_else(Default::default, |n| (cut(&n.text), when(n.time, p.clock))),
             Line::Empty(why) => (why.into(), String::new()),
         }
     }
@@ -523,7 +517,7 @@ impl Reading {
             Line::Harvest(s) => card(s.def().harvest.map_or("", |h| h.0), format!("${} EACH", s.def().harvest_sells), format!("PICKED FROM {}.", s.def().name), if shop { "SELL THESE" } else { "" }),
             Line::SellAll => card("EVERYTHING PICKED", String::new(), "ALL HARVESTS AT ONCE. PLANTS IN THEIR POTS ARE SOLD ONE BY ONE.".into(), "SELL ALL HARVESTS"),
             Line::Item(item) => {
-                let (under, text) = describe(item, p.units);
+                let (under, text) = describe(item, p.units, p.clock);
                 let have = p.stock.amount(item, p.units);
                 let under = if shop { format!("${} EACH.  YOU HAVE {have}", item.price()) } else { format!("IN STORAGE: {have}.  {under}") };
                 let does = match item {
@@ -581,7 +575,7 @@ impl Reading {
                 };
                 card(AUTOMATIC, under, format!("{what}\n\n{more}"), does)
             }
-            Line::Notice(i) => p.notices.list.get(i).map_or_else(|| card("", String::new(), String::new(), ""), |n| card(n.kind.name(), when(n.time), n.text.clone(), "")),
+            Line::Notice(i) => p.notices.list.get(i).map_or_else(|| card("", String::new(), String::new(), ""), |n| card(n.kind.name(), when(n.time, p.clock), n.text.clone(), "")),
             Line::Empty(why) => {
                 let what = match self.now() {
                     _ if self.search.on() => "TRY FEWER LETTERS, OR A SORT OF THING: HERBS, POTS, LIGHTS.",
@@ -784,7 +778,7 @@ fn due(days: f32) -> String {
 }
 
 /// A thing in a few words, and in a few more.
-pub fn describe(item: Item, units: Units) -> (String, String) {
+pub fn describe(item: Item, units: Units, clock: Clock) -> (String, String) {
     match item {
         Item::Seeds(s) => {
             let d = s.def();
@@ -795,13 +789,14 @@ pub fn describe(item: Item, units: Units) -> (String, String) {
         }
         Item::Pot(k) => (units.soil(k.litres()), format!("HOLDS {} OF SOIL. {} {}.", units.soil(k.litres()), if k.hangs() { "HANGS FROM A HOOK." } else if k.def().radius > 0.12 { "LARGE POTS STAY DAMP FOR LONGER." } else { "FITS ON ANY SHELF." }, units.size(Vec3::new(k.def().radius * 2.0, k.def().height, k.def().radius * 2.0)))),
         Item::Soil(e) => (format!("{} IN A BAG", units.soil(crate::stock::BAG)), format!("{} A BAG FILLS {:.0} TERRACOTTA POTS.", e.def().more, crate::stock::BAG / PotKind::Terracotta.litres())),
-        Item::Can(CanKind::Hose) => ("HANGS BY THE TAP IN THE YARD".into(), format!("{}.", CanKind::Hose.def().about)),
+        Item::Can(CanKind::Hose) => ("FOR THE SPIGOTS IN THE YARD".into(), format!("{}. IT HANGS ON EVERY SPIGOT OUTSIDE, AND FILLS CANS THERE.", CanKind::Hose.def().about)),
         Item::Can(k) => (format!("HOLDS {:.1} TIMES THE FIRST ONE", k.def().holds), format!("{}. ONE IS ENOUGH FOR EVERYBODY IN THE HOUSE.", k.def().about)),
         Item::Cure(c) => (format!("KEEPS THEM AWAY FOR {:.0} DAYS", c.def().days), format!("{} KEEPS THEM AWAY FOR {:.0} DAYS. ONE PACKAGE IS FOR ONE POT.", c.def().more, c.def().days)),
         Item::Food(f) => (format!("WORKS FOR {:.0} DAYS", f.def().days), format!("{} WORKS FOR {:.0} DAYS. ONE PACKAGE FEEDS ONE POT.", f.def().more, f.def().days)),
         Item::Shelf(k) => {
             let d = k.def();
-            let more = if d.tank > 0.0 { " FOR HERBS, GREENS AND SMALL FRUIT. KEEP THE TANK FULL: THEY GROW MUCH FASTER." } else if d.family == Family::Beds { " STANDS IN THE YARD OR ON THE DECK. SOW STRAIGHT INTO ITS SOIL." } else if d.family == Family::Lights { " ON A TIMER FROM 6 TO 22: PLANTS UNDER IT GROW AS IF THEY STOOD IN THE SUN." } else { "" };
+            let lit = format!(" ON A TIMER FROM {} TO {}: PLANTS UNDER IT GROW AS IF THEY STOOD IN THE SUN.", clock.at(6.0), clock.at(22.0));
+            let more = if d.tank > 0.0 { " FOR HERBS, GREENS AND SMALL FRUIT. KEEP THE TANK FULL: THEY GROW MUCH FASTER." } else if d.family == Family::Beds { " STANDS IN THE YARD OR ON THE DECK. SOW STRAIGHT INTO ITS SOIL." } else if d.family == Family::Lights { &lit } else { "" };
             (d.family.name().into(), format!("{}.{more}\n\n{}.", d.about, units.size(d.size)))
         }
     }

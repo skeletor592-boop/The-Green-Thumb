@@ -39,8 +39,13 @@ while the host has the menu open. T makes it quicker. How bright a spot is count
 dark grow long and pale, dry ones hang and die, and soaked roots suffer too. The lamp in the
 sunroom is one for plants. Cans are filled at a sink, or at a tap outside.
 
-**Water** (`play/water.rs`, `scene/water.rs`): out in the yard the garden hose, by the tap or in the bag, sprays seven metres
-far and never runs empty. Automatic watering is on the computer under WATER, $150 for each house: sprinklers in the
+**Nights** (`play/night.rs`, `face/report.rs`): from 16:00 on one can sleep till 7:00, and reads in the dark what was done
+since the last night. Whoever stays up gets to 5:00: then time stops, nothing grows, and a notification says so, until they
+sleep. The clock counts 24 hours, or AM and PM (UI SETTINGS).
+
+**Water** (`play/water.rs`, `scene/water.rs`): the garden hose is on the computer under WATER, $25. Once its
+parcel is open it hangs on every spigot outside, joined to the tap (`scene/spigot.rs`): cans are filled with it there, and
+taken along, by the spigot or from the bag, it sprays seven metres far and never runs empty. Automatic watering is on the computer under WATER, $150 for each house: sprinklers in the
 beds and a dripper in every pot, at 6 every morning. It can be turned off there. Water costs $1 for ten litres, from
 cans too; the bill comes in the morning, and is never more than there is.
 

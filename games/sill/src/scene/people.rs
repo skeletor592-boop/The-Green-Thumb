@@ -43,6 +43,8 @@ pub struct Figure {
     /// Where they pour, or do something, and the tap that they fill the can at.
     onto: Vec3,
     tap: Option<Tap>,
+    /// Whether they fill it with the hose that is on that tap.
+    hosed: bool,
     /// The deed that was seen last, and for how many seconds it has gone on.
     deeds: u8,
     pub since: f32,
@@ -60,6 +62,11 @@ impl Figure {
     /// Where they hold what they carry.
     pub fn before(&self) -> Vec3 {
         self.feet + self.ahead() * 0.42 + Vec3::Y * (0.92 - 0.4 * self.low)
+    }
+
+    /// How full the can in their hand is, and how large.
+    pub fn can_in_hand(&self) -> (f32, f32) {
+        (self.can, self.size)
     }
 
     /// Lets one frame go by for everything that eases.
@@ -131,6 +138,11 @@ impl Figure {
         let up = if has_hose(b) { self.lifted_to(1.0 - 0.42 * self.low) } else { self.lifted_to(self.onto.y + over) };
         right = mix(right, up, self.tipped);
         right = mix(right, self.lifted_to(self.onto.y + 0.25), self.sunk);
+        if self.hosed {
+            // The other hand has the nozzle.
+            const NOZZLE_OVER: f32 = 0.72;
+            left = mix(left, self.lifted_to(self.onto.y + NOZZLE_OVER), self.sunk);
+        }
         let deed = self.reach(b);
         let to = self.lifted_to(self.onto.y + match b.deed { Deed::Lamp => -0.2, Deed::Spray => 0.38, _ => 0.2 });
         right = mix(right, to, deed);
@@ -214,7 +226,7 @@ fn enters(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, seat: u
     Figure {
         root, stream, feet: b.feet, yaw: b.yaw, pitch: b.pitch, low: 0.0, pace: 0.0, stride: 0.0, seated: 0.0, tipped: 0.0, sunk: 0.0, size: 1.0, can: b.can,
         // (What they did before they were seen is over.)
-        onto: b.onto, tap: None, deeds: b.deeds, since: Deed::TAKES, spout: b.feet, hose: b.feet,
+        onto: b.onto, tap: None, hosed: false, deeds: b.deeds, since: Deed::TAKES, spout: b.feet, hose: b.feet,
     }
 }
 
@@ -233,6 +245,7 @@ pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Re
     for o in others {
         let f = folk.0.entry(o.seat).or_insert_with(|| enters(&mut commands, &mut meshes, &kit, o.seat, &o.body));
         f.ease(&o.body, &home, dt);
+        f.hosed = f.tap.is_some_and(|tap| super::spigot::is_hosed(&tap, &game));
         // (Whoever is in the other house is not seen from here.)
         if let Ok(mut root) = commands.get_entity(f.root) {
             root.insert(super::visible(Site::at(o.body.feet) == game.play.site()));
@@ -293,7 +306,8 @@ pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Re
     for (TheirStream(seat), mut at, mut shown) in &mut all.p3() {
         let runs = folk.0.get(seat).and_then(|f| {
             let filling = others.iter().any(|o| o.seat == *seat && o.body.pours == Pours::Tap);
-            super::stream(&f.tap?, smooth(f.sunk), filling, (f.can, f.size), t)
+            let tap = f.tap?;
+            super::spigot::dry(&tap, &game, super::stream(&tap, smooth(f.sunk), filling, (f.can, f.size), t))
         });
         shown.set_if_neq(super::visible(runs.is_some()));
         if let Some(to) = runs {

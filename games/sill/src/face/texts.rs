@@ -26,15 +26,15 @@ pub fn say(says: Says, g: &Game) -> String {
     let pot = p.aimed();
     match says {
         Says::Clock => {
-            // (The clock is as good as its rounding: a minute that has just begun is there.)
-            let minutes = (p.hour() * 60.0 + 0.01) as u32;
-            format!("DAY {}  {:02}:{:02}", p.time.floor(), minutes / 60, minutes % 60)
+            format!("DAY {}  {}", p.time.floor(), p.clock.at(p.hour()))
         }
         Says::Money => format!("${}", p.stock.money),
         Says::Place => {
             let place = called(p.feet);
             if p.still {
                 format!("{place}  TIME IS PAUSED")
+            } else if p.up_all_night() && !p.asleep() {
+                "TIME STOPS UNTIL YOU SLEEP".into()
             } else if p.speed == 0 { place.into() } else { format!("{place}  {}", chevrons(p.speed)) }
         }
         // (A change of speed is a sign, and larger.)
@@ -131,6 +131,7 @@ pub fn say(says: Says, g: &Game) -> String {
                 Some(Row::Toasts) => "WHAT COMES UP AT THE TOP RIGHT. URGENT IS WHAT CANNOT WAIT, LIKE A THIRSTY PLANT",
                 Some(Row::Tips) => "WHAT YOU CAN DO WITH THE THING BEFORE YOU, OVER THE BOXES AT THE BOTTOM",
                 Some(Row::KeysListed) => "THE LIST OF KEYS AT THE LEFT SIDE OF THE SCREEN",
+                Some(Row::Clock) => "HOW THE TIME OF DAY IS TOLD",
                 Some(Row::Units) => "FOR SOIL, WATER AND SIZES",
                 _ => "",
             },

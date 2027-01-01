@@ -115,7 +115,7 @@ const SHOTS: [Shot; 20] = [
         g.play.pots[0].wet = (t / 2.0).min(1.0) * 0.8;
         grows(g, Species::Tomato, mix(0.15, 1.0, smooth(k)));
     } },
-    Shot { name: "hose", beats: 8, set: |g, home| { jungle(g, home); spring(g, 9.0, 1.0); }, goes: |g, t, k| {
+    Shot { name: "hose", beats: 8, set: |g, home| { jungle(g, home); g.play.stock.add(crate::stock::Item::Can(CanKind::Hose), 1); spring(g, 9.0, 1.0); }, goes: |g, t, k| {
         fly(g, [v(5.6, LOW + 1.65, 17.4), v(3.4, LOW + 1.6, 17.0)], [v(4.6, 0.0, 14.3), v(1.6, 0.0, 14.2)], k);
         hour(g, 16.6);
         (g.play.tool, g.play.can_kind) = (Tool::Water, CanKind::Hose as usize);

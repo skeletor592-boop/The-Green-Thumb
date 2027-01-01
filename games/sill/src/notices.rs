@@ -15,10 +15,11 @@ pub enum Kind {
     Parcel,
     People,
     House,
+    Sleep,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 9] = [Kind::Thirst, Kind::Sick, Kind::Dead, Kind::Grown, Kind::Well, Kind::Money, Kind::Parcel, Kind::People, Kind::House];
+    pub const ALL: [Kind; 10] = [Kind::Thirst, Kind::Sick, Kind::Dead, Kind::Grown, Kind::Well, Kind::Money, Kind::Parcel, Kind::People, Kind::House, Kind::Sleep];
 
     /// In a word. A save calls it that too: never change one.
     pub fn name(self) -> &'static str {
@@ -32,6 +33,7 @@ impl Kind {
             Kind::Parcel => "PARCEL",
             Kind::People => "FRIENDS",
             Kind::House => "HOUSE",
+            Kind::Sleep => "BEDTIME",
         }
     }
 
@@ -45,12 +47,13 @@ impl Kind {
             Kind::Parcel => 0xc89a64,
             Kind::People => 0xc49ae0,
             Kind::House => 0xf0e6d0,
+            Kind::Sleep => 0x9aa8f0,
         }
     }
 
     /// Something suffers if nobody does anything. Time that flies is slowed down for it.
     pub fn urgent(self) -> bool {
-        matches!(self, Kind::Thirst | Kind::Sick | Kind::Dead)
+        matches!(self, Kind::Thirst | Kind::Sick | Kind::Dead | Kind::Sleep)
     }
 
     /// Whether the list shows it among the plants.

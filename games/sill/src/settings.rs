@@ -1,6 +1,6 @@
 //! What the player has set: the picture, the sound, the keys. Kept in a file of the game's own.
 
-use crate::{files::{self, MOST_SAVES}, keys::Do, notices::Shown, units::Units};
+use crate::{files::{self, MOST_SAVES}, keys::Do, notices::Shown, units::{Clock, Units}};
 use bevy::prelude::{KeyCode, MouseButton};
 use oz_input::{actions::{Action, ActionMap}, bind::Bind};
 
@@ -95,6 +95,7 @@ pub struct Settings {
     /// The list of keys at the left side.
     pub keys_listed: bool,
     pub units: Units,
+    pub clock: Clock,
     /// What is put down lines up in rows.
     pub snap: bool,
     pub binds: ActionMap<Do>,
@@ -103,7 +104,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         let picture = Look { size: None, smooth: true, shadows: Shadows::Medium, corners: true, edges: true, glow: true, view: VIEW[0], brightness: 0.0 };
-        Self { slot: 1, room: String::new(), picture, ui_size: 1.0, intro: true, effects: 1.0, nature: 1.0, music: 0.6, song: String::new(), look_speed: 1.0, upside: false, notices: Shown::All, tips: Tips::Fade, keys_listed: true, units: Units::Metric, snap: false, binds: ActionMap::default() }
+        Self { slot: 1, room: String::new(), picture, ui_size: 1.0, intro: true, effects: 1.0, nature: 1.0, music: 0.6, song: String::new(), look_speed: 1.0, upside: false, notices: Shown::All, tips: Tips::Fade, keys_listed: true, units: Units::Metric, clock: Clock::Whole, snap: false, binds: ActionMap::default() }
     }
 }
 
@@ -142,6 +143,7 @@ impl Settings {
                 "notices" => s.notices = Shown::ALL.into_iter().find(|x| x.name() == value).unwrap_or(s.notices),
                 "tips" => s.tips = Tips::ALL.into_iter().find(|x| x.name() == value).unwrap_or(s.tips),
                 "keys_listed" => s.keys_listed = yes,
+                "clock" => s.clock = Clock::ALL.into_iter().find(|x| x.name() == value).unwrap_or(s.clock),
                 "units" => s.units = Units::ALL.into_iter().find(|x| x.name() == value).unwrap_or(s.units),
                 "snap" => s.snap = yes,
                 "controls" => controls = value.parse().unwrap_or(0),
@@ -170,8 +172,8 @@ impl Settings {
     fn text(&self) -> String {
         let p = &self.picture;
         format!(
-            "slot={}\nroom={}\nui_size={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nmusic={}\nsong={}\nlook_speed={}\nupside={}\nnotices={}\ntips={}\nkeys_listed={}\nunits={}\nsnap={}\ncontrols={CONTROLS}\n{}",
-            self.slot, self.room, self.ui_size, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners, p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.music, self.song, self.look_speed, self.upside, self.notices.name(), self.tips.name(), self.keys_listed, self.units.name(), self.snap, self.binds.save_lines(),
+            "slot={}\nroom={}\nui_size={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nmusic={}\nsong={}\nlook_speed={}\nupside={}\nnotices={}\ntips={}\nkeys_listed={}\nunits={}\nclock={}\nsnap={}\ncontrols={CONTROLS}\n{}",
+            self.slot, self.room, self.ui_size, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners, p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.music, self.song, self.look_speed, self.upside, self.notices.name(), self.tips.name(), self.keys_listed, self.units.name(), self.clock.name(), self.snap, self.binds.save_lines(),
         )
     }
 
@@ -220,7 +222,7 @@ mod tests {
     fn settings_survive_their_file() {
         let mut s = Settings { picture: Look { size: Some((1920, 1080)), smooth: false, shadows: Shadows::High, corners: false, edges: false, glow: false, view: 75.0, brightness: -0.5 }, ..Settings::default() };
         s.ui_size = 1.15;
-        (s.tips, s.keys_listed, s.units) = (Tips::Off, false, Units::Us);
+        (s.tips, s.keys_listed, s.units, s.clock) = (Tips::Off, false, Units::Us, Clock::Halves);
         (s.music, s.song) = (0.25, "FIRST LIGHT".into());
         (s.effects, s.nature, s.look_speed, s.upside, s.intro, s.snap, s.notices) = (0.3, 0.0, 1.7, true, false, true, Shown::Urgent);
         s.binds.set_key(Do::Harvest, 0, Bind::Key(KeyCode::Equal));
@@ -229,7 +231,7 @@ mod tests {
         // What an older version could be set to is brought into what there is now.
         assert_eq!(["view=45", "view=200"].map(|t| Settings::parse(t).picture.view), VIEW);
         assert_eq!((back.picture, back.effects, back.nature, back.look_speed, back.upside), (s.picture, 0.3, 0.0, 1.7, true));
-        assert_eq!((back.tips, back.keys_listed, back.units), (Tips::Off, false, Units::Us));
+        assert_eq!((back.tips, back.keys_listed, back.units, back.clock), (Tips::Off, false, Units::Us, Clock::Halves));
         assert!(back.binds == s.binds && !back.intro && back.snap && back.notices == Shown::Urgent);
         // Keys from before the right button make room for it, unless they had been changed.
         let choose = |text: &str| Settings::parse(text).binds.key(Do::Choose, 0);

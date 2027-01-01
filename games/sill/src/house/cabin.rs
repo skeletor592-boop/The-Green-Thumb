@@ -252,7 +252,7 @@ impl House {
         let middle = v((w + e) * 0.5, 0.0, (n + s) * 0.5);
         let spout = middle + Vec3::Y;
         self.tap(v(middle.x, 0.9, 0.17), spout, 1.062, 0.012);
-        self.taps.push(Tap { lo: v(w - 0.05, FLOOR, 0.12), hi: v(e + 0.05, 1.08, front), spout, stand: middle + Vec3::Y * (FLOOR + SHEET), turn: -FRAC_PI_2, hose: false });
+        self.taps.push(Tap { lo: v(w - 0.05, FLOOR, 0.12), hi: v(e + 0.05, 1.08, front), spout, stand: middle + Vec3::Y * (FLOOR + SHEET), turn: -FRAC_PI_2, hose: None });
         for i in 0..5 {
             let x = from + 0.01 + i as f32 * 0.566;
             self.put(v(x, 0.13, front - 0.002), v(x + 0.556, 0.835, front + 0.018), GREEN, Look::Paint, Is::Slight);

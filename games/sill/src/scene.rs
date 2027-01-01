@@ -5,6 +5,7 @@ mod packets;
 mod people;
 mod ready;
 mod things;
+mod spigot;
 mod water;
 mod seat;
 mod spray;
@@ -290,6 +291,7 @@ fn build(mut commands: Commands, home: Res<Home>, mut meshes: ResMut<Assets<Mesh
     things::make(&mut commands, &mut meshes, &kit, eye);
     things::models(&mut commands, models, eye);
     stores::build(&mut commands, &mut meshes, &kit, &home, &places);
+    spigot::make(&mut commands, &mut meshes, &kit, &home, &places);
     water::make(&mut commands, &mut meshes, &kit, &home, &places);
     commands.spawn((Stream, Mesh3d(meshes.add(mesh(running()))), MeshMaterial3d(kit.drop.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster));
     commands.spawn(oz_engine::small::words(20));
@@ -750,7 +752,7 @@ fn hand(
         }
     }
     for (mut at, mut shown) in &mut streams {
-        let runs = reach.tap.and_then(|tap| stream(&tap, sunk, filling, (p.can, size), time.elapsed_secs()));
+        let runs = reach.tap.and_then(|tap| spigot::dry(&tap, &game, stream(&tap, sunk, filling, (p.can, size), time.elapsed_secs())));
         shown.set_if_neq(visible(runs.is_some()));
         if let Some(to) = runs {
             *at = to;
@@ -911,11 +913,12 @@ fn picture(
 pub fn plugin(app: &mut App) {
     app.init_resource::<Pots>()
         .init_resource::<Folk>()
+        .init_resource::<water::Ropes>()
         .init_resource::<stores::Fitted>()
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(ClearColor(Color::BLACK))
         .add_systems(Startup, build)
-        .add_systems(Update, (picture, widen, day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, people::people, pots, ghosts, stores::ghost, hand, things::show, pour, spray::pull, (spray::mist, water::hoses, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
+        .add_systems(Update, (picture, widen, day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, people::people, pots, ghosts, stores::ghost, hand, things::show, pour, spray::pull, (spray::mist, water::hoses, spigot::hang, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
         .add_systems(Update, (ready::dismiss, gnats, packets::print))
         .add_systems(Update, (keep_smooth, oz_engine::small::keep_pace.run_if(|game: Res<Game>| !game.paused)).chain());
 }

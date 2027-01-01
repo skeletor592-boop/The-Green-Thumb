@@ -1,7 +1,7 @@
 //! Water in the yard: the hose, from the tap to the hand of whoever holds it, what flies out of it, and the
 //! sprinklers in the beds with the drippers in the pots.
 
-use super::{Falling, Kit, Places, dress, mesh, people::Folk, visible};
+use super::{Falling, Kit, Places, dress, mesh, people::Folk, spigot::THICK, visible};
 use crate::{
     cans::{CanKind, HOSE, HOSE_ENDS},
     game::{Game, Home},
@@ -28,7 +28,8 @@ pub fn has_hose(b: &Body) -> bool {
 
 /// A hose that is pulled about the yard: points on the ground, from the tap on.
 pub struct Rope {
-    tap: Vec3,
+    /// The mouth of its tap.
+    pub tap: Vec3,
     points: Vec<Vec2>,
     /// Metres of it that have been pulled out.
     long: f32,
@@ -36,6 +37,10 @@ pub struct Rope {
     drawn: Entity,
     mesh: Handle<Mesh>,
 }
+
+/// The hoses that are carried about: by the seats of the others, and the player's own.
+#[derive(Resource, Default)]
+pub struct Ropes(pub HashMap<Option<u8>, Rope>);
 
 /// Pieces that the part on the ground is made of.
 const PIECES: usize = 40;
@@ -82,7 +87,6 @@ fn pull(points: &mut [Vec2], long: &mut f32, from: Vec2, to: Vec2, site: Site) {
 
 /// How it runs: down from the tap, over the ground, and up to the hand.
 fn runs(rope: &Rope, house: &House) -> Shape {
-    const THICK: f32 = 0.0105;
     let lies = |p: Vec2| {
         let at = Vec3::new(p.x, 0.0, p.y);
         at.with_y(house.ground(at) + THICK)
@@ -100,7 +104,8 @@ fn runs(rope: &Rope, house: &House) -> Shape {
 
 /// The hoses of everybody who holds one.
 #[allow(clippy::too_many_arguments)]
-pub fn hoses(mut commands: Commands, home: Res<Home>, game: Res<Game>, folk: Res<Folk>, kit: Res<Kit>, places: Res<Places>, mut meshes: ResMut<Assets<Mesh>>, hands: Query<(&super::InHand, &Transform)>, mut ropes: Local<HashMap<Option<u8>, Rope>>) {
+pub fn hoses(mut commands: Commands, home: Res<Home>, game: Res<Game>, folk: Res<Folk>, kit: Res<Kit>, places: Res<Places>, mut meshes: ResMut<Assets<Mesh>>, hands: Query<(&super::InHand, &Transform)>, mut ropes: ResMut<Ropes>) {
+    let ropes = &mut ropes.0;
     let p = &game.play;
     // Who holds one, where they stand, and where it ends.
     let mut held: Vec<(Option<u8>, Vec3, Vec3)> = Vec::new();
@@ -121,7 +126,7 @@ pub fn hoses(mut commands: Commands, home: Res<Home>, game: Res<Game>, folk: Res
     for (who, feet, end) in held {
         /// Metres it moves before it is laid anew.
         const STILL: f32 = 0.004;
-        let Some(tap) = home.house.taps.iter().filter(|t| t.hose && Site::at(t.spout) == Site::at(feet)).min_by(|a, b| a.spout.distance(feet).total_cmp(&b.spout.distance(feet))) else { continue };
+        let Some(tap) = home.house.taps.iter().filter(|t| t.hose.is_some() && Site::at(t.spout) == Site::at(feet)).min_by(|a, b| a.spout.distance(feet).total_cmp(&b.spout.distance(feet))) else { continue };
         // It comes to them from behind.
         let foot = flat(end).lerp(flat(feet), 0.6);
         let fresh = !ropes.contains_key(&who);
@@ -356,7 +361,7 @@ mod tests {
 
     #[test]
     fn a_hose_reaches_the_hand_and_goes_round_the_house() {
-        let tap = home().house.taps.iter().find(|t| t.hose && Site::at(t.spout) == Site::House).expect("one in the yard").spout;
+        let tap = home().house.taps.iter().find(|t| t.hose.is_some() && Site::at(t.spout) == Site::House).expect("one in the yard").spout;
         let from = flat(tap);
         let mut points = vec![from; PIECES + 1];
         let mut long = 0.0;

@@ -156,6 +156,7 @@ const SCENES: &[Scene] = &[
     ("view_wide", |g| g.settings.picture.view = 110.0, false),
     ("guide_wide", |g| { g.settings.picture.view = 110.0; reads(g, Book::Guide, 4, 1) }, false),
     ("graphics_ui", |g| (g.paused, g.page, g.row) = (true, Page::Interface, 0), false),
+    ("up_late", |g| { has(g, Tool::Hands, 0.0); g.settings.clock = crate::units::Clock::Halves; g.play.time = 5.0 + 4.9999 / 24.0; look_from(&mut g.play, v(3.9, 0.0, 3.2), v(2.4, 0.5, 1.6)) }, false),
     ("night", |g| { g.play.time = 4.9; g.play.tally = crate::play::Tally { since: 3.3, harvests: 4, sown: 6, grown: 3, died: 1, earned: 86, spent: 41, litres: 23.4 }; g.play.night = Some(crate::play::Night { number: 1, who: 0, at: g.play.feet, gone: 1.2, tally: None }); }, false),
     ("ui_page", |g| { g.saves = some_saves(); g.title = None; (g.paused, g.page, g.row, g.drop) = (true, Page::Interface, 2, Some((Row::Tips, 1))) }, false),
     ("ui_bare", |g| { (g.settings.keys_listed, g.settings.tips) = (false, crate::settings::Tips::On); look_from(&mut g.play, v(1.2, 0.0, 4.86), v(0.42, 0.25, 4.62)) }, false),
@@ -193,6 +194,10 @@ const SCENES: &[Scene] = &[
     ("spray_c", |g| sprays(g, 0.56), false),
     ("spray_friend", friend_sprays, false),
     ("hose", |g| hoses(g, true), true),
+    ("spigot_bare", |g| spigot(g, false, false), false),
+    ("spigot", |g| spigot(g, true, false), false),
+    ("spigot_fill", |g| spigot(g, true, true), true),
+    ("spigot_friend", |g| { spigot(g, true, false); let body = Body { feet: v(5.5, LOW, 14.62), yaw: 0.0, pitch: -0.5, tool: Tool::Water, pours: Pours::Tap, onto: v(5.5, LOW + 0.05, 13.89), can: 0.5, ..g.play.body() }; g.play.others = vec![Person { seat: 1, name: "ROBIN".into(), body, holds: None }]; look_from(&mut g.play, v(7.2, LOW, 15.0), v(5.6, 0.45, 14.2)) }, false),
     ("hose_rest", |g| hoses(g, false), false),
     ("hose_friend", |g| { hoses(g, false); let feet = g.play.feet; let body = Body { pours: Pours::Water, deeds: 1, onto: v(3.6, LOW, 17.0), ..g.play.body() }; g.play.others = vec![Person { seat: 1, name: "ROBIN".into(), body, holds: None }]; g.play.take(Pick { tool: Tool::Hands, kind: None }); look_from(&mut g.play, feet + v(-2.3, 0.0, 0.4), feet + v(0.2, 0.7, -1.4)) }, false),
     ("sprinklers", |g| { sprinkles(g); look_from(&mut g.play, v(6.5, LOW, 19.0), v(3.5, 0.2, 14.3)) }, false),
@@ -362,6 +367,15 @@ fn sprays(g: &mut Game, since: f32) {
     (p.deed, p.deeds, p.since_deed, p.onto) = (Deed::Spray, 1, since - taken, p.pots[2].at);
 }
 
+/// Before the spigot by the deck, with or without a hose on it, or a can in the hand.
+fn spigot(g: &mut Game, hose: bool, fills: bool) {
+    has(g, if fills { Tool::Water } else { Tool::Hands }, 0.4);
+    if hose {
+        g.play.stock.add(Item::Can(crate::cans::CanKind::Hose), 1);
+    }
+    look_from(&mut g.play, v(5.5, LOW, 14.75), v(5.5, 0.15, 13.85));
+}
+
 /// In the yard with the hose, before a few pots.
 fn hoses(g: &mut Game, on: bool) {
     let p = &mut g.play;
@@ -370,6 +384,7 @@ fn hoses(g: &mut Game, on: bool) {
         pot.plant = Some(Plant::new(species, 0.8, i as u32 + 3));
         p.pots.push(pot);
     }
+    p.stock.add(Item::Can(crate::cans::CanKind::Hose), 1);
     p.take(Pick { tool: Tool::Water, kind: Some(crate::cans::CanKind::Hose as usize) });
     look_from(p, v(3.6, LOW, if on { 19.4 } else { 18.8 }), v(3.6, 0.1, 17.0));
 }
