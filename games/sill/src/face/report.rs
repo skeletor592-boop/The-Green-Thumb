@@ -12,6 +12,8 @@ pub enum Line {
     /// A row of the list: what it is, and how much.
     What(usize),
     Much(usize),
+    /// How to go on.
+    Go,
 }
 
 #[derive(Component)]
@@ -21,7 +23,7 @@ const ROWS: usize = 9;
 
 pub fn build(c: &mut ChildSpawnerCommands) {
     /// Over the lower edge, so that it stands in the middle.
-    const BOTTOM: f32 = 190.0;
+    const BOTTOM: f32 = 160.0;
     /// Wide enough for the longest row in large writing.
     const WIDE: f32 = 430.0;
     c.spawn((Report, Visibility::Hidden, across(BOTTOM))).with_children(|c| {
@@ -36,6 +38,7 @@ pub fn build(c: &mut ChildSpawnerCommands) {
                     });
                 }
             });
+            c.spawn(Node { margin: UiRect::top(px(18.0)), ..default() }).with_children(|c| { c.spawn((Line::Go, words_of(18.0, CREAM))); });
         });
     });
 }
@@ -90,6 +93,7 @@ pub fn show(game: Res<Game>, mut all: Query<&mut Visibility, With<Report>>, mut 
             Line::Who => who(&game),
             Line::What(i) => rows[*i].0.into(),
             Line::Much(i) => rows[*i].1.clone(),
+            Line::Go => if game.pad { "PRESS ANY BUTTON TO CONTINUE" } else { "PRESS ANY KEY TO CONTINUE" }.into(),
         };
         if text.0 != says {
             text.0 = says;

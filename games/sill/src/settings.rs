@@ -1,7 +1,7 @@
 //! What the player has set: the picture, the sound, the keys. Kept in a file of the game's own.
 
 use crate::{files::{self, MOST_SAVES}, keys::Do, notices::Shown, outfit::Outfit, units::{Clock, Units}};
-use bevy::prelude::{KeyCode, MouseButton};
+use bevy::{prelude::{KeyCode, MouseButton}, window::Monitor};
 use oz_input::{actions::{Action, ActionMap}, bind::Bind};
 
 const SETTINGS: &str = "settings.txt";
@@ -52,9 +52,30 @@ impl Tips {
     }
 }
 
+/// A monitor that is plugged in.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Screen {
+    /// What it is known by when the game is started again: its name, or where it stands if it has none.
+    pub id: String,
+    /// Pixels, across and down.
+    pub size: (u32, u32),
+    /// The one the system begins on.
+    pub main: bool,
+}
+
+impl Screen {
+    pub fn of(m: &Monitor, main: bool) -> Self {
+        let at = m.physical_position;
+        let id = m.name.as_ref().map(|n| n.trim().replace('\n', " ")).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("at {} {}", at.x, at.y));
+        Self { id, size: (m.physical_width, m.physical_height), main }
+    }
+}
+
 /// How it should look.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Look {
+    /// The [`Screen::id`] of the monitor it is shown on. Empty: whichever the window is on.
+    pub monitor: String,
     /// How many pixels, across and down. None: as many as the monitor has.
     pub size: Option<(u32, u32)>,
     /// Fewer pixels while the machine cannot keep up.
@@ -107,7 +128,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let picture = Look { size: None, smooth: true, shadows: Shadows::Medium, corners: true, edges: true, glow: true, view: VIEW[0], brightness: 0.0 };
+        let picture = Look { monitor: String::new(), size: None, smooth: true, shadows: Shadows::Medium, corners: true, edges: true, glow: true, view: VIEW[0], brightness: 0.0 };
         Self { slot: 1, room: String::new(), picture, ui_size: 1.0, intro: true, effects: 1.0, nature: 1.0, music: 0.6, song: String::new(), look_speed: 1.0, upside: false, notices: Shown::All, tips: Tips::Fade, bell: Tips::On, keys_listed: true, units: Units::Metric, clock: Clock::Whole, snap: false, outfit: Outfit::default(), binds: ActionMap::default() }
     }
 }
@@ -134,6 +155,7 @@ impl Settings {
             let p = &mut s.picture;
             match key {
                 "size" => p.size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))).filter(|(w, h)| *w >= 320 && *h >= 200),
+                "monitor" => p.monitor = value.into(),
                 "smooth" => p.smooth = yes,
                 "shadows" => p.shadows = Shadows::ALL.into_iter().find(|x| x.name() == value).unwrap_or(p.shadows),
                 "corners" => p.corners = yes,
@@ -163,6 +185,18 @@ impl Settings {
                 _ => s.binds.load_line(key, value),
             }
         }
+        // Jumping is newer than some of these files: it takes no key that somebody has put to another use.
+        if !text.lines().any(|l| l.starts_with("key.jump=")) {
+            let others = || Do::ALL.iter().filter(|d| **d != Do::Jump);
+            let keys = Do::Jump.default_keys().map(|k| k.filter(|k| !others().any(|d| [0, 1].iter().any(|slot| s.binds.key(*d, *slot) == Some(*k)))));
+            let pad_taken = others().any(|d| s.binds.pad(*d).is_some() && s.binds.pad(*d) == Do::Jump.default_pad());
+            if keys != Do::Jump.default_keys() {
+                s.binds.load_line("key.jump", "-none- -none-");
+            }
+            if pad_taken {
+                s.binds.load_line("pad.jump", "none");
+            }
+        }
         // Before the bag and the ring, choosing was on two keys. Whoever left it so gets the right button too.
         let before = [KeyCode::KeyQ, KeyCode::Tab].map(|k| Some(Bind::Key(k)));
         if controls < 2 && [0, 1].map(|slot| s.binds.key(Do::Choose, slot)) == before {
@@ -185,8 +219,8 @@ impl Settings {
     fn text(&self) -> String {
         let p = &self.picture;
         format!(
-            "slot={}\nroom={}\nui_size={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nmusic={}\nsong={}\nlook_speed={}\nupside={}\nnotices={}\ntips={}\nbell={}\nkeys_listed={}\nunits={}\nclock={}\nsnap={}\noutfit={}\ncontrols={CONTROLS}\n{}",
-            self.slot, self.room, self.ui_size, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners, p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.music, self.song, self.look_speed, self.upside, self.notices.name(), self.tips.name(), self.bell.name(), self.keys_listed, self.units.name(), self.clock.name(), self.snap, self.outfit.text(), self.binds.save_lines(),
+            "slot={}\nroom={}\nui_size={}\nmonitor={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nmusic={}\nsong={}\nlook_speed={}\nupside={}\nnotices={}\ntips={}\nbell={}\nkeys_listed={}\nunits={}\nclock={}\nsnap={}\noutfit={}\ncontrols={CONTROLS}\n{}",
+            self.slot, self.room, self.ui_size, p.monitor, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners, p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.music, self.song, self.look_speed, self.upside, self.notices.name(), self.tips.name(), self.bell.name(), self.keys_listed, self.units.name(), self.clock.name(), self.snap, self.outfit.text(), self.binds.save_lines(),
         )
     }
 
@@ -233,7 +267,7 @@ mod tests {
 
     #[test]
     fn settings_survive_their_file() {
-        let mut s = Settings { picture: Look { size: Some((1920, 1080)), smooth: false, shadows: Shadows::High, corners: false, edges: false, glow: false, view: 75.0, brightness: -0.5 }, ..Settings::default() };
+        let mut s = Settings { picture: Look { monitor: "HDMI-1".into(), size: Some((1920, 1080)), smooth: false, shadows: Shadows::High, corners: false, edges: false, glow: false, view: 75.0, brightness: -0.5 }, ..Settings::default() };
         s.ui_size = 1.15;
         (s.tips, s.bell, s.keys_listed, s.units, s.clock) = (Tips::Off, Tips::Fade, false, Units::Us, Clock::Halves);
         (s.music, s.song) = (0.25, "FIRST LIGHT".into());
@@ -274,5 +308,24 @@ mod tests {
             let all = sizes_for(own, std::iter::empty());
             assert!(all.len() >= 3 && all[0] == own && all.iter().all(|s| s.0 <= own.0 && s.1 <= own.1), "{own:?}: {all:?}");
         }
+    }
+
+    /// Files from before one could jump: the keys they have given to something else stay with that.
+    #[test]
+    fn jumping_takes_nobodys_key() {
+        let old = |change: &[(&str, &str)]| {
+            let mut text: Vec<String> = Settings::default().text().lines().filter(|l| !l.contains(".jump=")).map(String::from).collect();
+            for (key, value) in change {
+                text.retain(|l| !l.starts_with(&format!("{key}=")));
+                text.push(format!("{key}={value}"));
+            }
+            Settings::parse(&text.join("\n")).binds
+        };
+        let usual = old(&[]);
+        assert_eq!((usual.key(Do::Jump, 0), usual.pad(Do::Jump)), (Some(Bind::Key(KeyCode::Space)), Do::Jump.default_pad()));
+        let space = Bind::Key(KeyCode::Space).name();
+        let own = old(&[("key.snap", &format!("{space} -none-")), ("pad.lamp", "l2")]);
+        assert_eq!((own.key(Do::Jump, 0), own.key(Do::Snap, 0)), (None, Some(Bind::Key(KeyCode::Space))));
+        assert!(own.pad(Do::Lamp).is_some() && own.pad(Do::Jump).is_none());
     }
 }

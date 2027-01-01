@@ -68,19 +68,19 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::Likes if p.tool == Tool::Care && p.carried.is_none() => Cure::ALL[p.cure_kind].def().about.into(),
         Says::Likes => String::new(),
         Says::CardName => pot.map_or(String::new(), |x| x.plant.as_ref().map_or(x.kind.def().name, |p| p.species.def().name).into()),
-        // What it stands in, and what was added to that.
+        // What it stands in, a line for each soil. What was added has lines and colours of its own.
         Says::CardSoil => pot.map_or(String::new(), |x| {
-            let mut all = match x.kind {
+            let all = match x.kind {
                 PotKind::Cup => vec![p.aimed_system().map_or("WATER".into(), |s| format!("WATER, TANK {:.0}% FULL", s.tank * 100.0))],
                 _ if x.kind.rooted() => vec!["GARDEN SOIL".into()],
                 _ if x.soil <= 0.0 => vec!["EMPTY".into()],
-                _ if x.soil < 1.0 => vec![format!("{} {:.0}%", x.mix.name(), x.soil * 100.0)],
-                _ => vec![x.mix.name()],
+                _ if x.soil < 1.0 => x.mix.lines().into_iter().chain([format!("{:.0}% FULL", x.soil * 100.0)]).collect(),
+                _ => x.mix.lines(),
             };
-            all.extend(x.fed.map(|f| f.food.def().name.to_string()));
-            all.extend(x.plant.as_ref().and_then(|p| p.guard).map(|g| g.cure.def().name.to_string()));
-            all.join(" + ")
+            all.join("\n")
         }),
+        Says::CardFood => pot.and_then(|x| x.fed).map_or("", |f| f.food.def().name).into(),
+        Says::CardCure => pot.and_then(|x| x.plant.as_ref()?.guard).map_or("", |g| g.cure.def().name).into(),
         Says::CardStage => pot.map_or(String::new(), |x| match &x.plant {
             Some(plant) if plant.dead => "WITHERED".into(),
             _ => x.mood(p.light_on(x)).into(),
@@ -89,7 +89,7 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::CardHealth => pot.and_then(|x| x.plant.as_ref()).map_or(String::new(), |x| format!("{:.0}%", x.health * 100.0)),
         Says::CardWater => pot.map_or("", |x| damp(x.wet)).into(),
         Says::CardLight => pot.map_or("", |x| bright(p.light_on(x))).into(),
-        Says::CardWrong => pot.map_or(String::new(), |x| x.troubles(p.light_on(x)).join("\n")),
+        Says::CardWrong => pot.map_or(String::new(), |x| p.wrong_with(x).join("\n")),
         Says::ToolName => {
             let left = |name: String, item: Item| if p.creative() { name } else { format!("{name} X{}", p.stock.count(item)) };
             match p.tool {
@@ -172,7 +172,7 @@ pub fn say(says: Says, g: &Game) -> String {
             if p.places() {
                 all.push((g.prompt(Do::Rotate), "ROTATE"));
             }
-            let others = [(Do::Guide, "PLANT GUIDE"), (Do::Notices, "NOTIFICATIONS"), (Do::Harvest, "HARVEST"), (Do::Remove, "REMOVE"), (Do::Undo, "UNDO"), (Do::Snap, if g.settings.snap { "SNAP IS ON" } else { "SNAP IS OFF" }), (Do::Lamp, "LAMP"), (Do::Faster, "TIME")];
+            let others = [(Do::Jump, "JUMP"), (Do::Guide, "PLANT GUIDE"), (Do::Notices, "NOTIFICATIONS"), (Do::Harvest, "HARVEST"), (Do::Remove, "REMOVE"), (Do::Undo, "UNDO"), (Do::Snap, if g.settings.snap { "SNAP IS ON" } else { "SNAP IS OFF" }), (Do::Lamp, "LAMP"), (Do::Faster, "TIME")];
             all.extend(others.into_iter().filter(|x| !g.pad || g.settings.binds.pad(x.0).is_some()).map(|(what, word)| (g.prompt(what), word)));
             all.push((if g.pad { "START" } else { "ESC" }.into(), "MENU"));
             // (All letters are equally wide: what they do stands in a column of its own.)

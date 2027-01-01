@@ -198,6 +198,8 @@ pub struct Wish {
     /// The main button: held, and pressed just now.
     pub using: bool,
     pub used: bool,
+    /// Hops, if they stand on something.
+    pub jump: bool,
     pub pick: Option<Pick>,
     /// A box to go to, and something to put in one.
     pub to_box: Option<usize>,
@@ -444,6 +446,10 @@ pub struct Play {
     pub lens: Option<Vec3>,
     crouched: f32,
     going: Vec2,
+    /// Metres a second they go up, or down, while they jump. None while they stand on something.
+    rises: Option<f32>,
+    /// Soil is being mixed into a pot that is full, for as long as the button is held.
+    mixes: bool,
     paces: f32,
     pub bar: Bar,
     pub tool: Tool,
@@ -580,23 +586,23 @@ impl Pot {
         (smooth((DRY - self.wet) / DRY) * limp).max((1.0 - p.health) * 0.75).max(p.sick.map_or(0.0, |s| s.much * if s.ail == ails::Ail::RootRot { 0.7 } else { 0.2 })).clamp(0.0, 1.0)
     }
 
-    /// How much of a soil it still takes, as a part of a full pot, or why it takes none.
+    /// How much of a soil it still takes, as a part of a full pot, or why it takes none. One that is full takes
+    /// another soil for a part of what is in it.
     pub fn takes(&self, earth: Earth) -> Result<f32, String> {
-        // (What goes over the wire comes in round numbers.)
-        const NONE: f32 = 0.02;
         if self.plant.is_some() {
             return Err("SOMETHING GROWS IN IT ALREADY".into());
         }
         if earth == Earth::Perlite {
             return if self.soil < 0.1 { Err("SOIL GOES IN FIRST, THEN PERLITE".into()) } else if self.mix.perlite >= MOST_PERLITE { Err("THAT IS ENOUGH PERLITE".into()) } else { Ok(MOST_PERLITE - self.mix.perlite) };
         }
-        if self.soil >= 1.0 {
-            return Err(format!("FULL OF {}: READY FOR A SEED", self.mix.name()));
+        let other = 1.0 - self.mix.share(earth);
+        if self.soil < 1.0 {
+            Ok(1.0 - self.soil)
+        } else if other > Mix::SOME {
+            Ok(other)
+        } else {
+            Err(format!("FULL OF {}: READY FOR A SEED", self.mix.name()))
         }
-        if self.soil > NONE && self.mix.earth != earth {
-            return Err(format!("THERE IS {} IN IT ALREADY", self.mix.earth.def().name));
-        }
-        Ok(1.0 - self.soil)
     }
 
     /// Whether there is so much water in its soil that it is better to put in other soil. (Water systems have none.)
@@ -616,7 +622,7 @@ impl Pot {
     pub(crate) fn renew(&mut self, earth: Earth) {
         /// Moist enough to go on growing in.
         const MOIST: f32 = 0.45;
-        (self.mix, self.wet, self.fed) = (Mix { earth, perlite: 0.0 }, MOIST, None);
+        (self.mix, self.wet, self.fed) = (Mix::of(earth, 0.0), MOIST, None);
     }
 
     /// Puts that much in, if it [takes](Self::takes) it.
@@ -624,7 +630,9 @@ impl Pot {
         if earth == Earth::Perlite {
             self.mix.perlite = (self.mix.perlite + by).min(MOST_PERLITE);
         } else {
-            self.mix.earth = earth;
+            // On top of what is there; or, in a full pot, for a part of it.
+            let (had, share) = (self.soil, self.mix.share(earth));
+            self.mix.raise(earth, if had < 1.0 { (share * had + by) / (had + by).max(f32::EPSILON) } else { share + by });
         }
         self.soil = (self.soil + by).min(1.0);
     }
@@ -753,7 +761,7 @@ impl Play {
         Self {
             name: String::new(),
             pots: Vec::new(), carried: None, time: 1.0 + 9.5 / 24.0, speed: 0, still: false, can: 1.0, lamps: Vec::new(),
-            feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, going: Vec2::ZERO, paces: 0.0,
+            feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, rises: None, mixes: false, going: Vec2::ZERO, paces: 0.0,
             units: Default::default(), outfit: Outfit::default(), clock: Default::default(), told_late: false, bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), notices: Notices::default(), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
             stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, pot_turn: 0.0, shelf_turn: (0, 0), aim_shelf: None, thing: None, called: None, typing: false,
             deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, nights: 0, tally: Tally::default(), mode: Mode::Free, tale: Tale::default(), done: Done::default(), on: Vec::new(), bath: 0.0, counted: None, seat: 0, bought: Site::House, trip: None, settles: false, water: Water::default(), dawn: None,
@@ -824,7 +832,7 @@ impl Play {
         if let Some(lens) = self.lens {
             return lens;
         }
-        self.feet + Vec3::Y * (1.62 - self.crouched * 0.85 + (self.paces * 15.0).sin() * 0.012 * (self.going.length() / 2.0).min(1.0))
+        self.feet + Vec3::Y * (1.62 - self.crouched * 0.85 + (self.paces * 15.0).sin() * 0.012 * (self.going.length() / 2.0).min(1.0) * self.rises.is_none() as u8 as f32)
     }
 
     pub fn ahead(&self) -> Vec3 {
@@ -859,6 +867,30 @@ impl Play {
     fn grow_light(&self, p: &Pot) -> f32 {
         let leaves = p.at + Vec3::Y * p.kind.def().height;
         self.shelves.iter().filter_map(Shelf::glow).map(|g| g.on(leaves)).fold(0.0, f32::max)
+    }
+
+    /// How much sooner a pot dries because of a fire that burns near it: 1 as ever, up to
+    /// [`AT_A_FIRE`](Self::AT_A_FIRE) right beside one.
+    pub fn fire_dries(&self, p: &Pot) -> f32 {
+        /// Metres from a fire that its warmth reaches, and how near it is as hot as it gets.
+        const WARMS: f32 = 2.6;
+        const HOT: f32 = 0.9;
+        let near = |x: &&Fitting| x.warms() && x.site() == Site::at(p.at) && House::indoors(x.at()) == House::indoors(p.at);
+        self.on.iter().filter(near).map(|x| mix(1.0, Self::AT_A_FIRE, smooth((WARMS - x.at().distance(p.at)) / (WARMS - HOT)))).fold(1.0, f32::max)
+    }
+
+    /// Three times as fast.
+    pub const AT_A_FIRE: f32 = 3.0;
+
+    /// Everything that is wrong with what grows in a pot where it stands, and that a fire dries it.
+    pub fn wrong_with(&self, p: &Pot) -> Vec<String> {
+        /// From there on it is worth a word.
+        const TELLS: f32 = 1.2;
+        let mut all = p.troubles(self.light_on(p));
+        if self.fire_dries(p) > TELLS && p.kind != PotKind::Cup && p.plant.as_ref().is_some_and(|x| !x.dead) {
+            all.push("NEAR A FIRE: IT DRIES OUT FASTER".into());
+        }
+        all
     }
 
     /// What a ray meets first, of the house and of what was put up in it.
@@ -965,14 +997,15 @@ impl Play {
         // Those with their roots in water, and in whose: only as long as there is some.
         let tanks: Vec<Option<usize>> = self.pots.iter().map(|p| if p.kind == PotKind::Cup { self.system_at(p.at).filter(|i| self.shelves[*i].tank > 0.0) } else { None }).collect();
         let mut drunk = vec![0.0; self.shelves.len()];
-        for ((pot, (light, lamp)), tank) in self.pots.iter_mut().zip(lights).zip(tanks) {
+        let warm: Vec<f32> = self.pots.iter().map(|p| self.fire_dries(p)).collect();
+        for (((pot, (light, lamp)), tank), warm) in self.pots.iter_mut().zip(lights).zip(tanks).zip(warm) {
             let def = pot.kind.def();
             let thirst = pot.plant.as_ref().filter(|p| !p.dead).map_or(0.4, |p| p.species.def().drinks * (0.45 + 0.55 * p.age));
             // Small pots dry sooner.
             let small = (0.12 / def.radius).powf(0.4);
             let food = pot.fed.map(|f| f.food.def());
             pot.fed = pot.fed.and_then(|f| f.after(days));
-            pot.wet = (pot.wet - days * 0.3 * thirst * (0.55 + light * 0.75) * small * def.breathes * pot.mix.dries() * food.map_or(1.0, |f| f.dries)).max(0.0);
+            pot.wet = (pot.wet - days * 0.3 * thirst * (0.55 + light * 0.75) * small * def.breathes * pot.mix.dries() * warm * food.map_or(1.0, |f| f.dries)).max(0.0);
             if let Some(tank) = tank {
                 pot.wet = hydro::FLOATS;
                 drunk[tank] += days * hydro::DRINKS * thirst;
@@ -1070,23 +1103,52 @@ impl Play {
         self.dark_of_night().max(trip)
     }
 
+    /// Begins to jump, and goes on with it. Gives how high over what is below they are, or none if they stand.
+    fn hop(&mut self, w: &Wish, house: &House, ground: f32, dt: f32) -> Option<f32> {
+        /// Metres a second they leave the ground with, and how much slower they get in each second: about 45 cm high.
+        const LEAPS: f32 = 3.2;
+        const PULL: f32 = 11.5;
+        /// That much is left between the eyes and a ceiling.
+        const UNDER: f32 = 0.2;
+        if self.rises.is_none() && w.jump {
+            self.rises = Some(LEAPS);
+            self.heard.push(Heard::Step(Floor::at(self.feet, house)));
+        }
+        let speed = self.rises? - PULL * dt;
+        let up = speed * dt;
+        let room = self.cast(house, self.eye(), Vec3::Y, UNDER + up.max(0.0)).is_none();
+        // (Whoever bumps their head comes down again.)
+        let speed = if room { speed } else { speed.min(0.0) };
+        let y = self.feet.y + speed * dt;
+        if y <= ground && speed <= 0.0 {
+            self.rises = None;
+            self.heard.push(Heard::Step(Floor::at(self.feet, house)));
+            return None;
+        }
+        self.rises = Some(speed);
+        Some((y - ground).max(0.0))
+    }
+
     fn walk(&mut self, w: &Wish, house: &House, dt: f32) {
         self.yaw = (self.yaw - w.turn.x).rem_euclid(std::f32::consts::TAU);
         self.pitch = (self.pitch - w.turn.y).clamp(-1.5, 1.5);
         self.crouched += (w.crouch as u8 as f32 - self.crouched) * (1.0 - (-10.0 * dt).exp());
+        let was_up = self.rises.is_some();
         let speed = if w.hurry { 3.7 } else { 2.1 } * if w.crouch { 0.5 } else { 1.0 };
         let (sin, cos) = self.yaw.sin_cos();
         let push = w.walk.clamp_length_max(1.0) * speed;
         let want = Vec2::new(-sin * push.y + cos * push.x, -cos * push.y - sin * push.x);
         self.going += (want - self.going) * (1.0 - (-11.0 * dt).exp());
         let mut at = Vec2::new(self.feet.x, self.feet.z) + self.going * dt;
+        // Whoever jumps is stopped by the same things as somebody who walks: nobody comes down inside a table.
+        let low = if self.rises.is_some() { house.ground(self.feet).min(self.feet.y) } else { self.feet.y };
         for _ in 0..3 {
-            for s in self.solids(house).filter(|s| s.hi.y > self.feet.y + STEP && s.lo.y < self.feet.y + HEAD) {
+            for s in self.solids(house).filter(|s| s.hi.y > low + STEP && s.lo.y < low + HEAD) {
                 at = push_out(at, BODY, s.lo, s.hi).unwrap_or(at);
             }
         }
         // Large pots on the floor are in the way as well.
-        for p in self.pots.iter().filter(|p| p.at.y < self.feet.y + STEP && p.at.y > self.feet.y - STEP && (p.kind.girth() > 0.12 || p.kind == PotKind::Tree)) {
+        for p in self.pots.iter().filter(|p| p.at.y < low + STEP && p.at.y > low - STEP && (p.kind.girth() > 0.12 || p.kind == PotKind::Tree)) {
             let (from, least) = (Vec2::new(p.at.x, p.at.z), p.kind.girth() + BODY - 0.06);
             let off = at - from;
             if off.length() < least {
@@ -1097,13 +1159,18 @@ impl Play {
         let gone = at.distance(Vec2::new(self.feet.x, self.feet.z));
         let before = (self.paces * 2.4).floor();
         self.paces += gone * 0.55;
-        if (self.paces * 2.4).floor() != before {
+        if (self.paces * 2.4).floor() != before && self.rises.is_none() {
             self.heard.push(Heard::Step(Floor::at(Vec3::new(at.x, 0.0, at.y), house)));
         }
         // Up and down a step, not in a jerk.
         const RISES: f32 = 1.3;
         let ground = house.ground(Vec3::new(at.x, 0.0, at.y));
-        let y = self.feet.y + (ground - self.feet.y).clamp(-RISES * dt, RISES * dt);
+        let y = match self.hop(w, house, ground, dt) {
+            Some(up) => ground + up,
+            // (From a jump they have come down all the way.)
+            None if was_up => ground,
+            None => self.feet.y + (ground - self.feet.y).clamp(-RISES * dt, RISES * dt),
+        };
         self.feet = Vec3::new(at.x, y, at.y);
     }
 
@@ -1407,7 +1474,8 @@ impl Play {
 
     /// Lets the clock go on, and what grows with it.
     fn pass(&mut self, dt: f32) {
-        if self.still || self.stays_up() {
+        // (Nor does it go on while the account of the night is read.)
+        if self.still || self.night.is_some() || self.stays_up() {
             return;
         }
         // A frame is so small a part of a day that it would be lost in the rounding of a late one:
@@ -1659,6 +1727,9 @@ impl Play {
                 }
             }
             Tool::Soil => {
+                // (Whoever fills a pot does not go on to mix it with what was there before, until they press again.)
+                let full = pot.soil >= 1.0 && earth != Earth::Perlite;
+                self.mixes = if w.used { full } else { self.mixes && w.using };
                 let left = self.stock.litres(earth);
                 let missing = match pot.takes(earth) {
                     _ if left <= 0.0 => Err(format!("NO {} LEFT: ORDER A BAG ON THE COMPUTER", earth.def().name)),
@@ -1667,8 +1738,8 @@ impl Play {
                 match missing {
                     Err(why) => self.hint = why,
                     Ok(missing) => {
-                        self.hint = format!("HOLD TO {} {}{}", if earth == Earth::Perlite { "MIX IN" } else { "ADD" }, earth.def().name, if creates { String::new() } else { format!(". {} LEFT", self.units.soil(left)) });
-                        if w.using {
+                        self.hint = format!("HOLD TO {} {}{}", if full || earth == Earth::Perlite { "MIX IN" } else { "ADD" }, earth.def().name, if creates { String::new() } else { format!(". {} LEFT", self.units.soil(left)) });
+                        if w.using && (!full || self.mixes) {
                             // No more than is missing, and no more than there is.
                             let by = (dt * 0.75 * size.powf(0.6)).min(missing).min(left / litres);
                             let all = self.stock.litres_of(earth);

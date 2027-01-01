@@ -11,7 +11,7 @@ use crate::{
     notices::Shown,
     outfit::{Outfit, Part as Worn},
     play::Mode,
-    settings::{BRIGHTNESS, Shadows, Tips, UI_SIZE, VIEW},
+    settings::{BRIGHTNESS, Screen, Shadows, Tips, UI_SIZE, VIEW},
     units::{Clock, Units},
 };
 use bevy::prelude::*;
@@ -101,6 +101,7 @@ pub enum Row {
     EndLesson,
     Intro,
     Exit,
+    Monitor,
     Fullscreen,
     Vsync,
     Resolution,
@@ -227,6 +228,7 @@ impl Row {
             // With a shelf of games to go back to, that is where it leads.
             Row::Exit if oz_shell::launched() => oz_shell::quit_label().into(),
             Row::Exit => "EXIT GAME".into(),
+            Row::Monitor => "MONITOR".into(),
             Row::Fullscreen => "DISPLAY MODE".into(),
             Row::Vsync => "VSYNC".into(),
             Row::Resolution => "RESOLUTION".into(),
@@ -468,7 +470,7 @@ impl Game {
                 _ => vec![Row::Continue, Row::Code, Row::Part, Row::Back],
             },
             Page::Character => [Row::Called].into_iter().chain(Worn::ALL.map(Row::Wear)).chain([Row::Surprise, Row::Back]).collect(),
-            Page::Graphics => vec![Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::Brightness, Row::View, Row::Back],
+            Page::Graphics => vec![Row::Monitor, Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::Brightness, Row::View, Row::Back],
             Page::Interface => vec![Row::UiSize, Row::Toasts, Row::Bell, Row::Tips, Row::KeysListed, Row::Units, Row::Clock, Row::IntroFirst, Row::Back],
             Page::Sound => vec![Row::Master, Row::Music, Row::Effects, Row::Nature, Row::Song, Row::Speaker, Row::Back],
             Page::Controls => Do::ALL.iter().map(|d| Row::Bind(*d)).chain([Row::Always(Fixed::Look), Row::Always(Fixed::Menu), Row::LookSpeed, Row::Upside, Row::Defaults, Row::Open(Page::Pad), Row::Back]).collect(),
@@ -639,6 +641,11 @@ impl Game {
                 let says = |(i, s): (usize, &(u32, u32))| format!("{} X {}{}", s.0, s.1, if i == 0 { " (MONITOR)" } else { "" });
                 (self.sizes.iter().enumerate().map(says).collect(), p.size.and_then(|s| self.sizes.iter().position(|x| *x == s)).unwrap_or(0))
             }
+            Row::Monitor => {
+                let says = |(i, s): (usize, &Screen)| format!("{}: {} X {}{}", i + 1, s.size.0, s.size.1, if s.main { " (MAIN)" } else { "" });
+                let all = ["AUTOMATIC".to_string()].into_iter().chain(self.screens.iter().take(MOST_PICKS - 1).enumerate().map(says)).collect();
+                (all, self.screens.iter().take(MOST_PICKS - 1).position(|s| s.id == p.monitor).map_or(0, |i| i + 1))
+            }
             Row::Fullscreen => (vec!["FULL SCREEN".into(), "WINDOW".into()], !self.full as usize),
             Row::Vsync => on(self.shared.vsync),
             Row::Smooth => on(p.smooth),
@@ -684,6 +691,11 @@ impl Game {
         match row {
             // (The monitor's own, whichever monitor it is next time.)
             Row::Resolution => p.size = self.sizes.get(i).copied().filter(|_| i > 0),
+            Row::Monitor => {
+                p.monitor = if on { String::new() } else { self.screens.get(i - 1).map(|s| s.id.clone()).unwrap_or_default() };
+                // (The sizes are those of another one now.)
+                p.size = None;
+            }
             Row::Fullscreen => self.full = on,
             Row::Vsync => self.shared.vsync = on,
             Row::Smooth => p.smooth = on,

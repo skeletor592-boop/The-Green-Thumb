@@ -1,10 +1,10 @@
 //! Keyboard, mouse and controller, made into wishes. Everything can be done with either.
 
-use crate::{asks::Target, bar::BOXES, books::{Book, Reading, SHOWN}, bag::{Bag, Outcome, Press}, face::Pressed, game::{Click, Game, Home}, keys::Do, menu::Row, plants::Species, play::{Heard, Tool, Wish}, search::{MOST_LETTERS, Search}, settings::sizes_for, stock::Item};
+use crate::{asks::Target, bar::BOXES, books::{Book, Reading, SHOWN}, bag::{Bag, Outcome, Press}, face::Pressed, game::{Click, Game, Home}, keys::Do, menu::Row, plants::Species, play::{Heard, Tool, Wish}, search::{MOST_LETTERS, Search}, settings::{Screen, sizes_for}, stock::Item};
 use bevy::{
     input::{keyboard::{Key, KeyboardInput}, mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll}},
     prelude::*,
-    window::{CursorGrabMode, CursorOptions, Monitor, PresentMode, PrimaryWindow},
+    window::{CursorGrabMode, CursorOptions, Monitor, PresentMode, PrimaryMonitor, PrimaryWindow, WindowMode},
 };
 use oz_engine::clipboard;
 use oz_input::{actions::Hands, bind::{Bind, KEYS}, device::{keyboard_touched, pad_touched}, nav::{Repeater, UiNav}, pad::{BUTTONS, Family}, stick::deadzone};
@@ -97,6 +97,7 @@ pub fn read(
     w.walk = w.walk.clamp_length_max(1.0);
     (w.hurry, w.crouch, w.using) = (down(Do::Hurry), down(Do::Crouch), down(Do::Use));
     w.used = w.using && !*held;
+    w.jump = hit(Do::Jump);
     *held = w.using;
     w.to_box = (0..BOXES).find(|i| hit(Do::Box(*i as u8)));
     let wheel = scroll.delta.y;
@@ -210,8 +211,9 @@ pub fn read(
     game.pressed = None;
     again.walked = true;
     if game.play.asleep() {
-        // Nothing is opened in the dark, and whoever is alone can get up earlier.
-        let up = w.used || keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]) || pushed(GamepadButton::South);
+        // Nothing is opened in the dark. Any key will do to get up, but for those that belong to the system.
+        const NOT: [KeyCode; 6] = [KeyCode::AltLeft, KeyCode::AltRight, KeyCode::SuperLeft, KeyCode::SuperRight, KeyCode::PrintScreen, KeyCode::Escape];
+        let up = keys.get_just_pressed().any(|k| !NOT.contains(k)) || mouse.get_just_pressed().next().is_some() || all.iter().any(|g| g.get_just_pressed().any(|b| *b != GamepadButton::Start));
         game.wish = Wish { used: up, ..default() };
         return;
     }
@@ -482,9 +484,9 @@ pub fn menu(
 pub fn window(
     mut game: ResMut<Game>,
     mut windows: Query<(&mut Window, &mut CursorOptions), With<PrimaryWindow>>,
-    monitors: Query<&Monitor>,
+    monitors: Query<(Entity, &Monitor, Has<PrimaryMonitor>)>,
     mut focused: Local<bool>,
-    mut was: Local<Option<(bool, Option<(u32, u32)>)>>,
+    mut was: Local<Option<(bool, Option<(u32, u32)>, Option<Entity>)>>,
     mut wait: Local<u32>,
 ) {
     let Ok((mut window, mut pointer)) = windows.single_mut() else { return };
@@ -506,14 +508,23 @@ pub fn window(
     if window.present_mode != sync {
         window.present_mode = sync;
     }
-    let mode = oz_shell::frame::mode(game.full);
+    let mut found: Vec<(Entity, &Monitor, Screen)> = monitors.iter().map(|(e, m, main)| (e, m, Screen::of(m, main))).collect();
+    // From left to right, as they stand on the desk.
+    found.sort_by_key(|(_, m, s)| (m.physical_position.x, m.physical_position.y, s.id.clone()));
+    if !found.iter().map(|f| &f.2).eq(&game.screens) {
+        game.screens = found.iter().map(|f| f.2.clone()).collect();
+    }
+    // The one that was chosen, if it is plugged in; else whichever the window is on.
+    let chosen = found.iter().find(|f| f.2.id == game.settings.picture.monitor);
+    let on = chosen.map_or(MonitorSelection::Current, |f| MonitorSelection::Entity(f.0));
+    let mode = if game.full { WindowMode::BorderlessFullscreen(on) } else { WindowMode::Windowed };
     if window.mode != mode {
         window.mode = mode;
     }
     // Filling the screen, the window says which monitor it is on; else the largest will do.
     let own = (window.physical_width(), window.physical_height());
-    let filled = monitors.iter().find(|m| game.full && (m.physical_width, m.physical_height) == own);
-    if let Some(m) = filled.or_else(|| monitors.iter().max_by_key(|m| m.physical_width * m.physical_height)) {
+    let filled = || found.iter().find(|(_, m, _)| game.full && (m.physical_width, m.physical_height) == own);
+    if let Some((_, m, _)) = chosen.or_else(filled).or_else(|| found.iter().max_by_key(|(_, m, _)| m.physical_width * m.physical_height)) {
         let sizes = sizes_for((m.physical_width, m.physical_height), m.video_modes.iter().map(|v| (v.physical_size.x, v.physical_size.y)));
         if game.sizes != sizes {
             game.sizes = sizes;
@@ -522,7 +533,7 @@ pub fn window(
     // A window takes the size that was chosen, a few frames after the screen is let go of, or the
     // system would put back the size from before.
     const LET_GO: u32 = 12;
-    let now = (game.full, game.settings.picture.size);
+    let now = (game.full, game.settings.picture.size, chosen.map(|f| f.0));
     if was.replace(now) != Some(now) && !game.full {
         *wait = LET_GO;
     }
@@ -531,6 +542,9 @@ pub fn window(
         if *wait == 0 {
             let (w, h) = window_size(game.settings.picture.size, game.sizes.first().copied());
             window.resolution.set_physical_resolution(w, h);
+            if chosen.is_some() {
+                window.position = WindowPosition::Centered(on);
+            }
         }
     }
 }

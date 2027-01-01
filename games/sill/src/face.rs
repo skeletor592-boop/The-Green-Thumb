@@ -23,8 +23,8 @@ pub use menu::Pressed;
 use crate::{
     books::By,
     folk,
-    game::{Game, Home, Rules},
-    house::{Site, cast},
+    game::{Game, Rules},
+    house::Site,
     menu::Page,
     play::{BRIMFUL, Mode},
     settings::Tips,
@@ -57,8 +57,10 @@ enum Says {
     Hint,
     Likes,
     CardName,
-    /// What its pot is filled with, and what was added to it.
+    /// What its pot is filled with, and the fertilizer and the remedy that were added.
     CardSoil,
+    CardFood,
+    CardCure,
     CardStage,
     CardGrowth,
     CardHealth,
@@ -211,6 +213,8 @@ enum Shows {
     Bar(bool),
     /// What is wrong with the plant, if anything is.
     Wrong,
+    Food,
+    Cure,
 }
 
 /// The name over somebody's head, by their place among the others.
@@ -315,6 +319,11 @@ fn build(mut commands: Commands) {
 }
 
 /// Whatever is not as it should be.
+/// Fertilizer, and remedies.
+const FOOD: Color = Color::srgb(0.47, 0.86, 0.38);
+const CURE: Color = Color::srgb(0.80, 0.62, 1.0);
+/// The names of exotic plants.
+const GOLD: Color = Color::srgb(1.0, 0.80, 0.28);
 const WARNS: Color = Color::srgb(0.93, 0.52, 0.30);
 /// What the bars of a plant are filled with, if all is well and if not: so dark that the word over it can be read.
 const FULL: Color = Color::srgb(0.27, 0.42, 0.16);
@@ -328,6 +337,8 @@ fn card(c: &mut ChildSpawnerCommands) {
     c.spawn((Shows::Card, node, BackgroundColor(PLATE))).with_children(|c| {
         words(c, Says::CardName, 22.0, CREAM);
         words(c, Says::CardSoil, 13.0, QUIET);
+        c.spawn((Shows::Food, Node::default())).with_children(|c| words(c, Says::CardFood, 13.0, FOOD));
+        c.spawn((Shows::Cure, Node::default())).with_children(|c| words(c, Says::CardCure, 13.0, CURE));
         words(c, Says::CardStage, 14.0, CREAM);
         for (what, fills, note) in [("GROWTH", Fills::Growth, Says::CardGrowth), ("WATER", Fills::Water, Says::CardWater), ("LIGHT", Fills::Light, Says::CardLight), ("HEALTH", Fills::Health, Says::CardHealth)] {
             let plant_only = matches!(fills, Fills::Growth | Fills::Health);
@@ -362,6 +373,31 @@ fn write(game: Res<Game>, mut all: Query<(&Says, &mut Text)>) {
         if text.0 != now {
             text.0 = now;
         }
+    }
+}
+
+/// The names of exotic plants are in gold, wherever they stand.
+fn gild(game: Res<Game>, mut all: Query<(&Says, &mut TextColor)>) {
+    use crate::{books::Line, plants::{Chapter, Species}, stock::Item};
+    let of = |line: &Line| match line {
+        Line::Plant(id) => game.play.pot(*id).and_then(|p| p.plant.as_ref()).map(|p| p.species),
+        Line::Harvest(s) | Line::Species(s) | Line::Item(Item::Seeds(s)) => Some(*s),
+        _ => None,
+    };
+    let exotic = |s: Option<Species>| s.is_some_and(|s| s.entry().chapter == Chapter::Exotic);
+    let lines = game.book.as_ref().map_or(Vec::new(), |b| b.lines(&game.play, &game.cart));
+    let line = |i: usize| game.book.as_ref().and_then(|b| lines.get(if i == CHOSEN { b.row } else { b.top + i })).and_then(of);
+    /// Stands for the line that is chosen, whichever it is.
+    const CHOSEN: usize = usize::MAX;
+    for (says, mut ink) in &mut all {
+        let gold = match says {
+            Says::CardName => exotic(game.play.aimed().and_then(|p| p.plant.as_ref()).map(|p| p.species)),
+            Says::BagName => exotic(game.bag.as_ref().and_then(|b| b.held(&game.play)).and_then(|i| if let Item::Seeds(s) = i { Some(s) } else { None })),
+            Says::BookLine(i) => exotic(line(*i)),
+            Says::BookName => exotic(line(CHOSEN)),
+            _ => continue,
+        };
+        ink.set_if_neq(TextColor(if gold { GOLD } else { CREAM }));
     }
 }
 
@@ -435,7 +471,9 @@ fn show(
             Shows::BookSort => game.reads().is_some_and(|b| b.sorts()),
             Shows::BookSellAll => game.reads().is_some_and(|b| b.sells_all(p).is_some()),
             Shows::Card => pot.is_some() && game.hands_free(),
-            Shows::Wrong => pot.is_some_and(|x| !x.troubles(p.light_on(x)).is_empty()),
+            Shows::Food => pot.is_some_and(|x| x.fed.is_some()),
+            Shows::Cure => pot.is_some_and(|x| x.plant.as_ref().is_some_and(|p| p.guard.is_some())),
+            Shows::Wrong => pot.is_some_and(|x| !p.wrong_with(x).is_empty()),
             Shows::Bar(plant_only) => pot.is_some_and(|x| if *plant_only { x.plant.as_ref().is_some_and(|p| !p.dead) } else { true }),
         };
         // Bars that are not needed leave no gap.
@@ -472,7 +510,6 @@ fn sleep(game: Res<Game>, mut all: Query<&mut BackgroundColor, With<Night>>) {
 /// Who that is, over their heads.
 fn names(
     mut commands: Commands,
-    home: Res<Home>,
     game: Res<Game>,
     eye: Query<(&Camera, &Transform), With<crate::scene::Eye>>,
     scale: Res<UiScale>,
@@ -491,10 +528,9 @@ fn names(
             commands.entity(e).despawn();
             continue;
         };
-        // Not through walls.
+        // Through walls too, so that friends find each other; but not from one house to another.
         let at = o.body.feet + Vec3::Y * OVER;
-        let way = at - game.play.eye();
-        let seen = Site::at(o.body.feet) == game.play.site() && cast(&home.house.solids, game.play.eye(), way.normalize_or(Vec3::Y), way.length()).is_none();
+        let seen = Site::at(o.body.feet) == game.play.site();
         match camera.world_to_viewport(from, at).ok().filter(|_| seen) {
             Some(p) => {
                 let p = p / scale.0;
@@ -530,6 +566,6 @@ pub fn plugin(app: &mut App) {
         .init_resource::<bar::Pictures>()
         .add_systems(Startup, build)
         .add_systems(Update, (menu::point, books::point, books::scroll, bag::point, asks::point).before(Rules))
-        .add_systems(Update, (scale, write, fill, show, menu::scroll, menu::arrange, menu::veil, books::light, shade, sleep, names, bar::show, bag::light, board::arrange, board::light, asks::light).after(Rules))
+        .add_systems(Update, (scale, write, fill, show, gild, menu::scroll, menu::arrange, menu::veil, books::light, shade, sleep, names, bar::show, bag::light, board::arrange, board::light, asks::light).after(Rules))
         .add_systems(Update, (toasts::show, toasts::ring, fades::fade, report::show).after(Rules));
 }

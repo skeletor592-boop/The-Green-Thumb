@@ -53,34 +53,153 @@ impl Earth {
     }
 }
 
-/// What a pot is filled with: a soil, and how much of it is perlite (0 to [`MOST_PERLITE`]).
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
+/// The soils that can be mixed with one another: all but perlite, which comes last.
+pub const SOILS: usize = Earth::ALL.len() - 1;
+
+/// What a pot is filled with: one soil or several, and how much of it all is perlite (0 to [`MOST_PERLITE`]).
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Mix {
-    pub earth: Earth,
+    /// The part of each soil, in the order of [`Earth::ALL`]. Together they are 1.
+    soils: [f32; SOILS],
     pub perlite: f32,
 }
 
+impl Default for Mix {
+    fn default() -> Self {
+        Self::of(Earth::default(), 0.0)
+    }
+}
+
 impl Mix {
+    /// Less than that is not worth a word, and nothing that could still be mixed in.
+    pub const SOME: f32 = 0.02;
+
+    /// One soil, and perlite.
+    pub fn of(earth: Earth, perlite: f32) -> Self {
+        Self { soils: std::array::from_fn(|i| (Earth::ALL[i] == earth) as u8 as f32), perlite }.sane()
+    }
+
+    /// So much of each soil, of whatever they are counted in.
+    pub fn with(soils: [f32; SOILS], perlite: f32) -> Self {
+        Self { soils, perlite }.sane()
+    }
+
+    pub fn soils(self) -> [f32; SOILS] {
+        self.soils
+    }
+
+    /// The part of one soil among the soils. None of perlite, which is counted by itself.
+    pub fn share(self, earth: Earth) -> f32 {
+        Earth::ALL.iter().zip(self.soils).find(|x| *x.0 == earth).map_or(0.0, |x| x.1)
+    }
+
+    /// Mixes in so much more of a soil that it has that part of all.
+    pub fn raise(&mut self, earth: Earth, to: f32) {
+        let (was, to) = (self.share(earth), to.clamp(0.0, 1.0));
+        for (e, part) in Earth::ALL.iter().zip(&mut self.soils) {
+            // (Of the others there is less, each by as much as it had.)
+            *part = if *e == earth { to } else if was < 1.0 { *part * (1.0 - to) / (1.0 - was) } else { 0.0 };
+        }
+        *self = self.sane();
+    }
+
+    /// Everything that is in it, perlite too, the most first, with its part of all.
+    pub fn parts(self) -> Vec<(Earth, f32)> {
+        let soils = Earth::ALL.into_iter().zip(self.soils).map(|(e, part)| (e, part * (1.0 - self.perlite)));
+        let mut all: Vec<_> = soils.chain([(Earth::Perlite, self.perlite)]).filter(|x| x.1 > Self::SOME).collect();
+        all.sort_by(|a, b| b.1.total_cmp(&a.1));
+        all
+    }
+
+    /// What its soils are like together.
+    fn mean(self, of: impl Fn(&EarthDef) -> f32) -> f32 {
+        Earth::ALL.iter().zip(self.soils).map(|(e, part)| of(e.def()) * part).sum()
+    }
+
     pub fn dries(self) -> f32 {
-        self.earth.def().dries * (1.0 + self.perlite)
+        self.mean(|e| e.dries) * (1.0 + self.perlite)
     }
 
     pub fn feeds(self) -> f32 {
-        self.earth.def().feeds * (1.0 + self.perlite * 0.4)
+        self.mean(|e| e.feeds) * (1.0 + self.perlite * 0.4)
     }
 
     pub fn airy(self) -> f32 {
-        (self.earth.def().airy + self.perlite * 1.5).min(0.85)
+        (self.mean(|e| e.airy) + self.perlite * 1.5).min(0.85)
     }
 
-    pub fn name(self) -> String {
-        /// Less than that is not worth a word.
-        const SOME: f32 = 0.03;
-        format!("{}{}", self.earth.def().name, if self.perlite > SOME { " + PERLITE" } else { "" })
+    /// The soil, if there is only one.
+    pub fn name(self) -> &'static str {
+        let mut soils = self.parts().into_iter().filter(|x| x.0 != Earth::Perlite);
+        match (soils.next(), soils.next()) {
+            (Some((only, _)), None) => only.def().name,
+            _ => "MIXED SOIL",
+        }
+    }
+
+    /// Everything in it, a line for each, with how much of it there is if there are several.
+    pub fn lines(self) -> Vec<String> {
+        let parts = self.parts();
+        let one = parts.len() == 1;
+        parts.into_iter().map(|(e, part)| if one { e.def().name.into() } else { format!("{:.0}% {}", part * 100.0, e.def().name) }).collect()
     }
 
     /// Numbers from outside, made to be possible.
     pub fn sane(self) -> Self {
-        Self { earth: if self.earth == Earth::Perlite { Earth::Potting } else { self.earth }, perlite: if self.perlite.is_finite() { self.perlite.clamp(0.0, MOST_PERLITE) } else { 0.0 } }
+        let soils = self.soils.map(|x| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 });
+        let all: f32 = soils.iter().sum();
+        let perlite = if self.perlite.is_finite() { self.perlite.clamp(0.0, MOST_PERLITE) } else { 0.0 };
+        // (What is made of nothing is potting soil.)
+        if all <= 0.0 { Self::of(Earth::Potting, perlite) } else { Self { soils: soils.map(|x| x / all), perlite } }
+    }
+
+    /// As a save has it: `potting,0.2`, or `potting:0.6/compost:0.4,0.2`.
+    pub fn text(self) -> String {
+        let soils: Vec<_> = Earth::ALL.iter().zip(self.soils).filter(|x| x.1 > 0.0).collect();
+        let named: Vec<String> = soils.iter().map(|(e, part)| if soils.len() == 1 { e.def().id.into() } else { format!("{}:{part}", e.def().id) }).collect();
+        format!("{},{}", named.join("/"), self.perlite)
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        let (named, perlite) = text.split_once(',')?;
+        let mut soils = [0.0; SOILS];
+        for one in named.split('/') {
+            let (id, part) = one.split_once(':').unwrap_or((one, "1"));
+            if let Some(to) = Earth::ALL.iter().position(|e| e.def().id == id).and_then(|i| soils.get_mut(i)) {
+                *to = part.parse().unwrap_or(0.0);
+            }
+        }
+        Some(Self::with(soils, perlite.parse().unwrap_or(0.0)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn soils_mix() {
+        let mut m = Mix::of(Earth::Potting, 0.2);
+        m.raise(Earth::Compost, 0.5);
+        m.raise(Earth::Coir, 0.5);
+        assert!([(Earth::Potting, 0.25), (Earth::Compost, 0.25), (Earth::Coir, 0.5), (Earth::Cactus, 0.0)].iter().all(|(e, part)| (m.share(*e) - part).abs() < 1e-5), "{m:?}");
+        assert_eq!(m.lines(), ["40% COCONUT COIR", "20% POTTING SOIL", "20% RICH COMPOST", "20% PERLITE"]);
+        assert!((m.parts().iter().map(|x| x.1).sum::<f32>() - 1.0).abs() < 1e-5 && m.name() == "MIXED SOIL");
+        // It is between what it is made of.
+        assert!(m.dries() < Mix::of(Earth::Potting, 0.2).dries() && m.dries() > Mix::of(Earth::Coir, 0.2).dries() && m.feeds() > Mix::of(Earth::Coir, 0.2).feeds());
+        let back = Mix::parse(&m.text()).expect("it");
+        assert!(Earth::ALL.iter().all(|e| (back.share(*e) - m.share(*e)).abs() < 1e-5) && back.perlite == m.perlite);
+    }
+
+    /// As it was written before soils could be mixed, and what nobody wrote.
+    #[test]
+    fn a_mix_is_read_from_any_save() {
+        assert_eq!(Mix::parse("cactus,0.4"), Some(Mix::of(Earth::Cactus, 0.4)));
+        assert_eq!((Mix::of(Earth::Cactus, 0.4).text().as_str(), Mix::of(Earth::Cactus, 0.4).lines()), ("cactus,0.4", vec!["60% CACTUS MIX".into(), "40% PERLITE".into()]));
+        for odd in ["perlite,9", "what:NaN/x,inf", "potting:-1,0"] {
+            let m = Mix::parse(odd).expect("something");
+            assert!(m.share(Earth::Potting) == 1.0 && (0.0..=MOST_PERLITE).contains(&m.perlite), "{odd} {m:?}");
+        }
+        assert_eq!(Mix::parse("potting"), None);
     }
 }

@@ -16,6 +16,8 @@ struct Table {
     up: VecDeque<(u32, u8, Vec<u8>)>,
     down: VecDeque<(u32, u8, Vec<u8>)>,
     now: u32,
+    /// Words of the whole house are lost on the way, as long ones are on a bad line.
+    bad: bool,
 }
 
 /// Frames a word takes, a tenth of a second.
@@ -25,7 +27,7 @@ impl Table {
     fn new(many: usize) -> Self {
         let Home { house, light } = home();
         let host = Play::garden_house(house, light);
-        let mut t = Self { house, light, host, hosting: Hosting::default(), guests: Vec::new(), up: VecDeque::new(), down: VecDeque::new(), now: 0 };
+        let mut t = Self { house, light, host, hosting: Hosting::default(), guests: Vec::new(), up: VecDeque::new(), down: VecDeque::new(), now: 0, bad: false };
         for i in 0..many {
             let seat = t.hosting.admit(VERSION, &format!("guest {i}"), 0).expect("room");
             let world = t.hosting.world(seat, "host", &t.host);
@@ -44,11 +46,14 @@ impl Table {
         }
         self.host.step(&host, self.house, self.light, FRAME);
         self.hosting.show(&mut self.host);
+        self.hosting.watch(&self.host, FRAME);
         while self.down.front().is_some_and(|m| m.0 <= self.now) {
             let (_, seat, bytes) = self.down.pop_front().expect("one");
-            let Some(Hears::World(world)) = Hears::read(&bytes) else { panic!() };
-            if let Some((me, play)) = self.guests.iter_mut().find(|g| g.0.seat == seat) {
-                me.hear(world, play, self.house, self.light);
+            let Some((me, play)) = self.guests.iter_mut().find(|g| g.0.seat == seat) else { continue };
+            match Hears::read(&bytes) {
+                Some(Hears::World(world)) => me.hear(world, play, self.house, self.light),
+                Some(Hears::People(people, busy)) => me.see(people, busy, play, self.house, self.light),
+                _ => panic!(),
             }
         }
         for ((me, play), w) in self.guests.iter_mut().zip(wishes) {
@@ -59,7 +64,11 @@ impl Table {
                 self.up.extend(me.say().map(|s| (self.now + AWAY, me.seat, s.write())));
             }
         }
-        if self.now.is_multiple_of(6) {
+        if self.now.is_multiple_of(2) {
+            let people = Hears::People(self.hosting.people("host", &self.host), self.hosting.busy(&self.host)).write();
+            self.down.extend(self.guests.iter().map(|(me, _)| (self.now + AWAY, me.seat, people.clone())));
+        }
+        if self.now.is_multiple_of(6) && !self.bad {
             for (me, _) in &self.guests {
                 self.down.push_back((self.now + AWAY, me.seat, Hears::World(self.hosting.world(me.seat, "host", &self.host)).write()));
             }
@@ -360,7 +369,14 @@ fn everybody_sleeps_when_one_does() {
         let all = everybody(&t);
         let told: Vec<_> = all.iter().map(|p| p.night.and_then(|n| n.tally)).collect();
         assert!(told[0].is_some() && told.iter().all(|x| *x == told[0]), "{told:?}");
-        t.wait(60 * 7);
+        // Everybody goes on when they have read it. Whoever does not press anything stays, and holds up nobody else.
+        let press = Wish { used: true, ..Wish::default() };
+        t.does(1, press, 1);
+        t.wait(70);
+        let all = everybody(&t);
+        assert_eq!(all.iter().map(|p| p.asleep()).collect::<Vec<_>>(), [true, true, false, true]);
+        t.frame(press, &[press; 3]);
+        t.wait(70);
         let all = everybody(&t);
         for (i, p) in all.iter().enumerate() {
             assert!(!p.asleep() && p.dark() == 0.0 && p.time.floor() == 3.0 && p.hour() < 8.0, "{who} {i}");
@@ -387,4 +403,89 @@ fn fires_and_the_story_are_everybodys() {
     t.wait(60);
     assert!(t.host.on == [Fitting::WoodStove] && t.host.tale.step == 1, "{:?}", t.host.tale);
     assert!(t.guests.iter().all(|g| g.1.on == [Fitting::WoodStove] && g.1.tale.step == 1));
+}
+
+/// While anybody fills or waters something, all of them see it fill alike, whoever else is at it, also on a line on
+/// which every word of the whole house is lost.
+#[test]
+fn everybody_sees_a_pot_fill_as_it_is_filled() {
+    use crate::soils::Earth;
+    for bad in [false, true] {
+        let mut t = Table::new(3);
+        t.host.stock = crate::stock::Stock::plenty();
+        t.wait(30);
+        let (id, at) = t.host.pots.iter().find(|p| p.soil == 0.0 && !p.kind.hangs()).map(|p| (p.id, p.at)).expect("an empty pot");
+        let all = |t: &mut Table, act: &mut dyn FnMut(usize, &mut Play)| {
+            act(0, &mut t.host);
+            for (i, g) in t.guests.iter_mut().enumerate() {
+                act(i + 1, &mut g.1);
+            }
+        };
+        let earth = |e: Earth| Earth::ALL.iter().position(|x| *x == e);
+        all(&mut t, &mut |i, p| {
+            look_from(p, (at - Vec3::Z * 1.2).with_y(0.0), at + Vec3::Y * 0.05);
+            p.can = 1.0;
+            // (Two have one soil, and two another.)
+            p.take(Pick { tool: Tool::Soil, kind: earth(if i < 2 { Earth::Potting } else { Earth::Compost }) });
+        });
+        t.bad = bad;
+        let levels = |t: &Table| -> Vec<(f32, f32, f32)> { std::iter::once(&t.host).chain(t.guests.iter().map(|g| &g.1)).map(|p| p.pot(id).map_or((-1.0, 0.0, 0.0), |x| (x.soil, x.wet, x.mix.share(Earth::Compost)))).collect() };
+        // What there is between two of them, at most: as much as comes about while a word is under way.
+        let apart = |all: &[(f32, f32, f32)], much: f32| all.iter().all(|a| (a.0 - all[0].0).abs() < much && (a.1 - all[0].1).abs() < much);
+        let using = Wish { using: true, ..Wish::default() };
+        let idle = Wish::default();
+        // One guest alone, then a guest and the host and another one at once.
+        for (host, guests, frames) in [(idle, [using, idle, idle], 20), (using, [using, using, idle], 12), (idle, [idle, using, idle], 4)] {
+            for _ in 0..frames {
+                let before = levels(&t);
+                t.frame(host, &guests);
+                let now = levels(&t);
+                assert!(apart(&now, 0.45), "{bad} {now:?}");
+                // It never sinks back before anybody's eyes.
+                assert!(before.iter().zip(&now).all(|(a, b)| b.0 > a.0 - 0.02), "{bad} {before:?} {now:?}");
+            }
+        }
+        let watched = levels(&t);
+        assert!(watched[3].0 > 0.15, "who only looks on sees it too: {bad} {watched:?}");
+        t.wait(40);
+        let now = levels(&t);
+        assert!(now[0].0 > 0.5 && apart(&now, 0.01) && now.iter().all(|a| (a.2 - now[0].2).abs() < 0.02), "{bad} {now:?}");
+        // And water, by two at once.
+        all(&mut t, &mut |_, p| p.take(Pick { tool: Tool::Water, kind: Some(0) }));
+        for _ in 0..20 {
+            t.frame(idle, &[using, using, idle]);
+        }
+        let watched = levels(&t);
+        t.wait(40);
+        let now = levels(&t);
+        assert!(watched[3].1 > now[0].1 * 0.2 && now[0].1 > 0.1 && apart(&now, 0.02), "{bad} {watched:?} {now:?}");
+        // What is in the storage room is the same for all, once the whole house was told of again.
+        t.bad = false;
+        t.wait(30);
+        let host = t.host.stock.litres(Earth::Compost);
+        assert!(host < 900.0 && t.guests.iter().all(|g| (g.1.stock.litres(Earth::Compost) - host).abs() < 0.01));
+        t.same();
+    }
+}
+
+/// What is taken up is gone from its place at once for everybody, and there again when it is put down.
+#[test]
+fn what_is_carried_is_in_one_place_only() {
+    let mut t = Table::new(2);
+    t.wait(30);
+    let (id, at) = t.host.pots.iter().find(|p| p.soil == 0.0 && !p.kind.hangs()).map(|p| (p.id, p.at)).expect("a pot");
+    look_from(&mut t.guests[0].1, (at - Vec3::Z * 1.2).with_y(0.0), at + Vec3::Y * 0.05);
+    t.does(0, with(Tool::Hands), 1);
+    t.bad = true;
+    t.does(0, hold(), 1);
+    for _ in 0..40 {
+        t.wait(1);
+        let other = &t.guests[1].1;
+        let held = other.others.iter().filter(|o| o.holds.as_ref().is_some_and(|h| h.id == id)).count();
+        assert_eq!(held + other.pots.iter().filter(|p| p.id == id).count(), 1);
+    }
+    assert!(t.guests[1].1.pot(id).is_none());
+    t.does(0, hold(), 1);
+    t.wait(20);
+    assert!(t.guests.iter().all(|g| g.1.pot(id).is_some_and(|p| p.at.distance(at) < 0.6)));
 }

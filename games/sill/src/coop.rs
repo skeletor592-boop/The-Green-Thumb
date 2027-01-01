@@ -8,7 +8,7 @@ use crate::{
     light::Light,
     plants::{PotKind, Species},
     notices::Kind,
-    play::{Mode, Night, Body, Play, Plant, Pot, Water},
+    play::{Mode, Night, Body, Play, Plant, Pot, Pours, Water},
     shelves::Shelf,
     stock::{List, Parcel, Stock},
 };
@@ -22,7 +22,7 @@ mod wire;
 pub use wire::rounded;
 
 /// Both sides must speak the same. Raise it whenever a message changes.
-pub const VERSION: u16 = 13;
+pub const VERSION: u16 = 14;
 /// With the host.
 pub const MOST_PEOPLE: usize = 4;
 /// Letters of a name.
@@ -99,12 +99,27 @@ pub struct Person {
     pub holds: Option<Pot>,
 }
 
+/// The pots and tanks that somebody is at just now. They are told as often as where everybody is, so that a pot fills
+/// while it is seen to be filled, however large the house is and however much of the rest gets lost on the way.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Busy {
+    /// Which word of the host this is: each has a higher number than the one before.
+    pub number: u32,
+    /// For each guest's seat, the last of their own doings that is in it.
+    pub acks: Vec<(u8, u32)>,
+    pub pots: Vec<Pot>,
+    /// Water systems, and how full each is.
+    pub tanks: Vec<(u32, f32)>,
+}
+
 /// What is said of the speed while the clock stands.
 const STILL: u8 = u8::MAX;
 
 /// The house as it is, for one guest.
 #[derive(Clone, Debug, PartialEq)]
 pub struct World {
+    /// As in [`Busy`]. What comes later than something newer is not heard.
+    pub number: u32,
     /// The last of the guest's own doings that is in it.
     pub ack: u32,
     pub time: f32,
@@ -143,8 +158,8 @@ pub enum Hears {
     Welcome { seat: u8, host: String, world: World },
     No(String),
     World(World),
-    /// Only the people, which is said much more often: they move.
-    People(Vec<Person>),
+    /// Only the people and what they are at, which is said much more often: they move.
+    People(Vec<Person>, Busy),
     /// Something happened in the house.
     News(Kind, String),
 }
@@ -163,6 +178,13 @@ struct Guest {
     ack: u32,
 }
 
+/// Somebody at work: how many things they have done, and for how long what they do is still told of.
+struct AtWork {
+    seat: u8,
+    deeds: u8,
+    left: f32,
+}
+
 /// A guest as the others see them. They turn what they carry, and the rest of it is the house's.
 fn person(g: &Guest, play: &Play) -> Option<Person> {
     let body = g.body.clone()?;
@@ -170,10 +192,21 @@ fn person(g: &Guest, play: &Play) -> Option<Person> {
     Some(Person { seat: g.seat, name: g.name.clone(), body, holds })
 }
 
+/// A pot that was heard of, with the light where it stands: that is known if it stands where it stood.
+fn lit(mut pot: Pot, was: Option<&Pot>, house: &House, light: &Light) -> Pot {
+    match was.filter(|was| was.at == pot.at) {
+        Some(was) => (pot.light, pot.toward) = (was.light, was.toward),
+        None => pot.find_light(house, light),
+    }
+    pot
+}
+
 /// Who is visiting.
 #[derive(Default)]
 pub struct Hosting {
     guests: Vec<Guest>,
+    at_work: Vec<AtWork>,
+    number: u32,
 }
 
 impl Hosting {
@@ -234,9 +267,54 @@ impl Hosting {
         std::iter::once(host).chain(self.guests.iter().filter_map(|g| person(g, play))).collect()
     }
 
+    /// Notices who is at work, a frame at a time, and counts what is said.
+    pub fn watch(&mut self, play: &Play, dt: f32) {
+        /// Seconds that something is told of after it was done: until the whole house has been told of too.
+        const LASTS: f32 = 1.0;
+        self.number = self.number.wrapping_add(1);
+        let own = play.body();
+        let all: Vec<(u8, &Body)> = std::iter::once((0, &own)).chain(self.guests.iter().filter_map(|g| Some((g.seat, g.body.as_ref()?)))).collect();
+        self.at_work.retain(|w| all.iter().any(|a| a.0 == w.seat));
+        for (seat, body) in all {
+            let i = self.at_work.iter().position(|w| w.seat == seat).unwrap_or_else(|| {
+                self.at_work.push(AtWork { seat, deeds: body.deeds, left: 0.0 });
+                self.at_work.len() - 1
+            });
+            let w = &mut self.at_work[i];
+            w.left = if w.deeds != body.deeds || matches!(body.pours, Pours::Water | Pours::Soil) { LASTS } else { w.left - dt };
+            w.deeds = body.deeds;
+        }
+    }
+
+    /// What they are at, as it is now.
+    pub fn busy(&self, play: &Play) -> Busy {
+        /// Metres about the place where somebody works, as far as a hose wets; and the most that is told for each.
+        const ABOUT: f32 = 1.1;
+        const MOST: usize = 10;
+        let own = play.body();
+        let mut busy = Busy { number: self.number, acks: self.guests.iter().map(|g| (g.seat, g.ack)).collect(), ..Busy::default() };
+        for w in self.at_work.iter().filter(|w| w.left > 0.0) {
+            let Some(body) = (if w.seat == 0 { Some(&own) } else { self.guests.iter().find(|g| g.seat == w.seat).and_then(|g| g.body.as_ref()) }) else { continue };
+            let mut near: Vec<(f32, &Pot)> = play.pots.iter().map(|p| (p.at.distance(body.onto), p)).filter(|p| p.0 < ABOUT).collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (_, pot) in near.into_iter().take(MOST) {
+                if busy.pots.iter().all(|p| p.id != pot.id) {
+                    busy.pots.push(pot.clone());
+                }
+            }
+            for s in play.shelves.iter().filter(|s| s.kind.def().tank > 0.0 && s.at.distance(body.onto) < ABOUT * 2.0) {
+                if busy.tanks.len() < MOST && busy.tanks.iter().all(|t| t.0 != s.id) {
+                    busy.tanks.push((s.id, s.tank));
+                }
+            }
+        }
+        busy
+    }
+
     /// The house, as one guest should hear of it.
     pub fn world(&self, seat: u8, own_name: &str, play: &Play) -> World {
         World {
+            number: self.number,
             ack: self.guests.iter().find(|g| g.seat == seat).map_or(0, |g| g.ack),
             time: play.time,
             speed: if play.still { STILL } else { play.speed as u8 },
@@ -262,9 +340,15 @@ pub struct Visiting {
     pub seat: u8,
     seq: u32,
     waiting: Vec<Act>,
+    /// What was said and may not have been heard yet, with the word it was said in.
+    said: Vec<(u32, Act)>,
+    /// The last word of the whole house, and the later ones of single pots and tanks.
+    heard: Option<u32>,
+    /// The last of this player's doings that the host is known to have heard of.
+    acked: u32,
+    later: HashMap<u32, u32>,
     touched: HashMap<u32, u32>,
     lamps_touched: u32,
-    shelves_touched: u32,
     parcels_touched: u32,
     stock_touched: u32,
     /// Carrying was begun or ended with this one.
@@ -278,7 +362,7 @@ impl Visiting {
         // To whichever house the host is in.
         play.arrive(world.people.iter().find(|p| p.seat == 0).map_or(Site::Cabin, |p| Site::at(p.body.feet)));
         play.visit(seat);
-        let mut me = Self { seat, seq: 0, waiting: Vec::new(), touched: HashMap::new(), lamps_touched: 0, shelves_touched: 0, parcels_touched: 0, stock_touched: 0, carried: 0 };
+        let mut me = Self { seat, seq: 0, waiting: Vec::new(), said: Vec::new(), heard: None, acked: 0, later: HashMap::new(), touched: HashMap::new(), lamps_touched: 0, parcels_touched: 0, stock_touched: 0, carried: 0 };
         play.time = world.time;
         me.hear(world, &mut play, house, light);
         (me, play)
@@ -293,9 +377,13 @@ impl Visiting {
             play.sit(seat);
             self.seat = seat;
         }
+        // (The host counts anew if it is another evening.)
+        self.said.clear();
+        self.later.clear();
+        (self.heard, self.acked) = (None, 0);
         let said = if self.waiting.is_empty() { u32::MAX } else { self.seq };
         self.touched.retain(|_, seq| *seq > said);
-        for touched in [&mut self.lamps_touched, &mut self.shelves_touched, &mut self.parcels_touched, &mut self.stock_touched, &mut self.carried] {
+        for touched in [&mut self.lamps_touched, &mut self.parcels_touched, &mut self.stock_touched, &mut self.carried] {
             if *touched <= said {
                 *touched = 0;
             }
@@ -303,8 +391,50 @@ impl Visiting {
         self.hear(world, play, house, light);
     }
 
-    /// Where the others are now.
-    pub fn see(&self, people: Vec<Person>, play: &mut Play) {
+    /// Where the others are now, and what has become of what they are at.
+    pub fn see(&mut self, people: Vec<Person>, busy: Busy, play: &mut Play, house: &House, light: &Light) {
+        self.meet(people, play);
+        if self.heard.is_some_and(|newest| (busy.number.wrapping_sub(newest) as i32) < 0) {
+            return;
+        }
+        self.acks(busy.acks.iter().find(|a| a.0 == self.seat).map_or(0, |a| a.1));
+        for pot in busy.pots {
+            let Some(pot) = self.poured_since(&pot) else { continue };
+            if play.carried.as_ref().is_some_and(|c| c.pot.id == pot.id) {
+                continue;
+            }
+            self.later.insert(pot.id, busy.number);
+            let was = play.pots.iter().position(|p| p.id == pot.id);
+            let pot = lit(pot, was.map(|i| &play.pots[i]), house, light);
+            match was {
+                Some(i) => play.pots[i] = pot,
+                None => play.pots.push(pot),
+            }
+        }
+        for (id, tank) in busy.tanks {
+            if let Some(s) = play.shelves.iter_mut().find(|s| s.id == id) {
+                s.tank = (tank + self.run_since(id)).min(1.0);
+                self.later.insert(id, busy.number);
+            }
+        }
+    }
+
+    /// The host has heard of everything up to that one.
+    fn acks(&mut self, ack: u32) {
+        self.acked = self.acked.max(ack);
+        let acked = self.acked;
+        self.touched.retain(|_, seq| *seq > acked);
+        self.said.retain(|a| a.0 > acked);
+    }
+
+    /// The water this player has run into a tank that the host has not heard of yet.
+    fn run_since(&self, id: u32) -> f32 {
+        self.unheard().filter_map(|a| if let Act::Water { id: to, by } = a && *to == id { Some(by) } else { None }).sum()
+    }
+
+    fn meet(&self, people: Vec<Person>, play: &mut Play) {
+        // What somebody has taken up is not in its old place any more.
+        play.pots.retain(|p| self.touched.contains_key(&p.id) || people.iter().filter(|o| o.seat != self.seat).all(|o| o.holds.as_ref().is_none_or(|h| h.id != p.id)));
         play.others = people.into_iter().filter(|p| p.seat != self.seat).collect();
     }
 
@@ -320,8 +450,6 @@ impl Visiting {
             }
             match act {
                 Act::Lamp(..) | Act::Fitting(..) => self.lamps_touched = next,
-                Act::PutUp(_) | Act::TakeDown { .. } => self.shelves_touched = next,
-                Act::Water { id, .. } if play.shelves.iter().any(|s| s.id == id) => self.shelves_touched = next,
                 Act::Buy(_) | Act::Open { .. } => self.parcels_touched = next,
                 _ => {}
             }
@@ -350,39 +478,95 @@ impl Visiting {
             return None;
         }
         self.seq += 1;
-        Some(Says::Acts { seq: self.seq, acts: std::mem::take(&mut self.waiting) })
+        let acts = std::mem::take(&mut self.waiting);
+        self.said.extend(acts.iter().map(|a| (self.seq, a.clone())));
+        Some(Says::Acts { seq: self.seq, acts })
+    }
+
+    /// What this player did and the host has not heard of yet, the oldest first.
+    fn unheard(&self) -> impl Iterator<Item = &Act> {
+        self.said.iter().map(|a| &a.1).chain(&self.waiting)
+    }
+
+    /// A pot as the host knows it, with what this player has poured into it since. None if they have done something
+    /// else to it, for then it is as they know it.
+    fn poured_since(&self, pot: &Pot) -> Option<Pot> {
+        let (id, mut pot) = (pot.id, pot.clone());
+        for act in self.unheard().filter(|a| a.pot() == Some(id)) {
+            match act {
+                Act::Water { by, .. } => {
+                    pot.pour(*by);
+                }
+                Act::Soil { earth, by, .. } => if let Ok(missing) = pot.takes(*earth) {
+                    pot.fill(*earth, by.min(missing));
+                },
+                _ => return None,
+            }
+        }
+        Some(pot)
     }
 
     /// Takes the house as the host says it is, except for what they do not know about yet.
     pub fn hear(&mut self, mut world: World, play: &mut Play, house: &House, light: &Light) {
+        // (One that was long on its way, and is older than what was heard since.)
+        if self.heard.is_some_and(|newest| (world.number.wrapping_sub(newest) as i32) < 0) || world.ack < self.acked {
+            return;
+        }
+        self.heard = Some(world.number);
+        self.later.retain(|_, number| number.wrapping_sub(world.number) as i32 > 0);
+        self.acks(world.ack);
         let known = |seq: u32| seq <= world.ack;
-        self.touched.retain(|_, seq| *seq > world.ack);
         let mut old: HashMap<u32, Pot> = play.pots.drain(..).map(|p| (p.id, p)).collect();
         for mut pot in std::mem::take(&mut world.pots) {
             if self.touched.contains_key(&pot.id) {
-                // (If it is not there any more, it has just been taken away.)
+                // Several people may be filling it: what the others pour is seen while one pours oneself.
+                match self.poured_since(&pot).filter(|_| old.contains_key(&pot.id)) {
+                    Some(now) => pot = now,
+                    None => {
+                        // (If it is not there any more, it has just been taken away.)
+                        play.pots.extend(old.remove(&pot.id));
+                        continue;
+                    }
+                }
+            } else if self.later.contains_key(&pot.id) {
+                // There has been newer word of this one.
                 play.pots.extend(old.remove(&pot.id));
                 continue;
             }
-            match old.remove(&pot.id).filter(|was| was.at == pot.at) {
-                Some(was) => (pot.light, pot.toward) = (was.light, was.toward),
-                None => pot.find_light(house, light),
-            }
-            play.pots.push(pot);
+            let was = old.remove(&pot.id);
+            play.pots.push(lit(pot, was.as_ref(), house, light));
         }
-        play.pots.extend(old.into_values().filter(|p| self.touched.contains_key(&p.id)));
+        play.pots.extend(old.into_values().filter(|p| self.touched.contains_key(&p.id) || self.later.contains_key(&p.id)));
         if known(self.lamps_touched) {
             (play.lamps, play.on) = (world.lamps, world.on);
         }
-        if known(self.stock_touched) {
+        // (While soil is poured, the rest of what there is stays as it is for everybody.)
+        let only_soil = self.unheard().filter(|a| a.trades()).all(|a| matches!(a, Act::Soil { .. }));
+        if known(self.stock_touched) || only_soil {
+            for act in self.unheard() {
+                if let Act::Soil { id, earth, by } = act && let Some(pot) = play.pots.iter().find(|p| p.id == *id) {
+                    let all = world.stock.litres_of(*earth);
+                    *all = (*all - by * pot.kind.litres()).max(0.0);
+                }
+            }
             // (It goes with the money that was paid for it.)
             (play.stock, play.bought, play.water) = (world.stock, world.bought, world.water);
         }
         play.set_mode(world.mode);
         play.tale.hears(world.tale.0, world.tale.1);
         let mut moved = false;
-        if known(self.shelves_touched) && play.shelves != world.shelves {
-            (play.shelves, moved) = (world.shelves, true);
+        if self.unheard().all(|a| !matches!(a, Act::PutUp(_) | Act::TakeDown { .. })) {
+            for s in world.shelves.iter_mut().filter(|s| s.kind.def().tank > 0.0) {
+                if self.later.contains_key(&s.id) && let Some(own) = play.shelves.iter().find(|own| own.id == s.id) {
+                    s.tank = own.tank;
+                } else {
+                    s.tank = (s.tank + self.run_since(s.id)).min(1.0);
+                }
+            }
+            // (How full a tank is changes nothing in where things are.)
+            let same = |a: &Shelf, b: &Shelf| Shelf { tank: 0.0, ..a.clone() } == Shelf { tank: 0.0, ..b.clone() };
+            moved = play.shelves.len() != world.shelves.len() || play.shelves.iter().zip(&world.shelves).any(|(a, b)| !same(a, b));
+            play.shelves = world.shelves;
         }
         if known(self.parcels_touched) && play.parcels != world.parcels {
             // How long one has been open is counted here as well, more finely.
@@ -417,6 +601,6 @@ impl Visiting {
                 play.tell("SOMEBODY ELSE HAS THAT ONE");
             }
         }
-        self.see(world.people, play);
+        self.meet(world.people, play);
     }
 }

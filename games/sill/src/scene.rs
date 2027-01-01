@@ -168,7 +168,7 @@ struct Drawn {
     turn: f32,
     turning: f32,
     /// Soil, water and mixture it was drawn with, in steps.
-    was_soil: (i32, i32, i32),
+    was_soil: (i32, i32, [i32; crate::soils::SOILS], i32),
     was_plant: Option<Looks>,
     /// Where it stood: its light, and what hangs from it, depend on that.
     at: Vec3,
@@ -624,7 +624,7 @@ fn pots(
         let d = drawn.0.entry(pot.id).or_insert_with(|| {
             let root = commands.spawn((Transform::from_translation(pot.at), Visibility::Inherited, there.here())).id();
             dress(&mut commands, &mut meshes, &kit, light, pot.at, pot.turn, root, plants::pot(pot.kind));
-            Drawn { root, soil: None, plant: None, turn: pot.turn, turning: pot.turn, was_soil: (0, 0, 0), was_plant: None, at: pot.at }
+            Drawn { root, soil: None, plant: None, turn: pot.turn, turning: pot.turn, was_soil: Default::default(), was_plant: None, at: pot.at }
         });
         // A notch at a time, but not in jerks, and the short way round.
         d.turning += ((pot.turn - d.turning + PI).rem_euclid(TAU) - PI) * (1.0 - (-14.0 * time.delta_secs()).exp());
@@ -639,9 +639,9 @@ fn pots(
             commands.entity(d.root).despawn();
             d.root = commands.spawn((Transform::from_translation(pot.at).with_rotation(Quat::from_rotation_y(d.turning)), Visibility::Inherited, there.here())).id();
             dress(&mut commands, &mut meshes, &kit, light, pot.at, d.turn, d.root, plants::pot(pot.kind));
-            (d.soil, d.plant, d.was_soil, d.was_plant) = (None, None, (0, 0, 0), None);
+            (d.soil, d.plant, d.was_soil, d.was_plant) = (None, None, Default::default(), None);
         }
-        let soil = ((pot.soil * 24.0).ceil() as i32, (pot.wet.min(1.0) * 12.0).round() as i32, pot.mix.earth as i32 * 100 + (pot.mix.perlite * 50.0).round() as i32);
+        let soil = ((pot.soil * 24.0).ceil() as i32, (pot.wet.min(1.0) * 12.0).round() as i32, pot.mix.soils().map(|x| (x * 20.0).round() as i32), (pot.mix.perlite * 50.0).round() as i32);
         if d.was_soil != soil {
             d.was_soil = soil;
             if let Some(old) = d.soil.take() {
@@ -959,21 +959,21 @@ fn picture(
     mut maps: ResMut<DirectionalLightShadowMap>,
     mut last: Local<Option<crate::settings::Look>>,
 ) {
-    let now = game.settings.picture;
-    if *last == Some(now) {
+    let now = &game.settings.picture;
+    if last.as_ref() == Some(now) {
         return;
     }
-    let was = last.replace(now);
+    let was = last.replace(now.clone());
     if maps.size != now.shadows.size() {
         maps.size = now.shadows.size();
     }
     for (e, mut bloom) in &mut eyes {
         bloom.intensity = if now.glow { GLOW } else { 0.0 };
         let mut eye = commands.entity(e);
-        if was.is_none_or(|w| w.corners != now.corners) {
+        if was.as_ref().is_none_or(|w| w.corners != now.corners) {
             if now.corners { eye.insert(corners()); } else { eye.remove::<ScreenSpaceAmbientOcclusion>(); }
         }
-        if was.is_none_or(|w| w.edges != now.edges) {
+        if was.as_ref().is_none_or(|w| w.edges != now.edges) {
             if now.edges { eye.insert(Fxaa::default()); } else { eye.remove::<Fxaa>(); }
         }
     }

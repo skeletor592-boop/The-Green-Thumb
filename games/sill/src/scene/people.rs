@@ -85,7 +85,7 @@ impl Figure {
         self.yaw += ((yaw - self.yaw + PI).rem_euclid(TAU) - PI) * soon;
         self.pitch += (if b.typing { -0.15 } else { b.pitch } - self.pitch) * soon;
         self.seated += (b.typing as u8 as f32 - self.seated) * part(7.0);
-        let pace = if dt > 0.0 { (was.distance(self.feet) / dt).min(4.0) } else { 0.0 };
+        let pace = if dt > 0.0 { (was.with_y(0.0).distance(self.feet.with_y(0.0)) / dt).min(4.0) } else { 0.0 };
         self.pace += (pace - self.pace) * soon;
         self.stride += self.pace * dt * 5.2;
         self.since += dt;

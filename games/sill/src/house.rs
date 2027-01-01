@@ -1047,10 +1047,12 @@ impl House {
         self.beds.push((v(w, 0.1, HEAD), v(e, 0.76, foot)));
         self.cushion(v(w + 0.05, 0.34, 1.1), v(e - 0.05, 0.57, foot), blanket, Look::Cloth, 0.06, Is::Solid);
         // (Close together in a wide bed, and never over its edge in a narrow one.)
+        // They rest against the headboard, and slope down toward the foot.
+        const LEANS: f32 = 0.3;
         let each = ((e - w - 0.2) / pillows as f32).min(0.85);
         for i in 0..pillows {
             let s = self.of(Look::Cloth);
-            s.stand = Stand::turned(v((w + e) * 0.5 + (i as f32 - (pillows - 1) as f32 * 0.5) * each, 0.62, HEAD + 0.38), 0.0, -0.3);
+            s.stand = Stand::turned(v((w + e) * 0.5 + (i as f32 - (pillows - 1) as f32 * 0.5) * each, 0.62, HEAD + 0.38), 0.0, LEANS);
             s.block(v(-0.33, -0.07, -0.2), v(0.33, 0.07, 0.2), hex(WHITE), 0.068, true);
             s.stand = Stand::HERE;
         }

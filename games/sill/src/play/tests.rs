@@ -17,7 +17,7 @@ fn go(p: &mut Play, w: Wish, frames: usize) {
 fn with(tool: Tool) -> Wish {
     Wish { pick: Some(Pick { tool, kind: None }), ..Default::default() }
 }
-const HOLD: Wish = Wish { using: true, used: true, turn: Vec2::ZERO, walk: Vec2::ZERO, hurry: false, crouch: false, pick: None, to_box: None, keep: None, kind_by: 0, snap: false, rotate: false, harvest: false, remove: false, undo: false, lamp: false, faster: false };
+const HOLD: Wish = Wish { using: true, used: true, turn: Vec2::ZERO, walk: Vec2::ZERO, hurry: false, crouch: false, jump: false, pick: None, to_box: None, keep: None, kind_by: 0, snap: false, rotate: false, harvest: false, remove: false, undo: false, lamp: false, faster: false };
 
 #[test]
 fn from_an_empty_table_to_ripe_tomatoes() {
@@ -353,16 +353,24 @@ fn soils_differ() {
     pour(&mut p, Earth::Perlite, 20);
     assert_eq!(p.pots[empty].mix.perlite, 0.0, "{}", p.hint);
     pour(&mut p, Earth::Cactus, 20);
-    pour(&mut p, Earth::Compost, 60);
-    let pot = &p.pots[empty];
-    assert!(pot.mix.earth == Earth::Cactus && pot.soil > 0.1 && pot.soil < 0.9, "{}", p.hint);
+    // A second soil goes on top, and not for one that was there already until the button is pressed again.
+    pour(&mut p, Earth::Compost, 5);
+    let (share, soil) = (p.pots[empty].mix.share(Earth::Compost), p.pots[empty].soil);
+    assert!(share > 0.1 && share < 0.5 && soil > 0.1 && soil < 0.9, "{share} {soil} {}", p.hint);
+    pour(&mut p, Earth::Cactus, 1);
+    go(&mut p, Wish { using: true, ..Default::default() }, 120);
+    let share = p.pots[empty].mix.share(Earth::Compost);
+    assert!(p.pots[empty].soil == 1.0 && share > 0.02 && p.hint.contains("MIX IN"), "{share} {}", p.hint);
+    // Then the rest of it is mixed out, little by little.
+    go(&mut p, HOLD, 3);
+    assert!(p.pots[empty].mix.share(Earth::Compost) < share);
     pour(&mut p, Earth::Cactus, 120);
+    assert!(p.hint.contains("FULL OF CACTUS MIX"), "{}", p.hint);
     pour(&mut p, Earth::Perlite, 120);
     let pot = p.pots[empty].clone();
-    assert!(pot.soil == 1.0 && pot.mix == Mix { earth: Earth::Cactus, perlite: MOST_PERLITE });
-    assert!((900.0 - p.stock.litres(Earth::Cactus) - pot.kind.litres()).abs() < 0.01);
+    assert!(pot.soil == 1.0 && pot.mix.share(Earth::Cactus) > 0.97 && pot.mix.perlite == MOST_PERLITE, "{:?}", pot.mix);
     let back = Play::load(&p.save(), h, l).expect("a house");
-    assert_eq!((back.pots[empty].mix, back.stock.clone()), (pot.mix, p.stock.clone()));
+    assert!(Earth::ALL.iter().all(|e| (back.pots[empty].mix.share(*e) - pot.mix.share(*e)).abs() < 1e-5) && back.stock == p.stock);
     // Side by side: how damp each is after two days, and how far what grows in it has come.
     let mut after = |mix: Mix| {
         p.pots.truncate(1);
@@ -375,7 +383,7 @@ fn soils_differ() {
         }
         (p.pots[0].wet, p.pots[0].plant.as_ref().expect("it").age)
     };
-    let of = |earth, perlite| Mix { earth, perlite };
+    let of = Mix::of;
     let [plain, cactus, compost, coir, airy] = [of(Earth::Potting, 0.0), of(Earth::Cactus, 0.0), of(Earth::Compost, 0.0), of(Earth::Coir, 0.0), of(Earth::Potting, 0.4)].map(&mut after);
     assert!(cactus.0 < plain.0 && coir.0 > plain.0 && airy.0 < plain.0, "{plain:?} {cactus:?} {coir:?} {airy:?}");
     assert!(compost.1 > plain.1 * 1.05 && airy.1 > plain.1);
@@ -583,7 +591,8 @@ fn the_bed_is_for_sleeping_till_morning() {
     let mut darkest = 0.0f32;
     for _ in 0..60 * 10 {
         let was = p.time;
-        go(&mut p, Wish { walk: Vec2::Y, ..Default::default() }, 1);
+        // (A press while it is still getting dark does nothing.)
+        go(&mut p, Wish { walk: Vec2::Y, used: true, ..Default::default() }, 1);
         darkest = darkest.max(p.dark());
         assert!(p.time - was < 0.01 || p.dark() > 0.99);
         if !p.asleep() {
@@ -622,7 +631,10 @@ fn a_night_tells_of_the_day() {
     let t = night.tally.expect("an account");
     assert!((t.earned, t.harvests, t.sown) == (30, 2, 0) && t.spent >= 12 && (t.litres - 4.5).abs() < 0.01, "{t:?}");
     assert!((t.since - 3.375).abs() < 0.01 && night.told() == 1.0 && p.tally.earned == 0);
-    // Whoever is alone need not wait to the end.
+    // It stays for as long as nothing is pressed, and time with it.
+    let time = p.time;
+    go(&mut p, Wish::default(), 60 * 60);
+    assert!(p.asleep() && p.night.is_some_and(|n| n.told() == 1.0) && p.time == time);
     go(&mut p, HOLD, 1);
     go(&mut p, Wish::default(), 65);
     assert!(!p.asleep());
@@ -1037,7 +1049,9 @@ fn time_stops_for_whoever_stays_up() {
         go(&mut p, Wish::default(), 60 * 5);
         assert!(p.time == time && ages(&p) == old && said(&p) == 1);
         p.go_to_bed(0, p.feet);
-        go(&mut p, Wish::default(), 60 * 12);
+        go(&mut p, Wish::default(), 60 * 3);
+        go(&mut p, HOLD, 1);
+        go(&mut p, Wish::default(), 60 * 2);
         assert!(!p.up_all_night() && p.hour() > 7.0 && p.time.floor() == day, "{}", p.time);
     }
 }
@@ -1352,7 +1366,7 @@ fn a_pot_that_is_too_wet_gets_fresh_soil() {
     let needs = p.pot(id).map_or(0.0, Pot::renews);
     hands(&mut p);
     let pot = p.pot(id).expect("it");
-    assert!(!pot.soggy() && (DRY..SWAMP).contains(&pot.wet) && pot.mix.earth == Earth::Compost, "{} {}", pot.wet, p.hint);
+    assert!(!pot.soggy() && (DRY..SWAMP).contains(&pot.wet) && pot.mix == crate::soils::Mix::of(Earth::Compost, 0.0), "{} {}", pot.wet, p.hint);
     assert!((p.stock.litres(Earth::Compost) - (10.0 - needs)).abs() < 1e-3, "and only once");
     assert!(age(&p).zip(was).is_some_and(|(now, was)| (now - was).abs() < 0.01));
     // The same from a friend's seat; and not if it does not need it.
@@ -1361,4 +1375,63 @@ fn a_pot_that_is_too_wet_gets_fresh_soil() {
         p.done_by(1, crate::coop::Act::Renew { id, earth: Earth::Compost }, h, l);
     }
     assert!(!p.pots[0].soggy() && (p.stock.litres(Earth::Compost) - (10.0 - needs * 2.0)).abs() < 1e-3);
+}
+
+/// A jump goes up and comes down where it began, and not through what is over one's head or in the way.
+#[test]
+fn whoever_jumps_comes_down_again() {
+    let (h, l) = world();
+    for (site, feet) in [(Site::House, Play::garden_house(h, l).feet), (Site::Cabin, Play::new(h, l).feet)] {
+        let mut p = if site == Site::House { Play::garden_house(h, l) } else { Play::new(h, l) };
+        p.feet = feet.with_y(h.ground(feet));
+        // (Whatever they stand too close to makes room first.)
+        go(&mut p, Wish::default(), 5);
+        let from = p.feet;
+        let mut top = 0.0_f32;
+        go(&mut p, Wish { jump: true, ..Default::default() }, 1);
+        for _ in 0..60 {
+            // (Pressed again in the air it does nothing.)
+            let again = top > 0.2 && p.feet.y > from.y + 0.2;
+            go(&mut p, Wish { jump: again, ..Default::default() }, 1);
+            top = top.max(p.feet.y - from.y);
+            assert!(p.feet.y >= from.y && p.cast(h, p.eye(), Vec3::Y, 0.05).is_none());
+        }
+        assert!((0.3..0.55).contains(&top) && p.feet.distance(from) < 1e-4, "{site:?} {top} {}", p.feet);
+    }
+    // Run at a wall, and jumping all the time, nobody gets through it or onto anything.
+    let mut p = Play::garden_house(h, l);
+    for i in 0..1500 {
+        p.yaw = i as f32 * 0.004;
+        go(&mut p, Wish { jump: true, hurry: true, walk: Vec2::Y, ..Default::default() }, 1);
+        assert!(h.solids.iter().all(|s| s.flat || s.hi.y < p.feet.y + STEP || s.lo.y > p.feet.y + HEAD || push_out(Vec2::new(p.feet.x, p.feet.z), BODY - 0.05, s.lo, s.hi).is_none()), "{i} {}", p.feet);
+    }
+}
+
+/// What stands by a fire dries sooner: the nearer the sooner, and only while it burns.
+#[test]
+fn a_fire_dries_what_stands_near_it() {
+    let (h, l) = world();
+    let mut p = Play::new(h, l);
+    let fire = Fitting::WoodStove.at().with_y(0.0);
+    let mut stand = |away: f32| {
+        let pot = Pot { soil: 1.0, wet: 0.9, light: 0.5, plant: Some(Plant::new(Species::Basil, 0.5, 1)), ..p.fresh(PotKind::Terracotta, fire + Vec3::X * away) };
+        let id = pot.id;
+        p.pots.push(pot);
+        id
+    };
+    let [by, near, far] = [0.8, 1.6, 4.0].map(&mut stand);
+    let dried = |p: &mut Play| {
+        for pot in &mut p.pots {
+            pot.wet = 0.9;
+        }
+        p.grow(0.2);
+        [by, near, far].map(|id| 0.9 - p.pot(id).expect("it").wet)
+    };
+    p.on.clear();
+    let cold = dried(&mut p);
+    assert!((cold[0] - cold[2]).abs() < 1e-5 && p.pot(by).is_some_and(|x| p.wrong_with(x).is_empty()));
+    p.on.push(Fitting::WoodStove);
+    let warm = dried(&mut p);
+    assert!(warm[0] > cold[0] * 2.5 && warm[1] > cold[1] * 1.2 && warm[0] > warm[1] && warm[2] < cold[2] * 1.1, "{cold:?} {warm:?}");
+    assert!(p.pot(by).is_some_and(|x| p.wrong_with(x).iter().any(|t| t.contains("FIRE"))));
 }

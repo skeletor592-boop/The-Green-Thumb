@@ -104,7 +104,7 @@ fn a_visit_leaves_the_own_house_alone() {
     let mut g = game();
     let home = home();
     (g.begun, g.play.time) = (true, 7.5);
-    let world = World { ack: 0, time: 3.25, speed: 0, lamps: Vec::new(), on: Vec::new(), mode: Mode::Story, tale: (8, 0), bought: Default::default(), water: Default::default(), harvests: 2, pots: Vec::new(), people: Vec::new(), night: None, parcels: Vec::new(), shelves: Vec::new(), stock: crate::stock::Stock::starter() };
+    let world = World { number: 0, ack: 0, time: 3.25, speed: 0, lamps: Vec::new(), on: Vec::new(), mode: Mode::Story, tale: (8, 0), bought: Default::default(), water: Default::default(), harvests: 2, pots: Vec::new(), people: Vec::new(), night: None, parcels: Vec::new(), shelves: Vec::new(), stock: crate::stock::Stock::starter() };
     g.visit(1, world, home);
     // (What their friend has read long ago is no news.)
     assert!(g.play.tale.step == 8 && !g.play.tale.unread);
@@ -333,4 +333,24 @@ fn one_dresses_as_one_likes() {
     }
     g.back();
     assert!(g.page == Page::Main && g.rows()[g.row] == Row::Open(Page::Character));
+}
+
+/// Every monitor is in the list by its place and size, and the one that was chosen is known again.
+#[test]
+fn a_monitor_can_be_chosen() {
+    use crate::settings::Screen;
+    let mut g = game();
+    g.page = Page::Graphics;
+    let screen = |id: &str, size, main| Screen { id: id.into(), size, main };
+    g.screens = vec![screen("LEFT", (1920, 1080), false), screen("MIDDLE", (2560, 1440), true)];
+    assert_eq!(g.picks(Row::Monitor), Some((vec!["AUTOMATIC".into(), "1: 1920 X 1080".into(), "2: 2560 X 1440 (MAIN)".into()], 0)));
+    g.drop = Some((Row::Monitor, 1));
+    g.pick(1);
+    assert!(g.settings.picture.monitor == "LEFT" && g.picks(Row::Monitor).is_some_and(|p| p.1 == 1));
+    // It was unplugged: the game is shown wherever there is a place, and remembers it.
+    g.screens.remove(0);
+    assert!(g.settings.picture.monitor == "LEFT" && g.picks(Row::Monitor).is_some_and(|p| p.1 == 0));
+    g.drop = Some((Row::Monitor, 0));
+    g.pick(0);
+    assert!(g.settings.picture.monitor.is_empty());
 }

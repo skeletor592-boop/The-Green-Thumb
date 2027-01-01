@@ -30,6 +30,8 @@ pub const STRICT: &str = "THE CODE WORKS, BUT YOUR ROUTER IS STRICT. IF A FRIEND
 const HOUSE_EVERY: f32 = 0.12;
 /// Up to so many pots it is said as often as that.
 const MANY_POTS: f32 = 250.0;
+/// How often it is said again and again until it was heard.
+const SURE_EVERY: f32 = 1.5;
 const PEOPLE_EVERY: f32 = 1.0 / 30.0;
 const SELF_EVERY: f32 = 1.0 / 30.0;
 const LOOK_EVERY: f32 = 3.0;
@@ -77,6 +79,8 @@ struct Hosted {
     seats: Vec<(PeerId, u8)>,
     door_step: Vec<(PeerId, Instant)>,
     clock: f32,
+    /// Since the house was told so that it surely arrives.
+    sure_clock: f32,
     people_clock: f32,
     /// How many there were, and who could find the house, when it was last said.
     said: (usize, Reach),
@@ -137,7 +141,7 @@ fn open(online: bool, code: &str) -> std::io::Result<Hosted> {
         let port = host.local_addr()?.port();
         (Door::Local(Box::new(host)), port)
     };
-    Ok(Hosted { door, port, beacon: Beacon::bind_for(GAME), hosting: Hosting::default(), seats: Vec::new(), door_step: Vec::new(), clock: 0.0, people_clock: 0.0, said: (0, Reach::Near) })
+    Ok(Hosted { door, port, beacon: Beacon::bind_for(GAME), hosting: Hosting::default(), seats: Vec::new(), door_step: Vec::new(), clock: 0.0, sure_clock: 0.0, people_clock: 0.0, said: (0, Reach::Near) })
 }
 
 /// Whether what was typed can lead anywhere: a code, an invitation, or an address.
@@ -336,21 +340,28 @@ fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
             h.door.host().send(*peer, &Hears::News(kind, line.clone()).write());
         }
     }
+    h.hosting.watch(&game.play, dt);
     h.clock += dt;
+    h.sure_clock += dt;
     // (A house full of plants is a long message: then it is said less often, for the sake of slow lines.)
     let every = HOUSE_EVERY * (game.play.pots.len() as f32 / MANY_POTS).max(1.0);
     if h.clock > every {
         h.clock = 0.0;
+        // Now and then it is said so that it surely arrives: of a long message some part is soon lost on a bad line.
+        let sure = h.sure_clock > SURE_EVERY;
+        if sure {
+            h.sure_clock = 0.0;
+        }
         for (peer, seat) in &h.seats {
             let world = Hears::World(h.hosting.world(*seat, &game.shared.name, &game.play));
-            h.door.host().send_latest(*peer, &world.write());
+            if sure { h.door.host().send(*peer, &world.write()) } else { h.door.host().send_latest(*peer, &world.write()) }
         }
     }
     h.people_clock += dt;
     if h.people_clock > PEOPLE_EVERY {
         // (What is over counts for the next, or it would be as often as frames happen to fall.)
         h.people_clock = (h.people_clock - PEOPLE_EVERY).min(PEOPLE_EVERY);
-        let people = Hears::People(h.hosting.people(&game.shared.name, &game.play)).write();
+        let people = Hears::People(h.hosting.people(&game.shared.name, &game.play), h.hosting.busy(&game.play)).write();
         for (peer, _) in &h.seats {
             h.door.host().send_latest(*peer, &people);
         }
@@ -467,7 +478,7 @@ fn hears(way: &mut Way, me: &mut Visiting, game: &mut Game, home: &Home) -> bool
         match event {
             ClientEvent::Message(words) => match Hears::read(&words) {
                 Some(Hears::World(world)) => me.hear(world, &mut game.play, &home.house, &home.light),
-                Some(Hears::People(people)) => me.see(people, &mut game.play),
+                Some(Hears::People(people, busy)) => me.see(people, busy, &mut game.play, &home.house, &home.light),
                 Some(Hears::News(kind, news)) => game.play.noted(kind, &news),
                 _ => {}
             },

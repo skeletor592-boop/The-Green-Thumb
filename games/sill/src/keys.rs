@@ -12,6 +12,7 @@ pub enum Do {
     Right,
     Hurry,
     Crouch,
+    Jump,
     Use,
     Harvest,
     Remove,
@@ -66,6 +67,7 @@ impl Do {
             Do::Right => ("right", "WALK RIGHT", [key(K::KeyD), key(K::ArrowRight)], None),
             Do::Hurry => ("hurry", "HURRY", [key(K::ShiftLeft), None], Some(B::LeftThumb)),
             Do::Crouch => ("crouch", "CROUCH", [key(K::KeyC), key(K::ControlLeft)], Some(B::RightThumb)),
+            Do::Jump => ("jump", "JUMP", [key(K::Space), None], Some(B::LeftTrigger2)),
             Do::Use => ("use", "USE TOOL", [Some(Bind::Mouse(MouseButton::Left)), key(K::KeyE)], Some(B::RightTrigger2)),
             Do::Harvest => ("harvest", "HARVEST", [key(K::KeyH), None], Some(B::West)),
             Do::Remove => ("remove", "REMOVE", [key(K::KeyX), None], Some(B::North)),
@@ -88,7 +90,7 @@ impl Do {
 
 impl Action for Do {
     const ALL: &'static [Self] = &[
-        Do::Forward, Do::Back, Do::Left, Do::Right, Do::Hurry, Do::Crouch, Do::Use, Do::Harvest, Do::Remove, Do::Undo,
+        Do::Forward, Do::Back, Do::Left, Do::Right, Do::Hurry, Do::Crouch, Do::Jump, Do::Use, Do::Harvest, Do::Remove, Do::Undo,
         Do::Box(0), Do::Box(1), Do::Box(2), Do::Box(3), Do::Box(4), Do::Box(5), Do::Box(6), Do::Box(7), Do::Box(8), Do::Box(9),
         Do::Guide, Do::Notices, Do::Choose, Do::NextKind, Do::LastKind, Do::Snap, Do::Rotate, Do::Lamp, Do::Faster,
     ];

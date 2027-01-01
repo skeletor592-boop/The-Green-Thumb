@@ -293,8 +293,8 @@ pub fn soil(kind: PotKind, full: f32, wet: f32, mix_of: Mix, seed: u32) -> Shape
     const SPOKES: u32 = 30;
     let (high, dark) = (kind.soil_height(full), mix(1.0, 0.36, wet.clamp(0.0, 1.0)));
     let (wide, bend) = (kind.inside(high), seed as f32);
-    let earth = mix_of.earth.def();
-    let brown = hex(earth.colour) * dark;
+    let soils = || crate::soils::Earth::ALL.iter().zip(mix_of.soils()).map(|(e, part)| (e.def(), part));
+    let brown = soils().map(|(e, part)| hex(e.colour) * part).sum::<Vec3>() * dark;
     let height = |x: f32, z: f32| {
         let q = x.hypot(z) / wide;
         // In a bed it is a small heap that runs out into the earth around it.
@@ -322,13 +322,16 @@ pub fn soil(kind: PotKind, full: f32, wet: f32, mix_of: Mix, seed: u32) -> Shape
     }
     let mut dice = Dice::new(seed + 5);
     // Crumbs of its own, its grains, and white ones of perlite.
-    const CRUMBS: u32 = 20;
+    const CRUMBS: usize = 20;
     const WHITE: f32 = 190.0;
-    let white = (mix_of.perlite * WHITE) as u32;
-    for i in 0..CRUMBS + earth.grains + white {
+    let white = (mix_of.perlite * WHITE) as usize;
+    // (Of each soil as many grains as there is of it.)
+    let grains = soils().flat_map(|(e, part)| std::iter::repeat_n(hex(e.grain) * dark, (e.grains as f32 * part).round() as usize));
+    let colours = std::iter::repeat_n(brown, CRUMBS).chain(grains).chain(std::iter::repeat_n(hex(0xf4f2ec) * mix(1.0, dark, 0.3), white));
+    for colour in colours {
         let (a, q, k) = (dice.roll() * TAU, dice.roll().sqrt() * wide * 0.9, dice.roll());
         let (x, z) = (a.cos() * q, a.sin() * q);
-        s.ball(Vec3::new(x, height(x, z), z), 0.0012 + k * k * 0.0042, if i < CRUMBS { brown } else if i < CRUMBS + earth.grains { hex(earth.grain) * dark } else { hex(0xf4f2ec) * mix(1.0, dark, 0.3) }, 7, 0.7);
+        s.ball(Vec3::new(x, height(x, z), z), 0.0012 + k * k * 0.0042, colour, 7, 0.7);
     }
     s
 }

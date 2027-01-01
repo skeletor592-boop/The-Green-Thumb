@@ -16,7 +16,7 @@ use crate::{
     menu::{Page, Row},
     net,
     play::{Heard, Mode, Play, Thing, Wish},
-    settings::Settings,
+    settings::{Screen, Settings},
     shots, trailer,
     stock::List,
 };
@@ -100,6 +100,8 @@ pub struct Game {
     pub speakers: Vec<String>,
     /// The whole screen, or a window. (Each start begins with the whole screen.)
     pub full: bool,
+    /// The monitors that are plugged in, from left to right.
+    pub screens: Vec<Screen>,
     /// What the monitor can show, the largest first: that is its own.
     pub sizes: Vec<(u32, u32)>,
     /// The row whose list is open, and what is chosen in it.
@@ -228,6 +230,7 @@ impl Game {
             songs: Vec::new(),
             speakers: Vec::new(),
             full: true,
+            screens: Vec::new(),
             sizes: Vec::new(),
             drop: None,
             slid: false,

@@ -27,6 +27,7 @@ cargo run --release -p sill
 | Sleep till morning, from 16:00 on | look at the bed in the bedroom, left click | the same with RT |
 | In the shop and the bag: put it in order by type (again for the next type: trees first, shrubs first and so on), name, price, what you have, days to grow or the light it likes | click on the buttons, or R | X |
 | In the bag: the same | click on the buttons, or R | LT |
+| Jump | Space | LT |
 | Crouch, hurry | C, Shift | right stick, left stick |
 | Menu | Escape | Start |
 
@@ -55,7 +56,8 @@ Friends see and hear them, and they stay on until somebody turns them off.
 
 **Nights** (`play/night.rs`, `face/report.rs`): from 16:00 on one can sleep till 7:00, and reads in the dark what was done
 since the last night. Whoever stays up gets to 5:00: then time stops, nothing grows, and a notification says so, until they
-sleep. The clock counts 24 hours, or AM and PM (UI SETTINGS).
+sleep. The page stays until you press any key or button, and the new day waits for that too; with friends each reads for
+themselves, and the day goes on with the host. The clock counts 24 hours, or AM and PM (UI SETTINGS).
 
 **Water** (`play/water.rs`, `scene/water.rs`): the garden hose is on the computer under WATER, $25. Once its
 parcel is open it hangs on every spigot outside, joined to the tap (`scene/spigot.rs`): cans are filled with it there, and
@@ -74,8 +76,11 @@ after a few seconds, and comes back when there is something new to say. The **ba
 you needs. ALL has everything there is; the other pages also show what you do not have, faint and red, with NONE. That cannot be chosen.
 
 **Soils** (`soils.rs`): potting soil suits everything, cactus mix dries quickly, rich compost makes plants grow
-faster, coconut coir stays damp. They do not mix with each other, but perlite can go into any of them, up to
-two fifths: it lets water through and air to the roots. **Cans** (`cans.rs`) differ in what they hold, how
+faster, coconut coir stays damp. They can be mixed: fill a pot partly with one and the rest with another, or click
+again on a full pot to work another soil into it. A mix does a bit of what each of its soils does. Perlite can go into any, up to
+two fifths: it lets water through and air to the roots. Looking at a plant tells every soil on a line of its own, then
+what it was fed (green) and treated with (purple). Exotic plants have their names in gold.
+**Fire** dries: what stands within two and a half metres of one that burns gets dry up to four times as fast. **Cans** (`cans.rs`) differ in what they hold, how
 fast they pour and how wide; each keeps its own water, and one of a kind is enough for the house.
 
 **Trees** begin in a pot like everything else, but a pot only holds them until they are saplings (a little under
@@ -124,7 +129,7 @@ boxes fade away, stay or are off, whether the list of controls is at the left, a
 told in litres and centimetres or in gallons, quarts and inches (`units.rs`). The intro at the start is turned off there too.
 Pages that fill the screen, as the menu and the shop, only get smaller, never larger than it.
 
-It starts on the whole screen. **RESOLUTION** lists what the monitor can show in its own shape, and the usual smaller sizes; the
+It starts on the whole screen. **MONITOR** in the graphics settings says on which one, if there are several. **RESOLUTION** lists what the monitor can show in its own shape, and the usual smaller sizes; the
 house is drawn at that size and fills the screen, while the words stay sharp.
 
 A loading screen comes first: all shaders are made behind it (`scene/ready.rs`), so that nothing stutters later.
@@ -209,6 +214,8 @@ A guest's own house waits for them untouched.
 * A line that breaks mends itself: the guest stays in the house, keeps their seat and what they did meanwhile.
 * **HOST ON LOCAL NETWORK** asks nobody outside. Others on the network see the game listed on the page.
 * Everybody sees what the others do: pouring, filling the can, sowing, carrying, typing. Money and storage are shared.
+  A pot or tank that somebody fills is told of thirty times a second (`coop.rs`, `Busy`), so it fills for everybody while it is
+  poured into, also if several pour into the same one. The names of friends are seen through walls.
 * Everybody needs the same version. Only the host can speed up time. Anybody can go to bed:
   then everybody sleeps, reads what was done since the last night, and gets up beside that bed (`play/night.rs`).
 

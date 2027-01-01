@@ -55,8 +55,8 @@ impl Step {
         let used = key(Do::Use);
         match self {
             Step::Look => format!("MOVE {} TO LOOK AROUND THE HOUSE.", if pad { "THE RIGHT STICK" } else { "THE MOUSE" }),
-            Step::Walk if pad => format!("WALK WITH THE LEFT STICK. PRESS {} TO HURRY.", key(Do::Hurry)),
-            Step::Walk => format!("WALK WITH {} {} {} {}. HOLD {} TO HURRY.", key(Do::Forward), key(Do::Left), key(Do::Back), key(Do::Right), key(Do::Hurry)),
+            Step::Walk if pad => format!("WALK WITH THE LEFT STICK. PRESS {} TO HURRY AND {} TO JUMP.", key(Do::Hurry), key(Do::Jump)),
+            Step::Walk => format!("WALK WITH {} {} {} {}. HOLD {} TO HURRY, AND PRESS {} TO JUMP.", key(Do::Forward), key(Do::Left), key(Do::Back), key(Do::Right), key(Do::Hurry), key(Do::Jump)),
             Step::Place => format!("{}, THEN ONE YOU LIKE. LOOK AT A TABLE, A SHELF OR THE FLOOR AND PRESS {used}. GREEN MEANS THAT IT FITS.", tool("POTS")),
             Step::Fill => format!("{}. LOOK AT THE POT AND HOLD {used} UNTIL IT IS FULL.", tool("SOIL, THEN A KIND")),
             Step::Sow => format!("{}, THEN A PLANT. EACH SAYS WHAT LIGHT IT LIKES. LOOK AT THE POT AND PRESS {used}. IT STAYS IN A BOX BELOW, AND {kinds} GOES ALONG THE BOXES.", tool("SEEDS")),

@@ -240,7 +240,8 @@ pub fn scroll(
         }
     }
     for mut shown in &mut rails {
-        shown.set_if_neq(if all > many { Visibility::Inherited } else { Visibility::Hidden });
+        // (Labels about a picture are all seen at once: there is nothing to move.)
+        shown.set_if_neq(if all > many && !game.page.pictured() { Visibility::Inherited } else { Visibility::Hidden });
     }
     let share = |n: usize| Val::Percent(n as f32 / all.max(1) as f32 * 100.0);
     for mut node in &mut thumbs {

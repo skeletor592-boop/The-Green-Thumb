@@ -6,7 +6,7 @@ use crate::{
     asks::{Asks, Button, Target},
     cans::CanKind,
     files::Save,
-    soils::Earth,
+    soils::{Earth, Mix},
     books::{Book, By, Reading},
     ails::{Ail, Cure, Guard, Sick},
     foods::{Fed, Food},
@@ -223,6 +223,24 @@ const SCENES: &[Scene] = &[
     ("bath", |g| { lights(g, 14.0, Fitting::Bath); g.play.bath = 0.5; look_from(&mut g.play, v(6.6, 0.0, 1.7), v(5.5, 0.35, 0.7)); }, false),
     ("fridge", |g| { lights(g, 19.0, Fitting::Fridge); look_from(&mut g.play, v(11.9, 0.0, 7.7), v(12.4, 0.95, 9.4)); }, false),
     ("fridge_shut", |g| { lights(g, 13.0, Fitting::Bath); look_from(&mut g.play, v(11.9, 0.0, 7.7), v(12.4, 0.95, 9.4)); }, false),
+    ("card_mixed", |g| {
+        // An exotic plant in two soils, with everything that can be given to it; and a friend behind the wall.
+        grown_house(g);
+        let pot = &mut g.play.pots[2];
+        pot.mix = Mix::with([0.5, 0.0, 0.3, 0.2], 0.2);
+        pot.plant = Some(Plant::new(Species::VenusFlytrap, 0.8, 3));
+        pot.fed = Some(Fed::new(Food::Plain));
+        pot.plant.as_mut().expect("it").guard = Some(Guard::new(Cure::Copper));
+        has(g, Tool::Hands, 0.0);
+        look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2));
+        let body = Body { feet: v(11.0, 0.0, 7.2), ..g.play.body() };
+        g.play.others = vec![Person { seat: 1, name: "ROBIN".into(), body, holds: None }];
+    }, false),
+    ("monitors", |g| {
+        use crate::settings::Screen;
+        g.screens = vec![Screen { id: "A".into(), size: (1920, 1080), main: false }, Screen { id: "B".into(), size: (2560, 1440), main: true }];
+        (g.paused, g.page, g.drop) = (true, Page::Graphics, Some((Row::Monitor, 2)));
+    }, false),
     ("night", |g| { g.play.time = 4.9; g.play.tally = crate::play::Tally { since: 3.3, harvests: 4, sown: 6, grown: 3, died: 1, earned: 86, spent: 41, litres: 23.4 }; g.play.night = Some(crate::play::Night { number: 1, who: 0, at: g.play.feet, gone: 1.2, tally: None }); }, false),
     ("menu_large", |g| { (g.paused, g.page) = (true, Page::Interface); g.row = g.rows().len() - 1; g.settings.ui_size = 1.3 }, false),
     ("pause_large", |g| { (g.paused, g.page, g.begun) = (true, Page::Main, true); g.settings.ui_size = 1.3 }, false),

@@ -44,7 +44,7 @@ impl Play {
             }
             out.push('\n');
             if p.mix != Mix::default() {
-                out += &format!("mix={},{}\n", p.mix.earth.def().id, p.mix.perlite);
+                out += &format!("mix={}\n", p.mix.text());
             }
             if let Some(fed) = p.fed {
                 out += &format!("fed={},{}\n", fed.food.def().id, fed.left);
@@ -157,8 +157,8 @@ impl Play {
                 }
                 // (Of the pot before it, as is the next.)
                 ("mix", _) => {
-                    if let (Some(pot), Some((id, perlite))) = (p.pots.last_mut(), value.split_once(',')) {
-                        pot.mix = Mix { earth: Earth::ALL.into_iter().find(|e| e.def().id == id).unwrap_or_default(), perlite: number(perlite).unwrap_or(0.0) }.sane();
+                    if let (Some(pot), Some(mix)) = (p.pots.last_mut(), Mix::parse(value)) {
+                        pot.mix = mix;
                     }
                 }
                 ("fed", _) => {

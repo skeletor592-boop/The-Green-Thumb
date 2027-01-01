@@ -11,12 +11,15 @@ pub(super) const MORNING: f32 = 7.0;
 const CURFEW: f32 = 5.0;
 /// The hour from which one can sleep, until [`MORNING`].
 const BEDTIME: f32 = 16.0;
-/// Seconds it takes to sleep through a night: long enough to read what was done.
-pub(super) const NIGHT: f32 = 8.0;
+/// Seconds it takes to sleep through a night, besides those for which what was done is read.
+pub(super) const NIGHT: f32 = 3.0;
 /// And until it is dark, or light again.
 const FALLS: f32 = 0.95;
 /// It is dark by then, and the clock goes on to the morning.
 const TURNS: f32 = 1.3;
+
+/// From then on it gets light. What was done is there to be read until a key is pressed.
+const READS: f32 = NIGHT - FALLS;
 
 /// What was done in the house since the last night.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -50,7 +53,7 @@ impl Night {
     /// How much of the account of the day is there to be read, 0 to 1.
     pub fn told(&self) -> f32 {
         const COMES: f32 = 0.5;
-        if self.tally.is_none() { 0.0 } else { smooth(((self.gone - TURNS) / COMES).min((NIGHT - FALLS - self.gone) / COMES + 1.0)) }
+        if self.tally.is_none() { 0.0 } else { smooth(((self.gone - TURNS) / COMES).min((READS - self.gone) / COMES + 1.0)) }
     }
 }
 
@@ -134,13 +137,14 @@ impl Play {
         self.night.map_or(0.0, |n| smooth((n.gone / FALLS).min((NIGHT - n.gone) / FALLS)))
     }
 
-    /// Lets a little of the night go by. False if nobody sleeps. Whoever is alone can get up before it is over.
+    /// Lets a little of the night go by. False if nobody sleeps. The account of the day stays until somebody
+    /// has seen enough of it: every player for themselves.
     pub(super) fn dream(&mut self, w: &Wish, house: &House, dt: f32) -> bool {
         let Some(mut night) = self.night else { return false };
-        let before = night.gone;
+        let (before, read) = (night.gone, night.told() >= 1.0);
         night.gone += dt;
-        if w.used && self.others.is_empty() && !self.guest && night.told() >= 1.0 {
-            night.gone = night.gone.max(NIGHT - FALLS);
+        if night.tally.is_some() && before <= READS {
+            night.gone = if w.used && read { READS.next_up() } else { night.gone.min(READS) };
         }
         if before < TURNS && night.gone >= TURNS {
             if !self.guest {
@@ -151,7 +155,7 @@ impl Play {
                 self.gets_up_beside(&night, house);
             }
         }
-        if before < NIGHT - FALLS && night.gone >= NIGHT - FALLS {
+        if before <= READS && night.gone > READS {
             self.tell(format!("GOOD MORNING. DAY {}", self.time.floor()));
         }
         self.night = Some(night).filter(|n| n.gone < NIGHT);

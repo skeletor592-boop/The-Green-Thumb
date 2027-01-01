@@ -119,6 +119,11 @@ impl Fitting {
         }
     }
 
+    /// Whether it is a fire that dries what stands near it. (A flame under a pan does not.)
+    pub fn warms(self) -> bool {
+        matches!(self, Fitting::WoodStove | Fitting::FirePit | Fitting::FireBowl)
+    }
+
     /// Whether it burns.
     pub fn burns(self) -> bool {
         matches!(self, Fitting::WoodStove | Fitting::FirePit | Fitting::Stove | Fitting::FlatStove | Fitting::FireBowl)

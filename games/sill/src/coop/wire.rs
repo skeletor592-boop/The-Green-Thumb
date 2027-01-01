@@ -1,6 +1,6 @@
 //! What is said between the host and the guests, as bytes. Small, and never trusted when read.
 
-use super::{Act, Hears, Person, Says, World};
+use super::{Act, Busy, Hears, Person, Says, World};
 use crate::{
     ails::{self, Ail, Cure, Guard, Sick},
     foods::{Fed, Food, MOST_DAYS},
@@ -10,7 +10,7 @@ use crate::{
     plants::{PotKind, Species},
     play::{Mode, Night, Tally, BRIMFUL, Body, Deed, Plant, Pot, Pours, Sprinklers, Tool, Water},
     shelves::{Shelf, ShelfKind},
-    soils::{Earth, Mix},
+    soils::{Earth, Mix, SOILS},
     stock::{CLEARED, DOORSTEP_HOLDS, Item, List, Parcel, Stock},
 };
 use std::f32::consts::TAU;
@@ -78,7 +78,11 @@ impl Pen {
         }
     }
     fn pot(&mut self, p: &Pot) -> &mut Self {
-        self.u32(p.id).u8(p.kind.number()).at(p.at).share(p.turn, TAU).share(p.soil, 1.0).u8(place(&Earth::ALL, &p.mix.earth)).share(p.mix.perlite, 1.0).share(p.wet, BRIMFUL);
+        self.u32(p.id).u8(p.kind.number()).at(p.at).share(p.turn, TAU).share(p.soil, 1.0);
+        for part in p.mix.soils() {
+            self.share(part, 1.0);
+        }
+        self.share(p.mix.perlite, 1.0).share(p.wet, BRIMFUL);
         match p.fed {
             None => self.u8(NONE),
             Some(fed) => self.u8(place(&Food::ALL, &fed.food)).share(fed.left, MOST_DAYS),
@@ -125,7 +129,7 @@ impl Pen {
         self
     }
     fn world(&mut self, w: &World) -> &mut Self {
-        self.u32(w.ack).f32(w.time).u8(w.speed).u32(w.harvests).u8(place(&Site::ALL, &w.bought)).f32(w.water.meter);
+        self.u32(w.number).u32(w.ack).f32(w.time).u8(w.speed).u32(w.harvests).u8(place(&Site::ALL, &w.bought)).f32(w.water.meter);
         for s in w.water.sprinklers {
             self.u8(s as u8);
         }
@@ -149,6 +153,21 @@ impl Pen {
             if let Some(t) = n.tally {
                 self.f32(t.since).u32(t.harvests).u32(t.sown).u32(t.grown).u32(t.died).u32(t.earned).u32(t.spent).f32(t.litres);
             }
+        }
+        self
+    }
+    fn busy(&mut self, b: &Busy) -> &mut Self {
+        self.u32(b.number).u8(b.acks.len() as u8);
+        for (seat, ack) in &b.acks {
+            self.u8(*seat).u32(*ack);
+        }
+        self.u8(b.pots.len().min(255) as u8);
+        for p in b.pots.iter().take(255) {
+            self.pot(p);
+        }
+        self.u8(b.tanks.len().min(255) as u8);
+        for (id, tank) in b.tanks.iter().take(255) {
+            self.u32(*id).share(*tank, 1.0);
         }
         self
     }
@@ -223,8 +242,15 @@ impl Reader<'_> {
         (plant.sick, plant.guard) = (sick, guard);
         Some(plant)
     }
+    fn mix(&mut self) -> Option<Mix> {
+        let mut soils = [0.0; SOILS];
+        for part in &mut soils {
+            *part = self.share(1.0)?;
+        }
+        Some(Mix::with(soils, self.share(1.0)?))
+    }
     fn pot(&mut self) -> Option<Pot> {
-        let (id, kind, at, turn, soil, mix, wet) = (self.u32()?, PotKind::numbered(self.u8()?)?, self.at()?, self.share(TAU)?, self.share(1.0)?, Mix { earth: self.one(&Earth::ALL)?, perlite: self.share(1.0)? }.sane(), self.share(BRIMFUL)?);
+        let (id, kind, at, turn, soil, mix, wet) = (self.u32()?, PotKind::numbered(self.u8()?)?, self.at()?, self.share(TAU)?, self.share(1.0)?, self.mix()?, self.share(BRIMFUL)?);
         let fed = match self.u8()? {
             NONE => None,
             food => Fed { food: Food::ALL.get(food as usize).copied()?, left: self.share(MOST_DAYS)? }.sane(),
@@ -269,6 +295,7 @@ impl Reader<'_> {
         Some(s.sane())
     }
     fn world(&mut self) -> Option<World> {
+        let number = self.u32()?;
         let (ack, time, speed, harvests, bought) = (self.u32()?, self.f32()?, self.u8()?, self.u32()?, self.one(&Site::ALL)?);
         let water = Water { meter: self.f32()?, sprinklers: [self.one(&Sprinklers::ALL)?, self.one(&Sprinklers::ALL)?, self.one(&Sprinklers::ALL)?], used: 0.0 };
         let bits = self.u32()?;
@@ -282,7 +309,7 @@ impl Reader<'_> {
         let stock = self.stock()?;
         let people = self.people()?;
         let night = if self.yes()? { Some(self.night()?) } else { None };
-        Some(World { ack, time, speed, lamps, on, mode, tale, bought, water, harvests, pots, shelves, parcels, stock, people, night })
+        Some(World { number, ack, time, speed, lamps, on, mode, tale, bought, water, harvests, pots, shelves, parcels, stock, people, night })
     }
     fn night(&mut self) -> Option<Night> {
         let (number, who, at, gone) = (self.u32()?, self.u8()?, self.at()?, self.f32()?.max(0.0));
@@ -292,6 +319,13 @@ impl Reader<'_> {
             None
         };
         Some(Night { number, who, at, gone, tally })
+    }
+    fn busy(&mut self) -> Option<Busy> {
+        let number = self.u32()?;
+        let acks = (0..self.u8()?).map(|_| Some((self.u8()?, self.u32()?))).collect::<Option<_>>()?;
+        let pots = (0..self.u8()?).map(|_| self.pot()).collect::<Option<_>>()?;
+        let tanks = (0..self.u8()?).map(|_| Some((self.u32()?, self.share(1.0)?))).collect::<Option<_>>()?;
+        Some(Busy { number, acks, pots, tanks })
     }
     fn people(&mut self) -> Option<Vec<Person>> {
         (0..self.u8()?).map(|_| {
@@ -399,7 +433,7 @@ impl Hears {
             Hears::No(why) => p.u8(1).text(why),
             Hears::World(world) => p.u8(2).world(world),
             Hears::News(kind, news) => p.u8(3).u8(place(&Kind::ALL, kind)).text(news),
-            Hears::People(people) => p.u8(4).people(people),
+            Hears::People(people, busy) => p.u8(4).people(people).busy(busy),
         };
         p.0
     }
@@ -411,7 +445,7 @@ impl Hears {
             1 => Hears::No(r.text()?),
             2 => Hears::World(r.world()?),
             3 => Hears::News(r.one(&Kind::ALL)?, r.text()?),
-            4 => Hears::People(r.people()?),
+            4 => Hears::People(r.people()?, r.busy()?),
             _ => return None,
         })
     }

@@ -163,6 +163,17 @@ fn strike(out: &mut [f32], start: f32, hertz: f32, loud: f32, rings: f32) {
     }
 }
 
+/// A mallet on a bar of wood: one clear tone that is gone at once, and a short tick two octaves over it.
+fn knock(out: &mut [f32], start: f32, hertz: f32, loud: f32) {
+    const RINGS: f32 = 0.055;
+    const TICKS: f32 = 0.012;
+    for (i, x) in out.iter_mut().enumerate().skip((start * RATE as f32) as usize) {
+        let t = i as f32 / RATE as f32 - start;
+        let tone = |by: f32, rings: f32| (t * hertz * by * std::f32::consts::TAU).sin() * (-t / rings).exp();
+        *x += loud * (t * 900.0).min(1.0) * (tone(1.0, RINGS) + 0.35 * tone(4.0, TICKS));
+    }
+}
+
 /// Seconds of silence to fill, and no click at the end of them.
 fn blank(seconds: f32) -> Vec<f32> {
     vec![0.0; (seconds * RATE as f32) as usize]
@@ -198,12 +209,13 @@ fn till() -> Vec<f32> {
     faded(out)
 }
 
-/// Two soft notes: upward for what is only to be known, downward for what should be seen to.
+/// Two soft knocks on a bar of wood, short and close together, so that nobody takes them for the doorbell: upward
+/// for what is only to be known, twice the same and lower for what should be seen to.
 fn chime(urgent: bool) -> Vec<f32> {
-    let mut out = blank(1.0);
-    let (first, second) = if urgent { (880.0, 659.3) } else { (784.0, 1174.7) };
-    strike(&mut out, 0.0, first, 0.20, 0.16);
-    strike(&mut out, 0.11, second, 0.22, 0.26);
+    let mut out = blank(0.5);
+    let (first, second) = if urgent { (392.0, 392.0) } else { (587.3, 880.0) };
+    knock(&mut out, 0.0, first, 0.42);
+    knock(&mut out, 0.085, second, 0.46);
     faded(out)
 }
 
@@ -615,6 +627,16 @@ mod tests {
             assert!(s[0].abs() < 0.02 && s[s.len() - 1].abs() < 0.01, "{name}");
         }
         assert!(from_afar(0.0) == 1.0 && from_afar(4.0) < 0.5 && from_afar(20.0) == 0.0);
+    }
+
+    /// The doorbell rings on, and a notification is over at once.
+    #[test]
+    fn nobody_takes_a_notification_for_the_doorbell() {
+        let loud = |s: &[f32], from: f32| s.iter().skip((from * RATE as f32) as usize).fold(0.0_f32, |m, x| m.max(x.abs()));
+        for urgent in [false, true] {
+            let s = chime(urgent);
+            assert!(loud(&s, 0.3) < 0.02 * loud(&s, 0.0) && loud(&bell(), 0.6) > 0.2, "{urgent}");
+        }
     }
 
     #[test]
