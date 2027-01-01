@@ -967,3 +967,19 @@ fn time_stops_for_whoever_stays_up() {
         assert!(!p.up_all_night() && p.hour() > 7.0 && p.time.floor() == day, "{}", p.time);
     }
 }
+
+/// The card says all that is wrong with a plant, and nothing of one that is well.
+#[test]
+fn what_is_wrong_is_told() {
+    let mut p = Play::bare();
+    let well = Pot { soil: 1.0, wet: 0.6, light: 0.8, plant: Some(Plant::new(Species::Basil, 0.5, 1)), ..p.fresh(PotKind::Terracotta, Vec3::ZERO) };
+    assert!(well.troubles(0.8).is_empty());
+    let mut bad = Pot { wet: 0.05, ..well.clone() };
+    bad.plant.as_mut().expect("a plant").sick = Some(Sick::new(Ail::Aphids));
+    let told = bad.troubles(0.1);
+    assert!(told.len() == 3 && told[0].starts_with("APHIDS: USE ") && told[1].contains("DRY") && told[2].contains("DARK"), "{told:?}");
+    bad.plant.as_mut().expect("a plant").guard = Some(Guard::new(Cure::Soap));
+    assert!(bad.troubles(0.8)[0].contains("AT WORK"));
+    (bad.wet, bad.plant.as_mut().expect("a plant").dead) = (0.6, true);
+    assert!(bad.troubles(0.1).is_empty(), "nothing helps it any more");
+}

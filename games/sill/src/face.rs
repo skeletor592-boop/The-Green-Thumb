@@ -57,6 +57,8 @@ enum Says {
     CardStage,
     CardWater,
     CardLight,
+    /// What is wrong with the plant.
+    CardWrong,
     ToolName,
     /// The bag: its pages, how much there is in a box, and what is chosen.
     BagTitle,
@@ -185,6 +187,8 @@ enum Shows {
     Title,
     /// Only for a pot with a plant in it.
     Bar(bool),
+    /// What is wrong with the plant, if anything is.
+    Wrong,
 }
 
 /// The name over somebody's head, by their place among the others.
@@ -281,6 +285,9 @@ fn build(mut commands: Commands) {
     board::build(&mut commands);
 }
 
+/// Whatever is not as it should be.
+const WARNS: Color = Color::srgb(0.93, 0.52, 0.30);
+
 /// How the pot that is looked at is doing.
 fn card(c: &mut ChildSpawnerCommands) {
     let node = Node { position_type: PositionType::Absolute, left: Val::Percent(54.0), top: Val::Percent(33.0), width: px(290.0), padding: UiRect::axes(px(16.0), px(14.0)), border_radius: BorderRadius::all(px(10.0)), ..column(7.0) };
@@ -299,6 +306,8 @@ fn card(c: &mut ChildSpawnerCommands) {
                 words(c, note, 13.0, CREAM);
             }
         }
+        // (Nothing at all where nothing is wrong.)
+        c.spawn((Shows::Wrong, Node::default())).with_children(|c| words(c, Says::CardWrong, 13.0, WARNS));
     });
 }
 
@@ -335,7 +344,7 @@ fn fill(game: Res<Game>, mut bars: Query<(&Fills, &mut Node, &mut BackgroundColo
         if node.width != wide {
             node.width = wide;
         }
-        colour.set_if_neq(BackgroundColor(if good { LEAF } else { Color::srgb(0.93, 0.52, 0.30) }));
+        colour.set_if_neq(BackgroundColor(if good { LEAF } else { WARNS }));
     }
 }
 
@@ -386,6 +395,7 @@ fn show(
             Shows::BagOrder(by) => game.bag.as_ref().is_some_and(|b| b.offers(*by)),
             Shows::BookSort => game.reads().is_some_and(|b| b.sorts()),
             Shows::Card => pot.is_some() && game.hands_free(),
+            Shows::Wrong => pot.is_some_and(|x| !x.troubles(p.light_on(x)).is_empty()),
             Shows::Bar(plant_only) => pot.is_some_and(|x| if *plant_only { x.plant.as_ref().is_some_and(|p| !p.dead) } else { true }),
         };
         // Bars that are not needed leave no gap.

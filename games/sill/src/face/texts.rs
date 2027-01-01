@@ -87,6 +87,7 @@ pub fn say(says: Says, g: &Game) -> String {
                 _ => bright(light).into(),
             }
         }),
+        Says::CardWrong => pot.map_or(String::new(), |x| x.troubles(p.light_on(x)).join("\n")),
         Says::ToolName => {
             let left = |name: String, item: Item| format!("{name} X{}", p.stock.count(item));
             match p.tool {

@@ -156,6 +156,7 @@ const SCENES: &[Scene] = &[
     ("view_wide", |g| g.settings.picture.view = 110.0, false),
     ("guide_wide", |g| { g.settings.picture.view = 110.0; reads(g, Book::Guide, 4, 1) }, false),
     ("graphics_ui", |g| (g.paused, g.page, g.row) = (true, Page::Interface, 0), false),
+    ("wrong", |g| { grown_house(g); let pot = &mut g.play.pots[2]; pot.wet = 0.05; pot.plant.as_mut().expect("it").sick = Some(Sick { ail: Ail::Mildew, much: 0.8 }); pot.plant.as_mut().expect("it").health = 0.4; has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2)) }, false),
     ("up_late", |g| { has(g, Tool::Hands, 0.0); g.settings.clock = crate::units::Clock::Halves; g.play.time = 5.0 + 4.9999 / 24.0; look_from(&mut g.play, v(3.9, 0.0, 3.2), v(2.4, 0.5, 1.6)) }, false),
     ("night", |g| { g.play.time = 4.9; g.play.tally = crate::play::Tally { since: 3.3, harvests: 4, sown: 6, grown: 3, died: 1, earned: 86, spent: 41, litres: 23.4 }; g.play.night = Some(crate::play::Night { number: 1, who: 0, at: g.play.feet, gone: 1.2, tally: None }); }, false),
     ("ui_page", |g| { g.saves = some_saves(); g.title = None; (g.paused, g.page, g.row, g.drop) = (true, Page::Interface, 2, Some((Row::Tips, 1))) }, false),

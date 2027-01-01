@@ -584,6 +584,36 @@ impl Pot {
             Some(_) => "HAPPY",
         }
     }
+
+    /// Everything that is wrong with what grows in it, and what helps, the worst first. `light` is what it
+    /// has where it stands.
+    pub fn troubles(&self, light: f32) -> Vec<String> {
+        /// A seed needs no light yet.
+        const LOOKS_FOR_LIGHT: f32 = 0.05;
+        let Some(p) = self.plant.as_ref().filter(|p| !p.dead) else { return Vec::new() };
+        let mut all = Vec::new();
+        if let Some(sick) = p.sick {
+            let (name, at_work) = (sick.ail.def().name, p.guard.filter(|g| g.cure.helps(sick.ail)));
+            all.push(match (at_work, sick.ail.cures().next()) {
+                (Some(g), _) => format!("{name}: {} AT WORK", g.cure.def().name),
+                (_, Some(cure)) => format!("{name}: USE {}", cure.def().name),
+                _ => name.into(),
+            });
+        }
+        let (least, most) = p.species.def().light;
+        let simple = [
+            (self.wet < DRY, "TOO DRY: WATER IT"),
+            (self.wet > SWAMP, "TOO WET: LET IT DRY"),
+            (p.age > LOOKS_FOR_LIGHT && light < least * 0.8, "TOO DARK: GIVE IT MORE LIGHT"),
+            (p.age > LOOKS_FOR_LIGHT && light > most, "TOO BRIGHT: GIVE IT SOME SHADE"),
+            (self.outgrown(), "TOO LARGE FOR A POT: PLANT IT OUTSIDE"),
+        ];
+        all.extend(simple.into_iter().filter(|x| x.0).map(|x| x.1.to_string()));
+        if all.is_empty() && p.health < 0.6 {
+            all.push("WEAK, BUT GETTING BETTER".into());
+        }
+        all
+    }
 }
 
 /// How far from the stones around a bed something can be sown.
