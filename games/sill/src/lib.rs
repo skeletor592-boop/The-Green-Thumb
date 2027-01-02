@@ -50,6 +50,7 @@ mod trailer;
 mod music;
 #[cfg(feature = "audio")]
 mod sound;
+mod weather;
 #[cfg(test)]
 mod testing;
 

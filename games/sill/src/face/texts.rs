@@ -30,6 +30,7 @@ pub fn say(says: Says, g: &Game) -> String {
             format!("DAY {}  {}", p.time.floor(), p.clock.at(p.hour()))
         }
         Says::Money => p.purse(),
+        Says::Weather => p.weather().kind.def().name.into(),
         Says::Place => {
             let place = called(p.feet);
             if p.still {

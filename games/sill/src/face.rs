@@ -56,6 +56,7 @@ enum Says {
     Clock,
     Money,
     Place,
+    Weather,
     News,
     /// How fast time goes, for a moment after that was changed.
     Chevrons,
@@ -281,6 +282,7 @@ fn build(mut commands: Commands) {
             c.spawn((Shows::Corner, Node { padding: UiRect::axes(px(12.0), px(8.0)), border_radius: BorderRadius::all(px(10.0)), ..column(4.0) }, BackgroundColor(PLATE))).with_children(|c| {
                 words(c, Says::Clock, 26.0, CREAM);
                 words(c, Says::Place, 16.0, CREAM);
+                words(c, Says::Weather, 14.0, CREAM);
                 words(c, Says::Money, 18.0, LEAF);
             });
             c.spawn((Shows::Story, Node { padding: UiRect::axes(px(12.0), px(7.0)), border_radius: BorderRadius::all(px(10.0)), ..column(3.0) }, BackgroundColor(PLATE))).with_children(|c| {

@@ -20,10 +20,11 @@ pub enum Stat {
     Opened,
     Water,
     Nights,
+    Orders,
 }
 
 impl Stat {
-    const ALL: [Stat; 14] = [Stat::Day, Stat::Story, Stat::Houses, Stat::Money, Stat::Earned, Stat::Growing, Stat::Grown, Stat::Kinds, Stat::Sown, Stat::Harvests, Stat::Cared, Stat::Opened, Stat::Water, Stat::Nights];
+    const ALL: [Stat; 15] = [Stat::Day, Stat::Story, Stat::Houses, Stat::Money, Stat::Earned, Stat::Growing, Stat::Grown, Stat::Kinds, Stat::Sown, Stat::Harvests, Stat::Cared, Stat::Orders, Stat::Opened, Stat::Water, Stat::Nights];
 
     /// Those that there is something to say of: a guest does not know what was done before, and not every game has a
     /// story.
@@ -31,6 +32,7 @@ impl Stat {
         let visits = g.coop.state == Company::Visiting;
         Self::ALL.into_iter().filter(|s| match s {
             Stat::Story => g.play.mode == Mode::Story,
+            Stat::Orders => g.play.takes_orders(),
             Stat::Earned | Stat::Grown | Stat::Sown | Stat::Cared | Stat::Opened | Stat::Nights => !visits,
             _ => true,
         }).collect()
@@ -52,6 +54,7 @@ impl Stat {
             Stat::Opened => "PARCELS OPENED",
             Stat::Water => "WATER USED",
             Stat::Nights => "NIGHTS SLEPT",
+            Stat::Orders => "ORDERS SENT",
         }
     }
 
@@ -64,6 +67,7 @@ impl Stat {
             Stat::Story => format!("CHAPTER {} OF {}", p.tale.now().0 + 1, STORY.len()),
             Stat::Houses => format!("{} OF {}", Site::ALL.iter().filter(|s| p.owns(**s)).count(), Site::ALL.len()),
             Stat::Money => p.purse(),
+            Stat::Orders => format!("{}, {}", p.desk.sent, p.desk.called()),
             Stat::Earned => format!("${}", p.done.earned),
             Stat::Growing => {
                 let up = alive().filter(|x| x.age >= 1.0).count();

@@ -10,7 +10,7 @@ use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*, ui::{FocusPolicy, R
 use oz_shell::fit::DRAWN_FOR;
 
 /// Tabs there may be.
-pub const MOST_TABS: usize = 16;
+pub const MOST_TABS: usize = 17;
 /// Where the page is, in pixels of a window of the size it is drawn for.
 const LEFT: f32 = 140.0;
 const TOP: f32 = 40.0;
@@ -23,6 +23,10 @@ const HEAD: f32 = 96.0;
 const LIST: f32 = 540.0;
 const WINDOW: f32 = 156.0;
 const LINE: f32 = 36.0;
+/// How large the names of the tabs are, and what is beside and between them.
+const TAB: f32 = 13.0;
+const TAB_PAD: f32 = 4.0;
+const TAB_GAP: f32 = 1.5;
 /// The row that says what the shop is in the order of.
 const SORTS: f32 = 30.0;
 /// Between the tabs and the keys that turn to the last and the next.
@@ -82,11 +86,11 @@ pub fn build(commands: &mut Commands) {
                 c.spawn((Presses(Click::Search), Interaction::None, FocusPolicy::Block, field(), BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BookFind, 16.0, CREAM));
                 words(c, Says::BookMoney, 18.0, LEAF);
             });
-            c.spawn(Node { column_gap: px(2.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
+            c.spawn(Node { column_gap: px(TAB_GAP), align_items: AlignItems::Center, ..default() }).with_children(|c| {
                 c.spawn(Node { margin: UiRect::right(px(APART)), ..default() }).with_children(|c| words(c, Says::BookLast, 14.0, QUIET));
                 for i in 0..MOST_TABS {
-                    let tab = Node { padding: UiRect::axes(px(5.0), px(5.0)), flex_shrink: 0.0, border_radius: BorderRadius::all(px(7.0)), ..default() };
-                    c.spawn((Shows::BookTab(i), Presses(Click::Tab(i)), Interaction::None, FocusPolicy::Block, tab, BackgroundColor(Color::NONE))).with_children(|c| words(c, Says::BookTab(i), 14.0, CREAM));
+                    let tab = Node { padding: UiRect::axes(px(TAB_PAD), px(5.0)), flex_shrink: 0.0, border_radius: BorderRadius::all(px(7.0)), ..default() };
+                    c.spawn((Shows::BookTab(i), Presses(Click::Tab(i)), Interaction::None, FocusPolicy::Block, tab, BackgroundColor(Color::NONE))).with_children(|c| words(c, Says::BookTab(i), TAB, CREAM));
                 }
                 c.spawn(Node { margin: UiRect::left(px(APART)), ..default() }).with_children(|c| words(c, Says::BookNext, 14.0, QUIET));
             });
@@ -271,5 +275,22 @@ mod tests {
         assert!(SORTS + SHOWN as f32 * LINE + 20.0 + 24.0 <= body, "their order, the lines, and that there are more");
         assert!(PICTURE.max.x <= DRAWN_FOR.x / 2.0 && PICTURE.width() > 300.0);
         assert!([Book::Computer, Book::Storage, Book::Guide, Book::Notices].iter().all(|b| b.tabs().len() <= MOST_TABS));
+    }
+
+    /// Even with much in the cart and orders to send.
+    #[test]
+    fn the_tabs_stay_inside_the_page() {
+        /// How wide a letter is, as a part of its height; those of the two keys beside the tabs are larger.
+        const LETTER: f32 = 0.62;
+        let home = crate::testing::home();
+        let p = crate::play::Play::garden_house(&home.house, &home.light);
+        let cart = vec![(crate::stock::Item::Seeds(crate::plants::Species::Basil), 99)];
+        for book in [Book::Computer, Book::Storage, Book::Guide, Book::Notices] {
+            let tabs = book.tabs();
+            let more = if book == Book::Computer { " 4".len() } else { 0 };
+            let letters = tabs.iter().map(|t| t.name(&p, &cart).len()).sum::<usize>() + more;
+            let wide = letters as f32 * LETTER * TAB + tabs.len() as f32 * (TAB_PAD * 2.0 + TAB_GAP) + 2.0 * (APART + LETTER * 14.0) + TAB_GAP;
+            assert!(wide <= WIDE - 36.0, "{}: {wide}", tabs.len());
+        }
     }
 }

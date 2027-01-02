@@ -2,7 +2,7 @@
 //! happens unless `SILL_SHOTS=folder` says where they go: then each scene below is set up, drawn
 //! and written there as a `.ppm`, and the game closes. (`SILL_SHOTS_ONLY=roof,sink` takes only these.)
 
-use crate::{film::Film, play::Chore, young::{Stage, Young}};
+use crate::{weather::Weather, film::Film, play::Chore, young::{Stage, Young}};
 use crate::{
     asks::{Asks, Button, Target},
     cans::CanKind,
@@ -41,6 +41,22 @@ pub fn look_at(p: &mut Play, at: Vec3) {
 pub fn look_from(p: &mut Play, from: Vec3, at: Vec3) {
     p.feet = from;
     look_at(p, at);
+}
+
+/// A known shop with some orders, one of them ready.
+fn orders(g: &mut Game) {
+    use crate::play::orders::{Order, Wants};
+    let one = |id, who, species, wants, many, pays, days, taken| Order { id, who, species, wants, many, pays, until: g.play.time + days, taken };
+    let all = vec![one(1, 0, Species::Tomato, Wants::Harvest, 3, 46, 4.3, true), one(2, 5, Species::Basil, Wants::Plants, 2, 52, 1.6, true), one(3, 9, Species::Anthurium, Wants::Plants, 1, 94, 2.1, false), one(4, 11, Species::Lavender, Wants::Plants, 2, 90, 0.8, false)];
+    g.play.sky = 7;
+    *g.play.stock.goods_of(Species::Tomato) = 4;
+    (g.play.desk.orders, g.play.desk.fame, g.play.desk.sent, g.play.desk.came) = (all, 14, 9, 13);
+}
+
+/// The same with some weather, in full strength.
+fn under(g: &mut Game, kind: Weather) {
+    g.play.time = 4.0 + g.play.time.fract();
+    g.play.sky = crate::weather::such(kind, g.play.site(), g.play.time);
 }
 
 /// A few save files, some of them with a name.
@@ -93,6 +109,16 @@ const SCENES: &[Scene] = &[
     ("cook_game", |g| { weeds(g); g.play.on = vec![Fitting::Stove]; g.play.chore = Some(crate::play::Chore::cook(Fitting::Stove, vec![(Species::Tomato, 2)], 3)) }, false),
     ("bloom", |g| { weeds(g); for p in &mut g.play.pots { if let Some(x) = &mut p.plant { (x.weeds, x.age) = (0.0, 0.9); } } }, false),
     ("stove_cook", |g| { g.play.on = vec![Fitting::Stove]; *g.play.stock.goods_of(Species::Tomato) = 3; look_from(&mut g.play, v(10.4, 0.0, 8.3), v(10.42, 0.6, 9.5)); g.play.take(Pick { tool: Tool::Hands, kind: None }) }, false),
+    ("orders", |g| { orders(g); g.cart = vec![(Item::Seeds(Species::Basil), 12)]; g.book = Some(Reading { tab: 1, row: 1, ..Reading::open(Book::Computer) }) }, false),
+    ("orders_fame", |g| { orders(g); g.book = Some(Reading { tab: 1, ..Reading::open(Book::Computer) }) }, false),
+    ("orders_new", |g| { orders(g); g.book = Some(Reading { tab: 1, row: 3, ..Reading::open(Book::Computer) }) }, false),
+    ("sky_rain", |g| { at_cabin(g, 14.0, v(8.0, 1.6, 15.5), v(4.0, 0.9, 6.0)); under(g, Weather::Rain) }, false),
+    ("sky_rain_in", |g| { at_cabin(g, 14.0, v(5.0, 1.6, 4.6), v(3.0, 1.2, 9.0)); under(g, Weather::Rain) }, false),
+    ("sky_storm", |g| { at_cabin(g, 14.0, v(13.0, 1.6, 15.0), v(4.0, 1.4, 6.0)); under(g, Weather::Storm) }, false),
+    ("sky_snow", |g| { at_cabin(g, 14.0, v(8.0, 1.6, 15.5), v(4.0, 1.4, 6.0)); under(g, Weather::Snow) }, false),
+    ("sky_mist", |g| { at_cabin(g, 8.0, v(13.0, 1.6, 15.0), v(4.0, 1.4, 6.0)); under(g, Weather::Mist) }, false),
+    ("sky_cloudy", |g| { from_outside(g, v(14.0, 1.6, 22.0), v(7.0, 1.4, 10.0)); under(g, Weather::Cloudy) }, false),
+    ("sky_wind", |g| { from_outside(g, v(14.0, 1.6, 22.0), v(7.0, 1.4, 10.0)); under(g, Weather::Wind) }, false),
     ("chat", |g| chats(g, None), false),
     ("chat_writes", |g| chats(g, Some("THE TOMATOES ARE READY")), false),
     ("chat_pad", |g| { chats(g, Some("")); g.pad = true }, false),
@@ -131,8 +157,8 @@ const SCENES: &[Scene] = &[
     ("c_desk", |g| at_cabin(g, 13.0, v(8.0, 1.6, 3.8), v(6.0, 0.9, 5.7)), false),
     ("c_porch", |g| at_cabin(g, 9.0, v(8.6, 1.6, 8.0), v(1.0, 0.9, 6.6)), false),
     ("c_begin", |_| {}, false),
-    ("c_homes", |g| reads(g, Book::Computer, 13, 1), false),
-    ("c_homes_rich", |g| { reads(g, Book::Computer, 13, 0); g.play.arrive(Site::Cabin); g.play.bought = Site::Cabin; g.play.stock.money = 1300; if let Some(b) = &mut g.book { b.choose(1) } }, false),
+    ("c_homes", |g| reads(g, Book::Computer, 14, 1), false),
+    ("c_homes_rich", |g| { reads(g, Book::Computer, 14, 0); g.play.arrive(Site::Cabin); g.play.bought = Site::Cabin; g.play.stock.money = 1300; if let Some(b) = &mut g.book { b.choose(1) } }, false),
     ("menu", |g| g.paused = true, false),
     ("title_new", |g| g.begun = false, false),
     ("title_named", |g| { g.begun = true; g.play.name = "GRANDMAS GARDENS".into(); g.play.harvests = 1234; g.play.time = 128.4; }, false),
@@ -184,7 +210,7 @@ const SCENES: &[Scene] = &[
     ("flat_house", |g| in_the_city(g, 16.0, v(3.5, -0.16, 15.3), v(6.5, 1.2, 7.0)), false),
     ("flat_shower", |g| { in_the_city(g, 12.0, v(4.75, 0.0, 2.4), v(4.55, 1.0, 0.6)); g.play.on = vec![Fitting::Shower]; }, false),
     ("flat_cooks", |g| { in_the_city(g, 19.0, v(3.9, 0.0, 5.6), v(4.4, 0.8, 7.2)); g.play.on = vec![Fitting::FlatStove, Fitting::FlatFridge]; }, false),
-    ("shop_hooks", |g| reads(g, Book::Computer, 8, 1), false),
+    ("shop_hooks", |g| reads(g, Book::Computer, 9, 1), false),
     ("new_lights", |g| put_up(g, &ShelfKind::ALL[18..24]), false),
     ("new_hydro", |g| put_up(g, &ShelfKind::ALL[24..28]), false),
     ("raised", raised_beds, false),
@@ -200,17 +226,17 @@ const SCENES: &[Scene] = &[
     ("bag_pots", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 2, 3); if let Some(b) = &mut g.bag { b.sort_by(Some(By::Place)) } }, false),
     ("bag_all", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 0, 3); if let Some(b) = &mut g.bag { b.sort_by(Some(By::Size)) } }, false),
     ("bag_light", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 1, 12); if let Some(b) = &mut g.bag { b.sort_by(Some(By::Light)) } }, false),
-    ("shop_light", |g| { reads(g, Book::Computer, 1, 0); if let Some(b) = &mut g.book { b.sort_by(Some(By::Light)) } }, false),
-    ("shop_price", |g| { reads(g, Book::Computer, 1, 0); g.click = Some(Click::Sort(Some(By::Price))) }, false),
+    ("shop_light", |g| { reads(g, Book::Computer, 2, 0); if let Some(b) = &mut g.book { b.sort_by(Some(By::Light)) } }, false),
+    ("shop_price", |g| { reads(g, Book::Computer, 2, 0); g.click = Some(Click::Sort(Some(By::Price))) }, false),
     ("spigot_cabin", |g| cabin_spigot(g, Tool::Hands), false),
     ("spigot_cabin_fill", |g| cabin_spigot(g, Tool::Water), true),
     ("rotate_pot", |g| { has(g, Tool::Pots, 0.0); g.play.pot_turn = 0.5; look_from(&mut g.play, v(12.0, 0.0, 12.1), v(12.0, 0.0, 11.0)) }, false),
     ("rotate_shelf", |g| places(g, ShelfKind::Tall, 1, v(12.0, 0.0, 12.4), v(12.0, 0.0, 11.0)), false),
     ("rotate_wall", |g| places(g, ShelfKind::Tall, 0, v(12.0, 0.0, 12.1), v(12.0, 0.0, 10.15)), false),
     ("bag_beds", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 10, 12) }, false),
-    ("shop_beds", |g| reads(g, Book::Computer, 10, 1), false),
-    ("shop_hydro", |g| reads(g, Book::Computer, 11, 1), false),
-    ("shop_seeds", |g| reads(g, Book::Computer, 1, 3), false),
+    ("shop_beds", |g| reads(g, Book::Computer, 11, 1), false),
+    ("shop_hydro", |g| reads(g, Book::Computer, 12, 1), false),
+    ("shop_seeds", |g| reads(g, Book::Computer, 2, 3), false),
     ("guide_exotic", |g| reads(g, Book::Guide, 10, 3), false),
     ("graphics", |g| (g.paused, g.page, g.drop) = (true, Page::Graphics, Some((Row::Resolution, 0))), false),
     ("sound", |g| (g.paused, g.page) = (true, Page::Sound), false),
@@ -227,8 +253,8 @@ const SCENES: &[Scene] = &[
     ("saves", |g| { g.saves = some_saves(); (g.begun, g.paused, g.page) = (true, true, Page::Files(Why::Save)) }, false),
     ("replace", |g| { g.saves = some_saves(); (g.begun, g.paused, g.page, g.row) = (true, true, Page::Files(Why::Save), 3); g.ask_to_replace(3, Why::Save) }, false),
     ("naming", |g| { g.saves = some_saves(); (g.paused, g.page, g.row, g.typing, g.text) = (true, Page::Names(Why::Load), 1, Some(Row::File(2)), "MY JUNG".into()) }, false),
-    ("shop_soil", |g| { g.cart = vec![(Item::Soil(Earth::Compost), 2), (Item::Can(CanKind::Copper), 1)]; reads(g, Book::Computer, 3, 1) }, false),
-    ("shop_pots", |g| reads(g, Book::Computer, 2, 11), false),
+    ("shop_soil", |g| { g.cart = vec![(Item::Soil(Earth::Compost), 2), (Item::Can(CanKind::Copper), 1)]; reads(g, Book::Computer, 4, 1) }, false),
+    ("shop_pots", |g| reads(g, Book::Computer, 3, 11), false),
     ("start", |_| {}, false),
     ("ui_large", |g| { g.settings.ui_size = 1.3; look_from(&mut g.play, v(1.2, 0.0, 4.86), v(0.42, 0.25, 4.62)) }, false),
     ("ui_small", |g| g.settings.ui_size = 0.7, false),
@@ -257,7 +283,7 @@ const SCENES: &[Scene] = &[
     ("yard_cabin", |g| at_cabin(g, 12.0, v(14.0, 7.0, 19.0), v(4.5, 0.0, 9.0)), true),
     ("yard_back", |g| at_cabin(g, 12.0, v(-2.0, 4.0, 15.0), v(6.0, 0.0, 2.0)), true),
     ("shades_in", |g| { put_up(g, &[]); hung(g, ShelfKind::Blind, v(2.5, 2.3, 0.104), 0); hung(g, ShelfKind::WideBlind, v(0.104, 2.35, 7.0), 1); g.play.lens = None; look_from(&mut g.play, v(3.6, 0.0, 3.4), v(2.4, 1.4, 0.0)) }, false),
-    ("shop_shades", |g| reads(g, Book::Computer, 12, 1), false),
+    ("shop_shades", |g| reads(g, Book::Computer, 13, 1), false),
     ("bag_shades", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 12, 1) }, false),
     ("wrong", |g| { grown_house(g); let pot = &mut g.play.pots[2]; pot.wet = 0.05; pot.plant.as_mut().expect("it").sick = Some(Sick { ail: Ail::Mildew, much: 0.8 }); pot.plant.as_mut().expect("it").health = 0.4; has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2)) }, false),
     ("up_late", |g| { has(g, Tool::Hands, 0.0); g.settings.clock = crate::units::Clock::Halves; g.play.time = 5.0 + 4.9999 / 24.0; look_from(&mut g.play, v(3.9, 0.0, 3.2), v(2.4, 0.5, 1.6)) }, false),
@@ -294,8 +320,8 @@ const SCENES: &[Scene] = &[
     ("story", |g| { has(g, Tool::Hands, 0.0); g.play.set_mode(Mode::Story); (g.play.tale.step, g.play.tale.have) = (1, 2); }, false),
     ("creative", |g| { has(g, Tool::Seeds, 0.0); g.play.set_mode(Mode::Creative); }, false),
     ("bag_creative", |g| { g.play.set_mode(Mode::Creative); opens_bag(g, 1, 12) }, false),
-    ("shop_cans", |g| { g.book = Some(Reading { tab: 6, row: 2, ..Reading::open(Book::Computer) }) }, false),
-    ("shop_scrolled", |g| { g.book = Some(Reading { tab: 1, row: 24, top: 18, ..Reading::open(Book::Computer) }) }, false),
+    ("shop_cans", |g| { g.book = Some(Reading { tab: 7, row: 2, ..Reading::open(Book::Computer) }) }, false),
+    ("shop_scrolled", |g| { g.book = Some(Reading { tab: 2, row: 24, top: 18, ..Reading::open(Book::Computer) }) }, false),
     ("fire_stove", |g| { lights(g, 20.5, Fitting::WoodStove); look_from(&mut g.play, CABIN + v(1.7, 0.0, 2.2), CABIN + v(0.5, 0.5, 0.8)); }, false),
     ("fire_stove_day", |g| { lights(g, 11.0, Fitting::WoodStove); look_from(&mut g.play, CABIN + v(1.0, 0.0, 1.9), CABIN + v(0.53, 0.5, 0.9)); }, false),
     ("fire_pit", |g| { lights(g, 20.8, Fitting::FirePit); look_from(&mut g.play, CABIN + v(4.6, 0.0, 16.4), CABIN + v(5.9, 0.3, 13.8)); }, false),
@@ -341,7 +367,7 @@ const SCENES: &[Scene] = &[
     ("menu_large", |g| { (g.paused, g.page) = (true, Page::Interface); g.row = g.rows().len() - 1; g.settings.ui_size = 1.3 }, false),
     ("pause_large", |g| { (g.paused, g.page, g.begun) = (true, Page::Main, true); g.settings.ui_size = 1.3 }, false),
     ("dressing_large", |g| { dressing(g, Row::Wear(crate::outfit::Part::Hat), 5); g.settings.ui_size = 1.3 }, false),
-    ("shop_large", |g| { g.settings.ui_size = 1.3; reads(g, Book::Computer, 2, 11) }, false),
+    ("shop_large", |g| { g.settings.ui_size = 1.3; reads(g, Book::Computer, 3, 11) }, false),
     ("bag_large", |g| { g.settings.ui_size = 1.3; g.play.stock = Stock::plenty(); opens_bag(g, 1, 12) }, false),
     ("sell_all", |g| { g.play.stock.goods[0] = 3; g.play.stock.goods[1] = 5; reads(g, Book::Computer, 0, 0) }, false),
     ("too_wet", |g| { grown_house(g); let pot = &mut g.play.pots[2]; (pot.wet, pot.soil) = (1.25, 1.0); has(g, Tool::Soil, 0.0); *g.play.stock.litres_of(Earth::ALL[0]) = 20.0; look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2)) }, false),
@@ -357,12 +383,12 @@ const SCENES: &[Scene] = &[
     ("roof_cabin_back", |g| at_cabin(g, 11.0, v(-2.4, 1.7, -2.2), v(0.0, 3.4, 1.0)), false),
     ("roof_cabin_eave", |g| at_cabin(g, 11.0, v(-1.5, 1.6, 7.6), v(0.4, 3.0, 6.2)), false),
     ("bag_type", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 1, 0); if let Some(b) = &mut g.bag { for _ in 0..3 { b.sort_by(Some(By::Kind)) } } }, false),
-    ("shop_type", |g| { reads(g, Book::Computer, 1, 0); if let Some(b) = &mut g.book { for _ in 0..4 { b.sort_by(Some(By::Kind)) } } }, false),
+    ("shop_type", |g| { reads(g, Book::Computer, 2, 0); if let Some(b) = &mut g.book { for _ in 0..4 { b.sort_by(Some(By::Kind)) } } }, false),
     ("crowded", |g| crowded(g, 200), false),
     ("travelled", |g| { crowded(g, 60); g.play.lens = None; g.play.arrive(Site::Cabin); g.play.travel(Site::House); }, false),
     ("ui_page", |g| { g.saves = some_saves(); g.title = None; (g.paused, g.page, g.row, g.drop) = (true, Page::Interface, 2, Some((Row::Tips, 1))) }, false),
     ("ui_bare", |g| { (g.settings.keys_listed, g.settings.tips) = (false, crate::settings::Tips::On); look_from(&mut g.play, v(1.2, 0.0, 4.86), v(0.42, 0.25, 4.62)) }, false),
-    ("ui_us", |g| { g.settings.units = crate::units::Units::Us; reads(g, Book::Computer, 10, 1) }, false),
+    ("ui_us", |g| { g.settings.units = crate::units::Units::Us; reads(g, Book::Computer, 11, 1) }, false),
     ("can", |g| { has(g, Tool::Water, 0.6); look_from(&mut g.play, v(6.0, 0.0, 6.0), v(6.0, 0.2, 7.6)) }, false),
     ("sink", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(9.0, 0.0, 8.75), v(9.4, 0.88, 9.65)) }, false),
     ("filling", |g| { has(g, Tool::Water, 0.0); look_from(&mut g.play, v(9.1, 0.0, 8.8), v(9.36, 0.8, 9.58)) }, true),
@@ -378,14 +404,14 @@ const SCENES: &[Scene] = &[
     ("bag_plenty", |g| { g.play.stock = Stock::plenty(); g.pad = true; opens_bag(g, 1, 45) }, false),
     ("bag_soil", |g| opens_bag(g, 3, 2), false),
     ("sell", |g| { grown_house(g); reads(g, Book::Computer, 0, 1) }, false),
-    ("shop", |g| { g.cart = vec![(Item::Seeds(Species::ALL[2]), 3)]; reads(g, Book::Computer, 1, 2) }, false),
-    ("shop_lights", |g| reads(g, Book::Computer, 9, 1), false),
-    ("cart", |g| { g.cart = vec![(Item::Seeds(Species::Tomato), 3), (Item::Soil(Earth::Potting), 1)]; reads(g, Book::Computer, 14, 0) }, false),
-    ("shop_search", |g| { reads(g, Book::Computer, 2, 0); looks_for(g, "TREE", true) }, false),
-    ("shop_nothing", |g| { reads(g, Book::Computer, 2, 0); g.pad = true; looks_for(g, "XYZ", true) }, false),
+    ("shop", |g| { g.cart = vec![(Item::Seeds(Species::ALL[2]), 3)]; reads(g, Book::Computer, 2, 2) }, false),
+    ("shop_lights", |g| reads(g, Book::Computer, 10, 1), false),
+    ("cart", |g| { g.cart = vec![(Item::Seeds(Species::Tomato), 3), (Item::Soil(Earth::Potting), 1)]; reads(g, Book::Computer, 15, 0) }, false),
+    ("shop_search", |g| { reads(g, Book::Computer, 3, 0); looks_for(g, "TREE", true) }, false),
+    ("shop_nothing", |g| { reads(g, Book::Computer, 3, 0); g.pad = true; looks_for(g, "XYZ", true) }, false),
     ("guide_search", |g| { reads(g, Book::Guide, 5, 0); looks_for(g, "MI", false) }, false),
-    ("shop_food", |g| { reads(g, Book::Computer, 4, 1); g.click = Some(Click::Sort(Some(By::Price))) }, false),
-    ("shop_have", |g| { reads(g, Book::Computer, 1, 0); g.click = Some(Click::Sort(Some(By::Have))) }, false),
+    ("shop_food", |g| { reads(g, Book::Computer, 5, 1); g.click = Some(Click::Sort(Some(By::Price))) }, false),
+    ("shop_have", |g| { reads(g, Book::Computer, 2, 0); g.click = Some(Click::Sort(Some(By::Have))) }, false),
     ("feeding", |g| { grown_house(g); look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2)); g.play.pots[2].fed = Some(Fed::new(Food::Bloom)); g.play.take(Pick { tool: Tool::Food, kind: Some(1) }) }, false),
     ("ails_bugs", |g| sick_plants(g, &[Ail::Aphids, Ail::Mites, Ail::Mealybugs, Ail::Gnats]), false),
     ("ails_ills", |g| sick_plants(g, &[Ail::Mildew, Ail::LeafSpot, Ail::RootRot]), false),
@@ -407,10 +433,10 @@ const SCENES: &[Scene] = &[
     ("sprinklers", |g| { sprinkles(g); look_from(&mut g.play, v(6.5, LOW, 19.0), v(3.5, 0.2, 14.3)) }, false),
     ("sprinklers_near", |g| { sprinkles(g); look_from(&mut g.play, v(3.4, LOW, 16.4), v(3.2, 0.1, 14.3)) }, false),
     ("sprinklers_cabin", |g| { sprinkles(g); at_cabin(g, 6.8, v(5.0, 2.2, 13.0), v(4.5, 0.3, 5.0)) }, false),
-    ("shop_water", |g| reads(g, Book::Computer, 6, 1), false),
-    ("shop_water_have", |g| { sprinkles(g); reads(g, Book::Computer, 6, 0) }, false),
-    ("cart_order", |g| { g.cart = vec![(Item::Seeds(Species::Basil), 2), (Item::Pot(PotKind::Terracotta), 1)]; reads(g, Book::Computer, 14, 1) }, false),
-    ("cart_empty", |g| reads(g, Book::Computer, 14, 0), false),
+    ("shop_water", |g| reads(g, Book::Computer, 7, 1), false),
+    ("shop_water_have", |g| { sprinkles(g); reads(g, Book::Computer, 7, 0) }, false),
+    ("cart_order", |g| { g.cart = vec![(Item::Seeds(Species::Basil), 2), (Item::Pot(PotKind::Terracotta), 1)]; reads(g, Book::Computer, 15, 1) }, false),
+    ("cart_empty", |g| reads(g, Book::Computer, 15, 0), false),
     ("sound_devices", |g| { g.speakers = vec!["Speakers (Realtek(R) Audio)".into(), "Headset (USB Audio)".into(), "LG TV (NVIDIA High Definition Audio)".into()]; g.shared.speaker = "Headset (USB Audio)".into(); (g.paused, g.page, g.row) = (true, Page::Sound, 5); g.drop = Some((Row::Speaker, 2)) }, false),
     ("toasts", |g| { has(g, Tool::Hands, 0.0); happens(g) }, false),
     ("notices", |g| { happens(g); g.play.notices.list[4..].iter_mut().for_each(|n| n.read = true); reads(g, Book::Notices, 0, 2) }, false),
@@ -418,7 +444,7 @@ const SCENES: &[Scene] = &[
     ("packets", |g| { g.play.stock = Stock::plenty(); g.play.lamps.push(Room::Storage); has(g, Tool::Hands, 0.0); g.play.take(Pick { tool: Tool::Seeds, kind: Some(3) }); look_from(&mut g.play, v(16.6, 0.0, 9.0), v(16.6, 1.3, 7.6)) }, false),
     ("treating", |g| { grown_house(g); look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2)); g.play.stock.add(Item::Cure(Cure::Copper), 2); g.play.pots[2].plant.as_mut().expect("it").sick = Some(Sick { ail: Ail::LeafSpot, much: 0.8 }); g.play.take(Pick { tool: Tool::Care, kind: Some(3) }) }, false),
     ("guide_ails", |g| { let mut r = Reading::open(Book::Guide); r.go(Book::Guide.tabs().len() - 1); r.choose(1); g.book = Some(r) }, false),
-    ("shop_cures", |g| reads(g, Book::Computer, 5, 2), false),
+    ("shop_cures", |g| reads(g, Book::Computer, 6, 2), false),
     ("they_feed", |g| together(g, Tool::Food, Pours::Nothing, false), false),
     ("bed", |g| { has(g, Tool::Hands, 0.0); look_from(&mut g.play, v(3.9, 0.0, 3.2), v(2.4, 0.5, 1.6)) }, false),
     ("asleep", |g| { has(g, Tool::Hands, 0.0); g.play.go_to_bed(0, g.play.feet) }, false),

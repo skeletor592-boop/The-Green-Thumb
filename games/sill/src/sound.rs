@@ -1,7 +1,7 @@
 //! Everything heard. The sounds of the house are recordings that anybody may use for anything:
 //! `sounds/SOURCES.md` says whose they are. The tune under the film is made when the game starts.
 
-use crate::{game::{Game, Home, Rules}, house::{House, fittings::Fitting}, menu::Page, notices::Kind, play::{Deed, Floor, Heard, Pours}, shape::{Dice, smooth}};
+use crate::{weather::Weather, game::{Game, Home, Rules}, house::{House, Site, fittings::Fitting}, menu::Page, notices::Kind, play::{Deed, Floor, Heard, Pours}, shape::{Dice, smooth}};
 use oz_shell::speaker::Speaker;
 use bevy::{audio::Volume, platform::collections::HashMap, prelude::*};
 
@@ -53,6 +53,7 @@ struct Clips {
     notice: Takes,
     chat: Takes,
     ping: Takes,
+    thunder: Takes,
     rake: Takes,
     buzz: Takes,
     wipe: Takes,
@@ -64,6 +65,8 @@ struct Clips {
     tune: Handle<AudioSource>,
     /// Until the next bird, in seconds.
     quiet: f32,
+    /// Until it thunders again, while there is a storm.
+    calm: f32,
     /// Seconds until the last drops fall from a can that is no longer tipped.
     drops: Vec<f32>,
     dice: Dice,
@@ -81,6 +84,9 @@ enum Goer {
     Pours(Pours),
     /// The sprinklers in the yard.
     Sprinklers,
+    /// Rain on leaves and roofs, and the wind.
+    Rain,
+    Wind,
     /// A fire, a fountain and so on.
     Fitting(Fitting),
 }
@@ -416,6 +422,55 @@ fn round(mut long: Vec<f32>) -> Vec<f32> {
     long
 }
 
+/// Rain: a soft wide hiss, and drops that are heard one by one in it.
+fn rain(seed: u32) -> Vec<f32> {
+    let mut out = blank(ROUND + 0.5);
+    let (mut dice, mut low, mut lower) = (Dice::new(seed), 0.0_f32, 0.0_f32);
+    let mut drop = (0.0_f32, 0.0_f32, 0.0_f32);
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let noise = dice.roll() * 2.0 - 1.0;
+        low += (noise - low) * 0.35;
+        lower += (low - lower) * 0.03;
+        if dice.roll() < 130.0 / RATE as f32 {
+            drop = (0.05 + dice.roll() * 0.16, 900.0 + dice.roll() * 2400.0, t);
+        }
+        let since = t - drop.2;
+        *x = (low - lower) * 0.34 + (since * drop.1 * std::f32::consts::TAU).sin() * drop.0 * (-since * 160.0).exp();
+    }
+    round(out)
+}
+
+/// Wind: it swells and falls, and gets higher as it does.
+fn wind(seed: u32) -> Vec<f32> {
+    let mut out = blank(ROUND + 0.5);
+    let (mut dice, mut low, mut lower) = (Dice::new(seed), 0.0_f32, 0.0_f32);
+    for (i, x) in out.iter_mut().enumerate() {
+        // (Whole waves in one round, so that it goes over into the next.)
+        let t = i as f32 / RATE as f32 / ROUND * std::f32::consts::TAU;
+        let gust = 0.55 + 0.28 * (t * 2.0).sin() + 0.17 * (t * 5.0 + 1.0).sin();
+        low += (dice.roll() * 2.0 - 1.0 - low) * (0.02 + 0.05 * gust);
+        lower += (low - lower) * 0.006;
+        *x = (low - lower) * 2.6 * gust;
+    }
+    round(out)
+}
+
+/// Thunder a few miles off: a crack that is hardly one any more, and a long roll.
+fn thunder(seed: u32) -> Vec<f32> {
+    let mut out = blank(5.5);
+    let (mut dice, mut low, mut lower) = (Dice::new(seed), 0.0_f32, 0.0_f32);
+    let rolls: Vec<(f32, f32)> = (0..5).map(|i| (0.1 + i as f32 * 0.55 + dice.roll() * 0.4, 1.0 - i as f32 * 0.16)).collect();
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let loud: f32 = rolls.iter().filter(|r| t > r.0).map(|r| ((t - r.0) / 0.09).min(1.0) * (-(t - r.0) * 1.5).exp() * r.1).sum();
+        low += (dice.roll() * 2.0 - 1.0 - low) * 0.02;
+        lower += (low - lower) * 0.12;
+        *x = (lower * 5.0 * loud).tanh() * 0.9;
+    }
+    faded(out)
+}
+
 /// Wood that burns: it breathes, and cracks now and then. Out in the open it is wider and cracks more.
 fn crackle(seed: u32, open: bool) -> Vec<f32> {
     let mut out = blank(ROUND + 0.5);
@@ -549,6 +604,8 @@ fn make(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
         bird: takes!(sources, "bird1", "bird2", "bird3", "bird4", "bird5"),
         tune: sources.add(wav(&tune(), 1)),
         quiet: 3.0,
+        calm: 4.0,
+        thunder: Takes { all: (0..3).map(|i| sources.add(wav(&thunder(50 + i), 1))).collect(), last: 0 },
         drops: Vec::new(),
         dice: Dice::new(77),
         deeds: HashMap::default(),
@@ -570,10 +627,11 @@ fn make(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
     commands.insert_resource(clips);
     let endless = [(Pours::Water, takes!(sources, "water"), 0.55), (Pours::Tap, takes!(sources, "tap"), 0.6), (Pours::Soil, takes!(sources, "soil"), 0.5), (Pours::Nothing, takes!(sources, "air"), 0.16)].map(|(with, clip, loud)| (Goer::Pours(with), clip, loud));
     let mut made = |samples: Vec<f32>| Takes { all: vec![sources.add(wav(&samples, 1))], last: 0 };
+    let skies = [(Goer::Rain, made(rain(71)), 0.5), (Goer::Wind, made(wind(72)), 0.55)];
     let fires = [(Fitting::WoodStove, made(crackle(61, false)), 0.5), (Fitting::FirePit, made(crackle(62, true)), 0.75), (Fitting::Stove, made(simmer()), 0.4), (Fitting::Fridge, made(hum()), 0.25), (Fitting::FlatStove, made(simmer()), 0.4), (Fitting::FlatFridge, made(hum()), 0.25), (Fitting::FireBowl, made(crackle(63, true)), 0.6)];
     let waters = [(Fitting::Fountain, takes!(sources, "water"), 0.5), (Fitting::Bath, takes!(sources, "tap"), 0.6), (Fitting::Shower, takes!(sources, "water"), 0.6)];
     let fittings = fires.into_iter().chain(waters).map(|(with, clip, loud)| (Goer::Fitting(with), clip, loud));
-    for (with, clip, loud) in endless.into_iter().chain([(Goer::Sprinklers, takes!(sources, "water"), 0.7)]).chain(fittings) {
+    for (with, clip, loud) in endless.into_iter().chain([(Goer::Sprinklers, takes!(sources, "water"), 0.7)]).chain(skies).chain(fittings) {
         commands.spawn((Goes { with, loud, up: 0.0, near: 1.0 }, AudioPlayer(clip.all[0].clone()), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0))));
     }
 }
@@ -585,11 +643,25 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, home: 
     let master = game.shared.volume;
     let (effects, nature) = (master * game.settings.effects, master * game.settings.nature);
     let dt = time.delta_secs();
+    /// What a roof leaves of the weather.
+    const ROOF: f32 = 0.38;
+    let covered = Site::at(game.play.feet).covers(game.play.feet);
     for (mut goes, mut sink) in &mut on {
         let air = goes.with == Goer::Pours(Pours::Nothing);
+        let natural = air || matches!(goes.with, Goer::Rain | Goer::Wind);
         // Whoever pours is heard, the nearer the louder.
         let ear = game.play.eye();
         let near = match goes.with {
+            Goer::Rain | Goer::Wind => {
+                let now = game.play.weather();
+                let much = match (goes.with, now.kind) {
+                    (Goer::Rain, Weather::Storm) => 1.0,
+                    (Goer::Rain, Weather::Rain) => 0.6,
+                    (Goer::Wind, kind) => kind.def().blows,
+                    _ => 0.0,
+                } * now.strong;
+                if covered { much * ROOF } else { much }
+            }
             Goer::Sprinklers if !game.play.sprinkling(game.play.site()) => 0.0,
             Goer::Sprinklers => {
                 let near = home.house.sprinklers.iter().map(|at| from_afar(at.distance(ear))).fold(0.0, f32::max);
@@ -615,7 +687,7 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, home: 
         if goes.with == Goer::Pours(Pours::Water) && awake && !wanted && was > TIPPED && goes.up <= TIPPED {
             clips.drops = vec![0.25 + clips.dice.roll() * 0.15, 0.7 + clips.dice.roll() * 0.4];
         }
-        sink.set_volume(Volume::Linear(eased(goes.up) * goes.near * goes.loud * if air { nature } else { effects }));
+        sink.set_volume(Volume::Linear(eased(goes.up) * goes.near * goes.loud * if natural { nature } else { effects }));
     }
     if !awake {
         clips.drops.clear();
@@ -676,10 +748,20 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, home: 
         clips.drops.swap_remove(i);
         once(clips.drop.next(dice), 0.16 * effects, 0.85 + dice.roll() * 0.3);
     }
+    let now = game.play.weather();
+    // (Birds wait under the leaves until the rain is over.)
+    let wet = now.strong > 0.2 && matches!(now.kind, Weather::Rain | Weather::Storm | Weather::Snow);
+    if now.kind == Weather::Storm && now.strong > 0.5 {
+        clips.calm -= dt;
+        if clips.calm <= 0.0 {
+            clips.calm = 9.0 + dice.roll() * 16.0;
+            once(clips.thunder.next(dice), (0.3 + dice.roll() * 0.3) * nature * if covered { 0.6 } else { 1.0 }, 0.85 + dice.roll() * 0.25);
+        }
+    }
     clips.quiet -= dt;
     if clips.quiet <= 0.0 {
         clips.quiet = 7.0 + dice.roll() * 14.0;
-        if (6.0..19.0).contains(&game.play.hour()) {
+        if (6.0..19.0).contains(&game.play.hour()) && !wet {
             once(clips.bird.next(dice), (0.14 + dice.roll() * 0.14) * nature, 0.96 + dice.roll() * 0.08);
         }
     }
@@ -743,10 +825,15 @@ mod tests {
 
     #[test]
     fn made_sounds_begin_and_end_in_silence_and_do_not_clip() {
-        for (name, s) in [("bell", bell()), ("chime", chime(false)), ("urgent", chime(true)), ("blip", blip()), ("sizzle", sizzle(40)), ("ping", ping()), ("rake", rake(60)), ("buzz", buzz(80)), ("wipe", wipe(90)), ("till", till()), ("tear", tear(5))] {
+        for (name, s) in [("bell", bell()), ("chime", chime(false)), ("urgent", chime(true)), ("blip", blip()), ("sizzle", sizzle(40)), ("ping", ping()), ("rake", rake(60)), ("buzz", buzz(80)), ("wipe", wipe(90)), ("thunder", thunder(50)), ("till", till()), ("tear", tear(5))] {
             let most = s.iter().fold(0.0_f32, |m, x| m.max(x.abs()));
             assert!(most > 0.1 && most < 1.0, "{name}: {most}");
             assert!(s[0].abs() < 0.02 && s[s.len() - 1].abs() < 0.01, "{name}");
+        }
+        // (What goes on does not begin in silence, but it does not clip either.)
+        for (name, s) in [("rain", rain(71)), ("wind", wind(72))] {
+            let most = s.iter().fold(0.0_f32, |m, x| m.max(x.abs()));
+            assert!(most > 0.1 && most < 1.0, "{name}: {most}");
         }
         assert!(from_afar(0.0) == 1.0 && from_afar(4.0) < 0.5 && from_afar(20.0) == 0.0);
     }

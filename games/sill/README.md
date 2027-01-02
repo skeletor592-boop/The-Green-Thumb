@@ -69,6 +69,14 @@ somebody's hand it hangs there, and it goes back by itself when they step into t
 beds that spray all around them, and a dripper in every pot, at 6 every morning. It can be turned off there. Water costs $1 for ten litres, from
 cans too; the bill comes in the morning, and is never more than there is.
 
+**Weather** (`weather.rs`, `play/sky.rs`, `scene/weather.rs`) changes every six hours or so, and is another one over each house; it stands under the clock. Rain waters what is in the open,
+and a storm may soak it, and breaks tall plants. Wind and a heat wave dry the soil, and snow harms exotic plants and succulents. People are told of a storm, heat or snow a few hours before, if something stands
+in its way. A roof, a shade or a greenhouse keep all of it off, and it never kills a plant by itself. The first day is always clear. Everything follows from one number of the game and the clock, so friends see the same.
+
+**Orders** (`play/orders.rs`) are on the computer under ORDERS: people ask for plants or harvests, and pay half as much again as the market, or twice as much. Take an order, grow it in the days there are, and press SEND IT. Each brings points for
+your **reputation**, as many as the plant is hard to grow, 1 to 5. The better that is, from NEW IN TOWN to FAMOUS, the harder and dearer are the plants people ask for. An order that was taken and is not sent in time costs points;
+an offer nobody takes costs nothing. Nobody orders in Creative.
+
 **Notifications** (`notices.rs`): thirsty, sick and grown plants, bills, parcels and friends show up at the top right.
 The last forty can be read in a list, a page for plants, one for money and parcels, and one for house and friends. New ones are bright with a full dot and
 counted on their page; what one has looked at for a moment is read, and steps back with a ring. MARK ALL AS READ sees to all at once, and then clears the list.
@@ -291,6 +299,7 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | `play.rs` | walking, pots, soil, seeds, water, and how plants fare; `play/guests.rs`: what others do in the house; `play/keep.rs`: the house as text; `play/shelving.rs`, `play/trade.rs`: putting up shelves, and selling, ordering and parcels; `play/garden.rs`, `play/hydro.rs`: what grows in the earth and in water |
 | `shelves.rs` (`shelves/beds.rs`, `shelves/hydro.rs`, `shelves/glass.rs`, `shelves/outdoors.rs`), `soils.rs`, `cans.rs`, `stock.rs` | the kinds of shelves, hooks, lights, raised beds and water systems, of soil and of cans; what is owned, what it costs, and parcels |
 | `young.rs` (`young/looks.rs`: how they look), `play/young.rs`, `play/chores.rs` | cuttings, culture jars, shovel and shears, and the small games (`face/chore.rs` draws them); `play/hunt.rs`, `play/wipe.rs`, `play/swat.rs`, `play/bee.rs`: one of them each; `play/tasks.rs`: raking and cooking |
+| `weather.rs`, `play/sky.rs`, `play/orders.rs` | the weather, what it does to plants, and what people order |
 | `units.rs` | amounts and sizes in words, metric or US |
 | `foods.rs` | the kinds of fertilizer: what each does and for how long |
 | `ails.rs` | bugs and diseases, when they come, how they look, and the remedies |

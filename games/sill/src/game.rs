@@ -474,7 +474,8 @@ impl Game {
 
     /// A house as it is found by whoever begins to play in the way that was chosen.
     fn new_house(&self, home: &Home) -> Play {
-        let play = if self.wants == Mode::Creative { Play::garden_house(&home.house, &home.light) } else { Play::new(&home.house, &home.light) };
+        let mut play = if self.wants == Mode::Creative { Play::garden_house(&home.house, &home.light) } else { Play::new(&home.house, &home.light) };
+        play.sky = crate::weather::any();
         play.in_mode(self.wants)
     }
 

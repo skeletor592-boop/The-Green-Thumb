@@ -26,10 +26,14 @@ pub enum Kind {
     Rooted,
     /// Weeds in a bed.
     Weeds,
+    /// Bad weather comes.
+    Weather,
+    /// Somebody wants something grown.
+    Order,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 15] = [Kind::Thirst, Kind::Sick, Kind::Dead, Kind::Grown, Kind::Well, Kind::Money, Kind::Parcel, Kind::People, Kind::House, Kind::Sleep, Kind::Story, Kind::Light, Kind::Overgrown, Kind::Rooted, Kind::Weeds];
+    pub const ALL: [Kind; 17] = [Kind::Thirst, Kind::Sick, Kind::Dead, Kind::Grown, Kind::Well, Kind::Money, Kind::Parcel, Kind::People, Kind::House, Kind::Sleep, Kind::Story, Kind::Light, Kind::Overgrown, Kind::Rooted, Kind::Weeds, Kind::Weather, Kind::Order];
 
     /// In a word. A save calls it that too: never change one.
     pub fn name(self) -> &'static str {
@@ -49,6 +53,8 @@ impl Kind {
             Kind::Overgrown => "OVERGROWN",
             Kind::Rooted => "NEW PLANTS",
             Kind::Weeds => "WEEDS",
+            Kind::Weather => "WEATHER",
+            Kind::Order => "ORDER",
         }
     }
 
@@ -68,17 +74,19 @@ impl Kind {
             Kind::Overgrown => 0xb8d84a,
             Kind::Rooted => 0x8fe0b4,
             Kind::Weeds => 0xa89a5c,
+            Kind::Weather => 0x9fc8d8,
+            Kind::Order => 0xe89ab8,
         }
     }
 
     /// Something suffers if nobody does anything. Time that flies is slowed down for it.
     pub fn urgent(self) -> bool {
-        matches!(self, Kind::Thirst | Kind::Light | Kind::Sick | Kind::Dead | Kind::Sleep)
+        matches!(self, Kind::Thirst | Kind::Light | Kind::Sick | Kind::Dead | Kind::Sleep | Kind::Weather)
     }
 
     /// Whether the list shows it among the plants.
     pub fn of_plants(self) -> bool {
-        matches!(self, Kind::Thirst | Kind::Light | Kind::Sick | Kind::Dead | Kind::Grown | Kind::Well | Kind::Overgrown | Kind::Rooted | Kind::Weeds)
+        matches!(self, Kind::Thirst | Kind::Light | Kind::Sick | Kind::Dead | Kind::Grown | Kind::Well | Kind::Overgrown | Kind::Rooted | Kind::Weeds | Kind::Weather)
     }
 
     /// What is said of several at once, rather than one line for each.

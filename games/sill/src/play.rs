@@ -31,7 +31,9 @@ mod night;
 mod rest;
 mod tasks;
 mod shelving;
+mod sky;
 pub mod story;
+pub mod orders;
 mod trade;
 mod water;
 mod young;
@@ -639,6 +641,14 @@ pub struct Play {
     trip: Option<(Site, f32)>,
     /// The last time that everybody went to another house together, and to which.
     pub moved: Moved,
+    /// What the weather follows from (`weather.rs`). With 0 it is always clear.
+    pub sky: u32,
+    /// What people order from the shop.
+    pub desk: orders::Desk,
+    /// Orders that somebody was reminded of.
+    reminded: Vec<u32>,
+    /// The last bad weather that people were told of, for each house.
+    foretold: [i32; 3],
     /// Whether the picture of the house one comes to is still being made: it stays dark for as long.
     pub settles: bool,
 }
@@ -909,7 +919,7 @@ impl Play {
             feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, rises: None, mixes: false, going: Vec2::ZERO, paces: 0.0,
             units: Default::default(), outfit: Outfit::default(), clock: Default::default(), told_late: false, bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, gear_kind: 0, cutting_kind: 0, chore: None, games: false, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), notices: Notices::default(), warned: true, marks: Vec::new(), renews: None, near: None, rakes: 0.0, heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
             stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, pot_turn: 0.0, shelf_turn: (0, 0), aim_shelf: None, thing: None, called: None, typing: false,
-            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, nights: 0, tally: Tally::default(), mode: Mode::Free, tale: Tale::default(), done: Done::default(), on: Vec::new(), bath: 0.0, counted: None, seat: 0, bought: Site::House, trip: None, moved: Moved::default(), settles: false, water: Water::default(), dawn: None, evening: None, sitting: None, sunk: 0.0,
+            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, nights: 0, tally: Tally::default(), mode: Mode::Free, tale: Tale::default(), done: Done::default(), on: Vec::new(), bath: 0.0, counted: None, seat: 0, bought: Site::House, trip: None, moved: Moved::default(), sky: 0, foretold: [0; 3], desk: orders::Desk::default(), reminded: Vec::new(), settles: false, water: Water::default(), dawn: None, evening: None, sitting: None, sunk: 0.0,
         }
     }
 
@@ -1036,6 +1046,7 @@ impl Play {
         if self.fire_dries(p) > TELLS && p.kind != PotKind::Cup && p.plant.as_ref().is_some_and(|x| !x.dead) {
             all.push("NEAR A FIRE: IT DRIES OUT FASTER".into());
         }
+        all.extend(self.weathers(p).map(String::from));
         if self.is_cramped(p) {
             all.push("TOO CLOSE TO THE SIDE OF THE BED: NO ROOM TO GROW".into());
         }
@@ -1144,6 +1155,8 @@ impl Play {
     pub fn grow(&mut self, days: f32) {
         let (hour, mut told) = (self.hour(), Vec::<News>::new());
         self.dawns();
+        self.forecast();
+        self.run_desk();
         let creates = self.creative();
         if !creates {
             self.catch(days, &mut told);
@@ -1152,12 +1165,13 @@ impl Play {
         // Those with their roots in water, and in whose: only as long as there is some.
         let tanks: Vec<Option<usize>> = self.pots.iter().map(|p| if p.kind == PotKind::Cup { self.system_at(p.at).filter(|i| self.shelves[*i].tank > 0.0) } else { None }).collect();
         let mut drunk = vec![0.0; self.shelves.len()];
+        let skies: Vec<sky::Feels> = self.pots.iter().map(|p| self.feels(p)).collect();
         let about: Vec<(f32, bool, f32)> = self.pots.iter().map(|p| (self.fire_dries(p), self.is_moist(p), self.grows_to(p))).collect();
         /// In a greenhouse plants grow faster, and dry more slowly.
         const GLASS_GROWS: f32 = 1.25;
         const GLASS_DRIES: f32 = 0.7;
-        for (((pot, (light, lamp)), tank), (warm, moist, room)) in self.pots.iter_mut().zip(lights).zip(tanks).zip(about) {
-            let (warm, grows) = if moist { (warm * GLASS_DRIES, GLASS_GROWS) } else { (warm, 1.0) };
+        for ((((pot, (light, lamp)), tank), (warm, moist, room)), sky) in self.pots.iter_mut().zip(lights).zip(tanks).zip(about).zip(skies) {
+            let (warm, grows) = if moist { (warm * GLASS_DRIES, GLASS_GROWS) } else { (warm * sky.dries, sky.grows) };
             let def = pot.kind.def();
             let thirst = pot.plant.as_ref().filter(|p| !p.dead).map_or(0.4, |p| p.species.def().drinks * (0.45 + 0.55 * p.age));
             // Small pots dry sooner.
@@ -1166,6 +1180,7 @@ impl Play {
             pot.fed = pot.fed.and_then(|f| f.after(days));
             let was_wet = pot.wet;
             pot.wet = (pot.wet - days * 0.3 * thirst * (0.55 + light * 0.75) * small * def.breathes * pot.mix.dries() * warm * food.map_or(1.0, |f| f.dries)).max(0.0);
+            pot.wet = sky.rain_on(pot.wet, days);
             /// What goes out of a jar in a day.
             const JAR_DRIES: f32 = 0.12;
             match pot.kind.medium() {
@@ -1203,6 +1218,9 @@ impl Play {
                 told.push(News::on(p.seed, Kind::Well, format!("THE {} IN THE {place} IS RID OF {}", s.name, had.ail.def().name)));
             }
             p.health = (p.health + days * (change + food.map_or(0.0, |f| f.heals))).clamp(0.0, 1.0);
+            if !creates {
+                p.health = sky.harm(p.health, days);
+            }
             if p.health <= 0.0 {
                 p.dead = true;
                 told.push(News::on(p.seed, Kind::Dead, format!("THE {} IN THE {place} HAS DIED{}", s.name, p.sick.take().map(|s| s.ail.def().name).or(amiss.filter(|_| (DRY..=SWAMP).contains(&wet)).map(Amiss::called)).map_or(String::new(), |of| format!(" OF {of}")))));

@@ -281,6 +281,27 @@ fn what_a_guest_orders_is_ordered_for_everybody() {
     assert!(t.guests.iter().all(|g| g.1.stock.money == t.host.stock.money && g.1.parcels.len() == parcels + 1));
 }
 
+/// Orders are the shop's: a guest can take and send them, and everybody has the same weather.
+#[test]
+fn a_guest_takes_an_order_and_sends_it() {
+    use crate::play::orders::{Order, Wants};
+    let mut t = Table::new(2);
+    t.host.sky = 77;
+    let order = Order { id: 3, who: 1, species: Species::Basil, wants: Wants::Harvest, many: 2, pays: 31, until: t.host.time + 2.0, taken: false };
+    (t.host.desk.orders, t.host.desk.came, t.host.desk.next) = (vec![order], 3, 999.0);
+    *t.host.stock.goods_of(Species::Basil) = 2;
+    t.wait(60);
+    assert!(t.guests.iter().all(|g| g.1.desk.orders == [order] && g.1.sky == 77));
+    t.guests[0].1.trade(Act::TakeOrder(3));
+    t.wait(60);
+    assert!(t.host.desk.orders[0].taken && t.guests.iter().all(|g| g.1.desk == t.host.desk));
+    let money = t.host.stock.money;
+    t.guests[0].1.trade(Act::SendOrder(3));
+    t.wait(60);
+    assert_eq!((t.host.stock.money, t.host.desk.sent, t.host.desk.orders.len()), (money + 31, 1, 0));
+    assert!(t.guests.iter().all(|g| g.1.desk == t.host.desk && g.1.stock.money == money + 31));
+}
+
 /// Whoever it is that goes to another house, everybody goes along; and what they carried stays in the old one.
 #[test]
 fn everybody_moves_house_together() {

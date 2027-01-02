@@ -2,7 +2,7 @@
 //! work at once, say what they did, and are told how the house is after it. Nothing here knows how
 //! that travels; `net.rs` does.
 
-use crate::{ails::Cure, foods::Food, soils::Earth};
+use crate::{play::orders::Desk, ails::Cure, foods::Food, soils::Earth};
 use crate::{
     house::{fittings::Fitting, House, Room, Site},
     light::Light,
@@ -75,6 +75,9 @@ pub enum Act {
     BuySprinklers(Site),
     Sprinklers(Site, bool),
     SellGoods(Species),
+    /// Says yes to what somebody ordered, and sends it off.
+    TakeOrder(u32),
+    SendOrder(u32),
     /// A piece of a plant for the bag.
     Cut { id: u32 },
     /// A cutting into a pot or a jar.
@@ -164,6 +167,9 @@ pub struct World {
     pub night: Option<Night>,
     /// The last house that everybody went to together.
     pub moved: Moved,
+    /// What the weather follows from.
+    pub sky: u32,
+    pub desk: Desk,
 }
 
 /// What a guest says.
@@ -364,6 +370,8 @@ impl Hosting {
             people: self.people(own_name, play),
             night: play.night,
             moved: play.moved,
+            sky: play.sky,
+            desk: play.desk.clone(),
         }
     }
 }
@@ -396,6 +404,7 @@ impl Visiting {
         // (Or is on the way to.)
         let with_host = world.people.iter().find(|p| p.seat == 0).map_or(Site::Cabin, |p| Site::at(p.body.feet));
         play.moved = world.moved;
+        play.sky = world.sky;
         play.arrive(if world.moved.number > 0 && world.night.is_none() { world.moved.to } else { with_host });
         play.visit(seat);
         let mut me = Self { seat, seq: 0, waiting: Vec::new(), said: Vec::new(), heard: None, acked: 0, later: HashMap::new(), touched: HashMap::new(), lamps_touched: 0, parcels_touched: 0, stock_touched: 0, carried: 0 };
@@ -587,8 +596,9 @@ impl Visiting {
                 }
             }
             // (It goes with the money that was paid for it.)
-            (play.stock, play.bought, play.water) = (world.stock, world.bought, world.water);
+            (play.stock, play.bought, play.water, play.desk) = (world.stock, world.bought, world.water, world.desk);
         }
+        play.sky = world.sky;
         play.set_mode(world.mode);
         play.tale.hears(world.tale.0, world.tale.1);
         let mut moved = false;

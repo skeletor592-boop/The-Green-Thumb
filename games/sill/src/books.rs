@@ -3,7 +3,7 @@
 //! `face/books.rs` says how it looks.
 
 use crate::young::Gear;
-use crate::{
+use crate::{play::orders::{LEVELS, Wants, hard}, 
     cans::CanKind,
     ails::{Ail, Cure},
     foods::Food,
@@ -34,6 +34,8 @@ pub enum Book {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
     Sell,
+    /// What people want to have grown for them.
+    Orders,
     /// The houses: to buy, and to go to.
     Homes,
     Shop(Goods),
@@ -61,7 +63,7 @@ impl Topic {
         match self {
             Topic::All => "ALL",
             Topic::Plants => "PLANTS",
-            Topic::Money => "MONEY & PARCELS",
+            Topic::Money => "MONEY & ORDERS",
             Topic::House => "HOUSE & FRIENDS",
         }
     }
@@ -75,7 +77,7 @@ impl Topic {
         match self {
             Topic::All => true,
             Topic::Plants => kind.of_plants(),
-            Topic::Money => matches!(kind, Kind::Money | Kind::Parcel),
+            Topic::Money => matches!(kind, Kind::Money | Kind::Parcel | Kind::Order),
             Topic::House => matches!(kind, Kind::House | Kind::People | Kind::Sleep | Kind::Story),
         }
     }
@@ -348,7 +350,7 @@ impl Book {
     pub fn tabs(self) -> &'static [Tab] {
         match self {
             Book::Computer => &[
-                Tab::Sell, Tab::Shop(Goods::Seeds), Tab::Shop(Goods::Pots), Tab::Shop(Goods::Soils), Tab::Shop(Goods::Foods), Tab::Shop(Goods::Cures), Tab::Shop(Goods::Cans), Tab::Shop(Goods::Shelves), Tab::Shop(Goods::Hooks), Tab::Shop(Goods::Lights), Tab::Shop(Goods::Beds), Tab::Shop(Goods::Hydro), Tab::Shop(Goods::Shades), Tab::Shop(Goods::Glass), Tab::Homes, Tab::Cart,
+                Tab::Sell, Tab::Orders, Tab::Shop(Goods::Seeds), Tab::Shop(Goods::Pots), Tab::Shop(Goods::Soils), Tab::Shop(Goods::Foods), Tab::Shop(Goods::Cures), Tab::Shop(Goods::Cans), Tab::Shop(Goods::Shelves), Tab::Shop(Goods::Hooks), Tab::Shop(Goods::Lights), Tab::Shop(Goods::Beds), Tab::Shop(Goods::Hydro), Tab::Shop(Goods::Shades), Tab::Shop(Goods::Glass), Tab::Homes, Tab::Cart,
             ],
             Book::Storage => &[
                 Tab::Have(Goods::Seeds), Tab::Have(Goods::Pots), Tab::Have(Goods::Soils), Tab::Have(Goods::Foods), Tab::Have(Goods::Cures), Tab::Have(Goods::Cans), Tab::Have(Goods::Shelves), Tab::Have(Goods::Hooks), Tab::Have(Goods::Lights), Tab::Have(Goods::Beds), Tab::Have(Goods::Hydro), Tab::Have(Goods::Shades), Tab::Have(Goods::Glass), Tab::Harvest, Tab::Parcels,
@@ -377,10 +379,17 @@ impl Tab {
             Tab::News(topic) if let Some(new) = topic.unread(&p.notices) => format!("{} ({new})", topic.name()),
             Tab::News(topic) => topic.name().into(),
             Tab::Sell => "SELL".into(),
+            // How many of them can be sent off.
+            Tab::Orders => match p.desk.orders.iter().filter(|o| o.taken && p.ready_for(o) >= o.many as u32).count() {
+                0 => "ORDERS".into(),
+                n => format!("ORDERS {n}"),
+            },
             Tab::Homes => "HOUSES".into(),
             Tab::Shop(goods) | Tab::Have(goods) => goods.in_short().into(),
-            Tab::Cart if cart.is_empty() => "CART".into(),
-            Tab::Cart => format!("CART ({})", cart.iter().map(|x| x.1 as u32).sum::<u32>()),
+            Tab::Cart => match cart.iter().map(|x| x.1 as u32).sum::<u32>() {
+                0 => "CART".into(),
+                n => format!("CART {n}"),
+            },
             Tab::Harvest => "HARVEST".into(),
             Tab::Parcels => "ON THE WAY".into(),
             Tab::Plants(chapter) => chapter.name().into(),
@@ -396,6 +405,10 @@ pub enum Line {
     Plant(u32),
     Harvest(Species),
     SellAll,
+    /// What people think of the shop.
+    Fame,
+    /// What somebody ordered, by its number.
+    Order(u32),
     Item(Item),
     Parcel(u32),
     Species(Species),
@@ -549,6 +562,15 @@ impl Reading {
                 }
                 or(lines, "NOTHING IS READY TO SELL YET")
             }
+            Tab::Orders if !p.takes_orders() => vec![Line::Empty(if p.creative() { "NOBODY ORDERS IN CREATIVE" } else { "NOBODY ORDERS HERE" })],
+            Tab::Orders => {
+                // (Those that one has taken come first, the most urgent on top.)
+                let mut all: Vec<_> = p.desk.orders.iter().collect();
+                all.sort_by(|a, b| b.taken.cmp(&a.taken).then(a.until.total_cmp(&b.until)));
+                let lines = all.into_iter().map(|o| Line::Order(o.id));
+                let none = p.desk.orders.is_empty().then_some(Line::Empty("NO ORDERS JUST NOW"));
+                [Line::Fame].into_iter().chain(lines).chain(none).collect()
+            }
             Tab::Shop(goods) => {
                 let mut items: Vec<Item> = goods.all().collect();
                 self.sort.order(&mut items, p);
@@ -587,6 +609,11 @@ impl Reading {
                 (format!("{n} X {what}"), if self.book == Book::Computer { format!("${}", n * s.def().harvest_sells) } else { String::new() })
             }
             Line::SellAll => ("SELL ALL HARVESTS".into(), format!("${}", Species::ALL.iter().zip(p.stock.goods).map(|(s, n)| s.def().harvest_sells * n as u32).sum::<u32>())),
+            Line::Fame => ("REPUTATION".into(), p.desk.called().into()),
+            Line::Order(id) => p.desk.order(id).map_or_else(Default::default, |o| {
+                let state = if !o.taken { "NEW".into() } else { match p.ready_for(o) { n if n >= o.many as u32 => "READY".into(), n => format!("{n} OF {}", o.many) } };
+                (o.what(), format!("{state}  {:>4}", format!("${}", o.pays)))
+            }),
             // How many there are already, and what one costs; in the cart, what all of them do.
             Line::Item(item) if self.book == Book::Computer && has_one(p, item) => (item.name(), if p.stock.count(item) > 0 { "YOURS" } else { "ON ITS WAY" }.into()),
             Line::Item(item) if self.book == Book::Computer && item.once() => (item.name(), format!("${}", item.price())),
@@ -643,6 +670,30 @@ impl Reading {
                 None => card("", String::new(), String::new(), ""),
             },
             Line::Harvest(s) => card(s.def().harvest.map_or("", |h| h.0), format!("${} EACH", s.def().harvest_sells), format!("PICKED FROM {}.", s.def().name), if shop { "SELL THESE" } else { "" }),
+            Line::Fame => {
+                let more = match p.desk.ahead() {
+                    Some((name, points)) => format!("{points} MORE POINT{} UNTIL IT IS {name}.", if points == 1 { "" } else { "S" }),
+                    None => "NO SHOP HAS A BETTER NAME.".into(),
+                };
+                let text = format!("{more}\n\nPEOPLE ORDER WHAT THEY WANT GROWN. TAKE AN ORDER, GROW IT, AND SEND IT FROM HERE. THE HARDER A PLANT IS, THE MORE IT PAYS AND THE MORE POINTS IT BRINGS.\n\nTHE BETTER YOUR REPUTATION, THE HARDER THE PLANTS PEOPLE TRUST YOU WITH. WHOEVER WAITS IN VAIN COSTS YOU POINTS.\n\nORDERS SENT: {}", p.desk.sent);
+                card(&format!("YOUR SHOP IS {}", p.desk.called()), format!("LEVEL {} OF {LEVELS}", p.desk.level()), text, "")
+            }
+            Line::Order(id) => match p.desk.order(id) {
+                Some(o) => {
+                    let (hard, ready) = (hard(o.species), p.ready_for(o));
+                    let d = o.species.def();
+                    let left = o.until - p.time;
+                    let asks = match o.wants {
+                        Wants::Plants => "FULLY GROWN, HEALTHY PLANTS. YOU KEEP THE POTS.",
+                        Wants::Harvest => "FRESHLY PICKED, OUT OF STORAGE.",
+                    };
+                    let (time, does) = if !o.taken { (format!("YOU HAVE {} DAYS FROM WHEN YOU TAKE IT. THE OFFER ENDS IN {}.", o.days(), span(left)), "TAKE THE ORDER") } else { (format!("IT HAS TO BE SENT WITHIN {}.", span(left)), if ready >= o.many as u32 { "SEND IT" } else { "" }) };
+                    let places = p.places_for(o);
+                    let from = if o.taken && !places.is_empty() { format!("\nFROM: {}", places.join(", ")) } else { String::new() };
+                    card(&o.what(), format!("FOR {}.  PAYS ${}", o.from(), o.pays), format!("{asks}\n\n{time}\n\nREADY: {ready} OF {}{from}\nDIFFICULTY: {hard} OF {LEVELS}\nREPUTATION: +{hard}\nGROWN IN: ABOUT {} DAYS{}", o.many, d.days, if o.species.is_tree() { ", OUT IN THE YARD" } else { "" }), does)
+                }
+                None => card("THIS ORDER IS GONE", String::new(), String::new(), ""),
+            },
             Line::SellAll => card("EVERYTHING PICKED", String::new(), "ALL HARVESTS AT ONCE. PLANTS IN THEIR POTS ARE SOLD ONE BY ONE.".into(), "SELL ALL HARVESTS"),
             Line::Item(item) => {
                 let (under, text) = describe(item, p.units, p.clock);
@@ -725,6 +776,8 @@ impl Reading {
                     Tab::News(_) => "WHAT HAPPENS IN THE HOUSE IS LISTED HERE: THIRSTY, SICK AND GROWN PLANTS, BILLS, PARCELS AND FRIENDS.",
                     Tab::Sell => "PLANTS CAN BE SOLD ONCE THEY ARE FULLY GROWN, AND SO CAN WHATEVER IS HARVESTED.",
                     Tab::Harvest => "WHAT IS PICKED FROM GROWN PLANTS IS KEPT HERE UNTIL IT IS SOLD.",
+                    Tab::Orders if !p.takes_orders() => "HERE YOU GROW WHAT YOU LIKE.",
+                    Tab::Orders => "PEOPLE WRITE EVERY DAY OR SO. YOU ARE TOLD WHEN SOMEBODY DOES.",
                     _ => "ORDER SOME ON THE COMPUTER. PARCELS COME TO THE FRONT DOOR.",
                 };
                 card(why, String::new(), what.into(), "")
@@ -775,6 +828,7 @@ impl Reading {
             Line::Harvest(s) | Line::Species(s) => Some(Item::Seeds(s)),
             Line::Ail(a) => a.cures().next().map(Item::Cure),
             Line::Plant(id) => p.pot(id)?.plant.as_ref().map(|x| Item::Seeds(x.species)),
+            Line::Order(id) => Some(Item::Seeds(p.desk.order(id)?.species)),
             Line::Sprinklers(_) => Some(Item::Can(CanKind::Hose)),
             Line::Notice(i) => Some(match p.notices.list.get(i)?.kind {
                 Kind::Thirst => Item::Can(CanKind::Classic),
@@ -1045,6 +1099,10 @@ impl Reading {
                 }
                 format!("SOLD FOR ${}", p.stock.money.saturating_sub(before))
             }
+            Line::Order(id) => match p.desk.order(id) {
+                Some(o) if o.taken => p.trade(Act::SendOrder(id)),
+                _ => p.trade(Act::TakeOrder(id)),
+            },
             Line::Home(site) if !p.owns(site) => p.trade(Act::BuyHome(site)),
             Line::Sprinklers(site) => p.trade(match p.sprinklers(site) {
                 Sprinklers::Missing => Act::BuySprinklers(site),
@@ -1063,6 +1121,16 @@ impl Reading {
             _ => return true,
         };
         true
+    }
+}
+
+/// So much time in words, from days.
+fn span(days: f32) -> String {
+    let hours = (days * 24.0).max(0.0).ceil() as u32;
+    match hours {
+        0 | 1 => "AN HOUR".into(),
+        2..=47 => format!("{hours} HOURS"),
+        _ => format!("{} DAYS", hours / 24),
     }
 }
 
@@ -1142,7 +1210,7 @@ mod tests {
         p.note(Kind::Money, "FOUR");
         r.dwell(&mut p, 0.5);
         assert_eq!((read(&p), r.row), (vec!["TWO".to_string()], 2));
-        assert_eq!(Tab::News(Topic::Money).name(&p, &cart), "MONEY & PARCELS (1)");
+        assert_eq!(Tab::News(Topic::Money).name(&p, &cart), "MONEY & ORDERS (1)");
         // To press one that is about nothing in the yard only reads it.
         assert!(r.turn(&accept(), &mut p, &mut cart) && p.notices.unread() == 3 && p.marks.is_empty());
         r.do_for_all(&mut p);
@@ -1193,11 +1261,12 @@ mod tests {
         assert_eq!(p.stock.money, before + Species::Tomato.def().sells);
         assert!(p.pot(pot).is_some_and(|x| x.plant.is_none()) && p.acts == [Act::Sell { id: pot }]);
         // Two packets of basil, and in the cart a press places the order.
-        r.go(1);
+        r.go(2);
         r.choose(r.lines(&p, &cart).iter().position(|l| *l == Line::Item(Item::Seeds(Species::Basil))).expect("it is sold"));
         r.turn(&UiNav { right: true, ..Default::default() }, &mut p, &mut cart);
         r.turn(&UiNav { right: true, ..Default::default() }, &mut p, &mut cart);
         assert_eq!(cart, [(Item::Seeds(Species::Basil), 2)]);
+        r.turn(&UiNav { tab_prev: true, ..Default::default() }, &mut p, &mut cart);
         r.turn(&UiNav { tab_prev: true, ..Default::default() }, &mut p, &mut cart);
         r.turn(&UiNav { tab_prev: true, ..Default::default() }, &mut p, &mut cart);
         assert_eq!((r.now(), r.chosen(&p, &cart)), (Tab::Cart, Line::Item(Item::Seeds(Species::Basil))));
@@ -1246,7 +1315,7 @@ mod tests {
     #[test]
     fn a_long_list_scrolls_and_keeps_its_line_in_sight() {
         let (p, cart) = (Play::bare(), List::new());
-        let mut r = Reading { tab: 1, ..Reading::open(Book::Computer) };
+        let mut r = Reading { tab: 2, ..Reading::open(Book::Computer) };
         let many = r.lines(&p, &cart).len();
         assert!(many > SHOWN);
         for (to, top) in [(1.0, many - SHOWN), (7.0, many - SHOWN), (0.0, 0), (-1.0, 0)] {
@@ -1265,7 +1334,7 @@ mod tests {
     fn the_shop_can_be_put_in_order() {
         let mut p = Play::bare();
         p.stock.add(Item::Seeds(Species::Rose), 30);
-        let mut r = Reading { tab: 1, ..Reading::open(Book::Computer) };
+        let mut r = Reading { tab: 2, ..Reading::open(Book::Computer) };
         let items = |r: &Reading, p: &Play| r.lines(p, &List::new()).into_iter().map(|l| if let Line::Item(i) = l { i } else { panic!("{l:?}") }).collect::<Vec<_>>();
         assert!(items(&r, &p).iter().map(|i| i.name()).is_sorted());
         r.sort_by(Some(By::Price));
@@ -1292,7 +1361,7 @@ mod tests {
         r.sort_by(Some(By::Light));
         assert!(likes(&r)[0].starts_with("FULL SUN"));
         // (Pots have no days to grow.)
-        r.go(2);
+        r.go(3);
         assert!(r.offers(By::Price) && !r.offers(By::Days) && !r.offers(By::Light) && !r.offers(By::Kind));
         assert!(r.sorts() && !Reading::open(Book::Storage).sorts());
     }
@@ -1358,7 +1427,7 @@ mod tests {
                 }
             }
         }
-        r.go(1);
+        r.go(2);
         let Line::Item(first) = r.chosen(&p, &cart) else { panic!("something to buy") };
         // It is gray until something is in the cart.
         r.turn(&accept(), &mut p, &mut cart);

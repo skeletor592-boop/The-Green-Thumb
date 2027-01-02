@@ -7,6 +7,7 @@ mod birds;
 mod people;
 mod ready;
 mod things;
+mod weather;
 mod spigot;
 mod water;
 mod seat;
@@ -69,10 +70,13 @@ struct Kit {
     ghosts: [Handle<StandardMaterial>; 2],
     bulb: Handle<StandardMaterial>,
     sky: Handle<StandardMaterial>,
+    clouds: Handle<StandardMaterial>,
     sun: Handle<StandardMaterial>,
     drop: Handle<StandardMaterial>,
     /// What hangs in the air for a moment.
     mist: Handle<StandardMaterial>,
+    /// Rain, flakes and leaves in the wind (`scene/weather.rs`).
+    falls: Handle<StandardMaterial>,
     /// Flames add their light to what is behind them, and so need no order among themselves.
     flame: Handle<StandardMaterial>,
     /// What is printed on the packets of seeds, by their kinds, and on what shape.
@@ -90,8 +94,8 @@ struct Kit {
 impl Kit {
     /// Every one of them. (Taken apart, so that a new one cannot be forgotten.)
     fn all(&self) -> impl Iterator<Item = &Handle<StandardMaterial>> {
-        let Self { looks, ghosts, bulb, sky, sun, drop, mist, flame, labels, label: _, names: _, grow, grow_off, screen, ground } = self;
-        looks.values().chain(ghosts).chain(labels.first()).chain([bulb, sky, sun, drop, mist, flame, grow, grow_off, screen, ground])
+        let Self { looks, ghosts, bulb, sky, clouds, sun, drop, mist, flame, labels, label: _, names: _, grow, grow_off, screen, ground, falls } = self;
+        looks.values().chain(ghosts).chain(labels.first()).chain([bulb, sky, clouds, sun, drop, mist, flame, grow, grow_off, screen, ground, falls])
     }
 }
 
@@ -225,6 +229,7 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         ghosts: [materials.add(ghost(Color::srgba(0.95, 0.35, 0.25, 0.4))), materials.add(ghost(Color::srgba(0.65, 0.95, 0.5, 0.45)))],
         bulb: materials.add(bright(Vec3::new(9.0, 6.2, 3.6))),
         sky: materials.add(bright(Vec3::ONE)),
+        clouds: materials.add(StandardMaterial { alpha_mode: AlphaMode::Blend, ..bright(Vec3::ONE) }),
         sun: materials.add(bright(Vec3::new(30.0, 27.0, 20.0))),
         grow: materials.add(bright(Vec3::new(5.2, 3.4, 4.9))),
         grow_off: materials.add(StandardMaterial { base_color: Color::srgb(0.85, 0.83, 0.88), perceptual_roughness: 0.35, ..default() }),
@@ -232,6 +237,7 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
         ground: materials.add(bright(Vec3::new(0.020, 0.019, 0.014))),
         drop: materials.add(StandardMaterial { base_color: Color::srgba(0.8, 0.9, 0.95, 0.7), perceptual_roughness: 0.05, alpha_mode: AlphaMode::Blend, ..default() }),
         mist: materials.add(StandardMaterial { base_color: Color::srgba(0.95, 0.98, 1.0, 0.14), perceptual_roughness: 1.0, reflectance: 0.0, alpha_mode: AlphaMode::Blend, ..default() }),
+        falls: materials.add(StandardMaterial { base_color: Color::srgba(0.8, 0.85, 0.9, 0.35), unlit: true, cull_mode: None, alpha_mode: AlphaMode::Blend, ..default() }),
         flame: materials.add(StandardMaterial { base_color: Color::WHITE, unlit: true, cull_mode: None, fog_enabled: false, alpha_mode: AlphaMode::Add, ..default() }),
         labels: packets::labels(&mut materials),
         label: meshes.add(Rectangle::new(packets::SIZE, packets::SIZE)),
@@ -242,10 +248,13 @@ fn build(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     // The dome of the sky, and the sun on it.
     let mut dome = Shape::default();
     dome.ball(Vec3::ZERO, 1.0, Vec3::ONE, 128, 1.0);
+    let clouds = dome.clone();
     for (p, c) in dome.pos.iter().zip(&mut dome.col) {
         let blue = grain::dome(Vec3::from_array(*p).normalize_or(Vec3::Y));
         *c = [blue.x, blue.y, blue.z, 1.0];
     }
+    // (Clouds are a second one before it, which is seen through as long as there are none.)
+    commands.spawn((SkyDome, Mesh3d(meshes.add(mesh(clouds))), MeshMaterial3d(kit.clouds.clone()), Transform::from_scale(Vec3::splat(DOME * 0.9)), NotShadowCaster, NotShadowReceiver));
     commands.spawn((SkyDome, Mesh3d(meshes.add(mesh(dome))), MeshMaterial3d(kit.sky.clone()), Transform::from_scale(Vec3::splat(DOME)), NotShadowCaster, NotShadowReceiver));
     let mut disc = Shape::default();
     disc.ball(Vec3::ZERO, 1.3, Vec3::ONE, 20, 1.0);
@@ -463,22 +472,27 @@ fn day(
     mut lamps: Query<(&LampOf, &mut Visibility)>,
     mut evening: Query<&mut Visibility, (With<Evening>, Without<LampOf>)>,
     mut eyes: Query<(&mut EnvironmentMapLight, &mut DistanceFog), With<Eye>>,
-    (mut last, mut shown_at): (Local<Option<(f32, Site)>>, Local<Option<f32>>),
+    (mut last, mut shown_at): (Local<Option<(f32, Site, f32)>>, Local<Option<(f32, f32)>>),
 ) {
     let site = game.play.site();
     for (lamp, mut shown) in &mut lamps {
         shown.set_if_neq(visible(game.play.lamps.contains(&lamp.0)));
     }
     // The sun goes on with every frame: in steps, however small, one sees its shadows twitch.
-    let hour = sun_goes(*shown_at, game.play.fine_hour(), time.delta_secs());
-    if *shown_at != Some(hour) {
-        *shown_at = Some(hour);
+    let hour = sun_goes(shown_at.map(|s| s.0), game.play.fine_hour(), time.delta_secs());
+    let (weather, now) = (game.play.weather(), game.play.weather().kind.def());
+    let (dims, thick) = (now.dims * weather.strong, now.thick * weather.strong);
+    /// What the thickest clouds leave of the sun, and of the light of the sky.
+    const SUN_LEFT: f32 = 0.06;
+    const SKY_LEFT: f32 = 0.62;
+    if *shown_at != Some((hour, dims)) {
+        *shown_at = Some((hour, dims));
         let sky = Sky::at(hour);
         let strong = sky.sunlight.max_element();
         let colour = sky.sunlight / strong.max(1e-4);
         for (mut light, mut at) in &mut sun {
             light.color = Color::linear_rgb(colour.x, colour.y, colour.z);
-            light.illuminance = SUN_LUX * strong / 6.2;
+            light.illuminance = SUN_LUX * strong / 6.2 * mix(1.0, SUN_LEFT, (dims * 1.3).min(1.0));
             *at = Transform::default().looking_to(-sky.sun, Vec3::Y);
         }
         for mut at in &mut disc {
@@ -487,15 +501,15 @@ fn day(
     }
     // The colours of the sky change so slowly that not every frame has to know.
     const OFTEN: f32 = 0.01;
-    if last.is_some_and(|(l, there)| (l - hour).abs() < OFTEN && there == site) {
+    if last.is_some_and(|(l, there, air)| (l - hour).abs() < OFTEN && there == site && (air - dims - thick).abs() < OFTEN) {
         return;
     }
-    *last = Some((hour, site));
+    *last = Some((hour, site, dims + thick));
     let sky = Sky::at(hour);
     /// As little daylight as this, and people turn their lamps on.
     const DUSK: f32 = 0.35;
     for mut shown in &mut evening {
-        shown.set_if_neq(visible(sky.day < DUSK));
+        shown.set_if_neq(visible(sky.day * (1.0 - dims * 0.5) < DUSK));
     }
     let strong = sky.sunlight.max_element();
     let colour = sky.sunlight / strong.max(1e-4);
@@ -505,16 +519,26 @@ fn day(
     for mut at in &mut dome {
         at.translation = site.middle();
     }
-    let air = Vec3::splat(0.012).lerp(Vec3::ONE.lerp(Vec3::new(1.15, 0.62, 0.42), sky.dusk), sky.day);
+    let clouds = Vec3::new(0.66, 0.60, 0.56);
+    let air = Vec3::splat(0.012).lerp(Vec3::ONE.lerp(Vec3::new(1.15, 0.62, 0.42), sky.dusk).lerp(clouds, dims), sky.day);
     if let Some(mut m) = materials.get_mut(&kit.sky) {
         m.base_color = Color::linear_rgb(air.x * 1.15, air.y * 1.15, air.z * 1.25);
     }
+    if let Some(mut m) = materials.get_mut(&kit.clouds) {
+        /// How little of the sky the thickest leave to be seen, and how light they are by day.
+        const THICKEST: f32 = 0.97;
+        const LIGHT: Vec3 = Vec3::new(0.80, 0.84, 0.90);
+        let c = Vec3::splat(0.010).lerp(LIGHT * mix(1.0, 0.42, dims), sky.day);
+        m.base_color = Color::linear_rgba(c.x, c.y, c.z, (dims * 1.45).min(1.0) * THICKEST);
+    }
     if let Some(mut m) = materials.get_mut(&kit.sun) {
-        let c = colour * if sky.day > 0.05 { 30.0 } else { 1.2 };
+        let c = colour * if sky.day > 0.05 { 30.0 } else { 1.2 } * (1.0 - dims).powi(4);
         m.base_color = Color::linear_rgb(c.x, c.y, c.z);
     }
     for (mut fill, mut fog) in &mut eyes {
-        fill.intensity = mix(NIGHT_FILL, SKY_FILL, sky.day);
+        fill.intensity = mix(NIGHT_FILL, SKY_FILL * mix(1.0, SKY_LEFT, dims), sky.day);
+        // (Mist comes close.)
+        fog.falloff = FogFalloff::Linear { start: mix(22.0, 1.5, thick), end: mix(110.0, 34.0, thick) };
         fog.color = Color::linear_rgb(air.x * 0.66, air.y * 0.82, air.z * 0.98);
     }
 }
@@ -1068,8 +1092,8 @@ pub fn plugin(app: &mut App) {
         .init_resource::<stores::Fitted>()
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(ClearColor(Color::BLACK))
-        .add_systems(Startup, build)
-        .add_systems(Update, ((maps, picture, widen).chain(), day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, (fittings::shows, fittings::flames, fittings::waters, fittings::doors), people::people, birds::fly, mirror::mirror, (pots, swarm::crawl), ghosts, stores::ghost, hand, (things::model, things::show).chain(), pour, spray::pull, (spray::mist, water::hoses, spigot::hang, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
+        .add_systems(Startup, (build, weather::build).chain())
+        .add_systems(Update, ((maps, picture, widen).chain(), day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, (fittings::shows, fittings::flames, fittings::waters, fittings::doors), people::people, (birds::fly, weather::fall), mirror::mirror, (pots, swarm::crawl), ghosts, stores::ghost, hand, (things::model, things::show).chain(), pour, spray::pull, (spray::mist, water::hoses, spigot::hang, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
         .add_systems(Update, (ready::dismiss, gnats, packets::print))
         .add_systems(Update, (keep_smooth, oz_engine::small::keep_pace.run_if(|game: Res<Game>| !game.paused)).chain());
 }

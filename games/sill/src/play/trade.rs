@@ -193,6 +193,20 @@ impl Play {
                 Some(dollars) => format!("SOLD FOR ${dollars}"),
                 None => return "NONE OF THAT IS LEFT".into(),
             },
+            Act::TakeOrder(id) => match self.take_order(*id) {
+                Ok(order) => format!("IT IS YOURS. {} WAITS {} DAYS", order.from(), order.days()),
+                Err(why) => {
+                    self.heard.push(Heard::Refuse);
+                    return why.into();
+                }
+            },
+            Act::SendOrder(id) => match self.send_order(*id) {
+                Ok(order) => format!("SENT. {} PAID ${}", order.from(), order.pays),
+                Err(why) => {
+                    self.heard.push(Heard::Refuse);
+                    return why.into();
+                }
+            },
             Act::BuyHome(site) => match self.buy_home(*site) {
                 Ok(()) => format!("THE {} IS YOURS", site.name()),
                 Err(why) => {

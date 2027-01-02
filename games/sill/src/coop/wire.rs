@@ -2,7 +2,7 @@
 
 use super::{Act, Busy, Hears, Person, Says, World};
 use crate::young::{Stage, Young};
-use crate::{
+use crate::{play::orders::{Desk, Order, Wants}, 
     ails::{self, Ail, Cure, Guard, Sick},
     foods::{Fed, Food, MOST_DAYS},
     house::{fittings::Fitting, Room, Site},
@@ -153,7 +153,11 @@ impl Pen {
         for p in &w.parcels {
             self.parcel(p);
         }
-        self.u32(w.moved.number).u8(place(&Site::ALL, &w.moved.to));
+        self.u32(w.moved.number).u8(place(&Site::ALL, &w.moved.to)).u32(w.sky);
+        self.u32(w.desk.fame).u32(w.desk.sent).u32(w.desk.came).f32(w.desk.next).u8(w.desk.orders.len() as u8);
+        for o in &w.desk.orders {
+            self.u32(o.id).u8(o.who).u8(place(&Species::ALL, &o.species)).u8(place(&Wants::ALL, &o.wants)).u8(o.many).u32(o.pays).f32(o.until).u8(o.taken as u8);
+        }
         self.stock(&w.stock).people(&w.people).u8(w.night.is_some() as u8);
         if let Some(n) = &w.night {
             self.u32(n.number).u8(n.who).at(n.at).f32(n.gone).u8(n.tally.is_some() as u8);
@@ -321,10 +325,15 @@ impl Reader<'_> {
         let shelves = (0..self.u32()?).map(|_| self.shelf()).collect::<Option<_>>()?;
         let parcels = (0..self.u8()?).map(|_| self.parcel()).collect::<Option<_>>()?;
         let moved = Moved { number: self.u32()?, to: self.one(&Site::ALL)? };
+        let sky = self.u32()?;
+        let mut desk = Desk { fame: self.u32()?, sent: self.u32()?, came: self.u32()?, next: self.f32()?, orders: Vec::new() };
+        for _ in 0..self.u8()? {
+            desk.orders.push(Order { id: self.u32()?, who: self.u8()?, species: self.one(&Species::ALL)?, wants: self.one(&Wants::ALL)?, many: self.u8()?, pays: self.u32()?, until: self.f32()?, taken: self.yes()? });
+        }
         let stock = self.stock()?;
         let people = self.people()?;
         let night = if self.yes()? { Some(self.night()?) } else { None };
-        Some(World { number, ack, time, speed, lamps, on, mode, tale, bought, water, harvests, pots, shelves, parcels, stock, people, night, moved })
+        Some(World { number, ack, time, speed, lamps, on, mode, tale, bought, water, harvests, pots, shelves, parcels, stock, people, night, moved, sky, desk })
     }
     fn night(&mut self) -> Option<Night> {
         let (number, who, at, gone) = (self.u32()?, self.u8()?, self.at()?, self.f32()?.max(0.0));
@@ -372,6 +381,8 @@ impl Reader<'_> {
             18 => Act::Treat { id: self.u32()?, cure: self.one(&Cure::ALL)?, well: self.share(1.0)? },
             19 => Act::Prune { id: self.u32()? },
             20 => Act::BuyHome(self.one(&Site::ALL)?),
+            38 => Act::TakeOrder(self.u32()?),
+            39 => Act::SendOrder(self.u32()?),
             37 => Act::Travel(self.one(&Site::ALL)?),
             21 => Act::BuySprinklers(self.one(&Site::ALL)?),
             22 => Act::Sprinklers(self.one(&Site::ALL)?, self.yes()?),
@@ -445,6 +456,8 @@ impl Says {
                         Act::PutBack { id, home } => p.u8(33).u32(*id).u32(*home),
                         Act::Prune { id } => p.u8(19).u32(*id),
                         Act::BuyHome(site) => p.u8(20).u8(place(&Site::ALL, site)),
+                        Act::TakeOrder(id) => p.u8(38).u32(*id),
+                        Act::SendOrder(id) => p.u8(39).u32(*id),
                         Act::Travel(site) => p.u8(37).u8(place(&Site::ALL, site)),
                         Act::BuySprinklers(site) => p.u8(21).u8(place(&Site::ALL, site)),
                         Act::Sprinklers(site, on) => p.u8(22).u8(place(&Site::ALL, site)).u8(*on as u8),

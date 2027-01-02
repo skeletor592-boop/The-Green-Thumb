@@ -206,6 +206,8 @@ impl Play {
             Act::Travel(site) => self.all_travel(site),
             Act::BuySprinklers(site) => drop(self.buy_sprinklers(site)),
             Act::Sprinklers(site, on) => self.turn_sprinklers(site, on),
+            Act::TakeOrder(id) => drop(self.take_order(id)),
+            Act::SendOrder(id) => drop(self.send_order(id)),
             Act::Sell { id } => drop(self.sell(id)),
             Act::SellGoods(species) => drop(self.sell_goods(species)),
             Act::Fitting(what, on) => self.turn(what, on),

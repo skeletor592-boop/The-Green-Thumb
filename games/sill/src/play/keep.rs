@@ -1,6 +1,6 @@
 //! The house as text, for a save file, and back again.
 
-use super::{BRIMFUL, MARGIN, Play, Plant, Pot, Sprinklers, Tally};
+use super::{orders::{Order, Wants}, BRIMFUL, MARGIN, Play, Plant, Pot, Sprinklers, Tally};
 use crate::young::{Stage, Young};
 use crate::{ails::{Ail, Cure, Guard, Sick}, bar::Bar, cans::CanKind, foods::{Fed, Food}, house::{House, Room, Site}, light::Light, plants::{PotKind, Species}, shelves::{Shelf, ShelfKind}, soils::{Earth, Mix}, stock::{self, Item, List, MOST_KEPT, MOST_PARCELS, Parcel, Stock}};
 use glam::{Vec2, Vec3};
@@ -8,10 +8,31 @@ use glam::{Vec2, Vec3};
 /// Litres on the meter that a file can say.
 const MOST_OWED: f32 = 1000.0;
 
+fn read_order(text: &str) -> Option<Order> {
+    /// As many of a thing, and dollars, that a file can say.
+    const MOST: u8 = 20;
+    const DEAREST: u32 = 5000;
+    let [id, who, species, wants, many, pays, until, taken] = text.split(',').collect::<Vec<_>>()[..] else { return None };
+    let species = Species::ALL.into_iter().find(|s| s.def().id == species)?;
+    let until = until.parse::<f32>().ok().filter(|x| x.is_finite())?;
+    Some(Order { id: id.parse().ok()?, who: who.parse().ok()?, species, wants: *Wants::ALL.get(wants.parse::<usize>().ok()?)?, many: many.parse::<u8>().ok()?.clamp(1, MOST), pays: pays.parse::<u32>().ok()?.min(DEAREST), until, taken: taken == "1" })
+}
+
+/// The sky of houses that were kept before there was weather.
+const OLD_SKY: u32 = 20_27;
+
 impl Play {
     /// Everything worth keeping, as text.
     pub fn save(&self) -> String {
         let mut out = format!("version=4\ntime={}\ncan={}\nharvests={}\nat={},{},{},{}\n", self.time, self.can, self.harvests, self.feet.x, self.feet.z, self.yaw, self.pitch);
+        out += &format!("sky={}\n", self.sky);
+        let d = &self.desk;
+        if d.came > 0 {
+            out += &format!("desk={},{},{},{}\n", d.fame, d.sent, d.came, d.next);
+        }
+        for o in &d.orders {
+            out += &format!("order={},{},{},{},{},{},{},{}\n", o.id, o.who, o.species.def().id, Wants::ALL.iter().position(|w| *w == o.wants).unwrap_or(0), o.many, o.pays, o.until, o.taken as u8);
+        }
         out += &format!("owns={}\n", Site::ALL.iter().position(|s| *s == self.bought).unwrap_or(0));
         out += &format!("water={},{}\n", self.water.meter, self.water.sprinklers.map(|s| (s as u8).to_string()).join(","));
         let t = &self.tally;
@@ -94,6 +115,8 @@ impl Play {
         };
         let before_the_flat = old_beds;
         let mut p = Self::bare();
+        // (Houses from before there was weather have some from now on.)
+        p.sky = OLD_SKY;
         if kept_stock {
             p.stock = Stock::EMPTY;
         }
@@ -107,6 +130,14 @@ impl Play {
                 continue;
             }
             if p.recall_story(key, value) {
+                continue;
+            }
+            if key == "order" {
+                p.desk.orders.extend(read_order(value));
+                continue;
+            }
+            if key == "sky" {
+                p.sky = value.parse().unwrap_or(p.sky);
                 continue;
             }
             if key == "bar" {
@@ -126,6 +157,7 @@ impl Play {
                 ("can", [c]) => p.can = c.clamp(0.0, 1.0),
                 // (Older ones know only the house with the garden, and it stays theirs.)
                 // (Whoever had the house before there was an apartment has that as well.)
+                ("desk", [fame, sent, came, next]) => (p.desk.fame, p.desk.sent, p.desk.came, p.desk.next) = (*fame as u32, *sent as u32, *came as u32, *next),
                 ("owns", [n]) => p.bought = Site::ALL.get(*n as usize).copied().unwrap_or_default(),
                 ("water", [meter, sprinklers @ ..]) => {
                     p.water.meter = meter.clamp(0.0, MOST_OWED);
