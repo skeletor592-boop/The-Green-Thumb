@@ -725,7 +725,8 @@ PICKS**.
 
 * **PLAY THIS WITH EVERYONE HERE**.
 * **SEND IT TO EVERYONE HERE**: it appears under **SENT BY FRIENDS** for all of them, and
-  for whoever joins later. This works while building together too.
+  for whoever joins later. This works while building together too. What you have not opened
+  yet is marked **NEW**; once opened, it is grayed out in the list.
 * **COPY IT AS A CODE**: text to paste into any chat, with nobody online. Your friend
   copies it and presses **PASTE A CODE**.
 * **KEEP IT**: a copy of a friend's is yours to play and change. It never replaces one of

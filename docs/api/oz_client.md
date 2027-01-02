@@ -2584,10 +2584,20 @@ pub enum ShareAct {
 ```
 
 ```rust
+pub struct Letter {
+    /// What was sent, and by whom.
+    pub gift: Gift,
+    /// Its page was opened: the list shows it grayed out.
+    pub read: bool,
+}
+```
+
+Something a friend sent, and whether it was opened.
+
+```rust
 pub struct Sharing {
-    pub sent: Vec<Gift>,
-    /// How many of them were not looked at.
-    pub fresh: usize,
+    /// What friends sent, the newest first.
+    pub sent: Vec<Letter>,
     /// What the last press did, shown on the page and on the lists.
     pub note: String,
     // and private fields
@@ -2596,6 +2606,7 @@ pub struct Sharing {
 
 The page that is open, and what friends sent.
 
+* `pub fn fresh(&self) -> usize` - How many of them were not opened yet.
 * `pub fn inbox_label(&self) -> String` - The button to the list of gifts, on every screen that has one.
 
 ```rust
@@ -3748,6 +3759,18 @@ pub fn slim(
 ```
 
 A slim button for long lists (the armory): less padding, smaller type.
+
+```rust
+pub fn slim_read(
+    parent: &mut ChildSpawnerCommands,
+    order: &mut Order,
+    text: impl Into<String>,
+    act: Act,
+    width: Val,
+)
+```
+
+[`slim`] for something already read: its words are gray, and it can still be opened.
 
 ```rust
 pub fn slim_at(

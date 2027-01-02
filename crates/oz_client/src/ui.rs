@@ -856,11 +856,21 @@ pub fn slim(parent: &mut ChildSpawnerCommands, order: &mut Order, text: impl Int
     slim_at(parent, order, text, act, left, selected, width, None);
 }
 
+/// [`slim`] for something already read: its words are gray, and it can still be opened.
+pub fn slim_read(parent: &mut ChildSpawnerCommands, order: &mut Order, text: impl Into<String>, act: Act, width: Val) {
+    slim_colored(parent, order, text, act, None, DIM, width, None);
+}
+
 /// [`slim`] at a place on the screen's grid (`col`, `row`).
 #[allow(clippy::too_many_arguments)]
 pub fn slim_at(parent: &mut ChildSpawnerCommands, order: &mut Order, text: impl Into<String>, act: Act, left: Option<Act>, selected: bool, width: Val, cell: Option<IVec2>) {
-    order.0 += 1;
     let color = if selected { GOOD } else { TEXT };
+    slim_colored(parent, order, text, act, left, color, width, cell);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn slim_colored(parent: &mut ChildSpawnerCommands, order: &mut Order, text: impl Into<String>, act: Act, left: Option<Act>, color: Color, width: Val, cell: Option<IVec2>) {
+    order.0 += 1;
     let value = left.is_some();
     let mut button = parent.spawn((
         Button,
