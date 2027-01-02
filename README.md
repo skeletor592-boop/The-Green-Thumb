@@ -8,19 +8,16 @@ or grow greens in water. Sell what is grown on the computer, order
 seeds, pots, shelves, flower beds, hydroponics and grow lights, and open the parcels at the front door. Alone or with up to
 three friends.
 
+> **The Green Thumb has moved to [Opnix Zone](https://github.com/pyrotek45/opnix-zone).** New versions are made there, in
+> [`games/sill`](https://github.com/pyrotek45/opnix-zone/tree/main/games/sill). This repository is an archive and is no longer updated.
+
 ## Play now
 
-**Download a build** from GitHub Actions:
-
-1. Open the **[Actions](https://github.com/skeletor592-boop/The-Green-Thumb/actions)** tab.
-2. Choose the newest successful **Build The Green Thumb** run (green tick).
-3. Under **Artifacts**, download:
-   - `TheGreenThumb-windows` — Windows `.exe`
-   - `TheGreenThumb-linux` — Linux AppImage (make it executable: `chmod +x …`)
-
-Or build from source (Rust **1.97.1+** required):
+Get the newest version from **[Opnix Zone](https://github.com/pyrotek45/opnix-zone)**. With Rust installed:
 
 ```bash
+git clone https://github.com/pyrotek45/opnix-zone
+cd opnix-zone
 cargo run --release -p sill
 ```
 
@@ -40,9 +37,9 @@ Sound credits (all CC0): **[games/sill/sounds/SOURCES.md](games/sill/sounds/SOUR
 
 ## The engine
 
-Made with [Opnix Zone](https://github.com/pyrotek45/opnix-zone) by pyrotek45 (MIT licence), whose code
-and other games are in this repository as well, from commit `97e866b`, with the engine's crates brought up to `124c4f2`. Its own page is
-[docs/OPNIX_ZONE.md](docs/OPNIX_ZONE.md). The Green Thumb itself is in `games/sill`.
+Built on **[Opnix Zone](https://github.com/pyrotek45/opnix-zone)** by pyrotek45 (MIT), whose code and other games live in this repository (from commit `97e866b`). Overview: [docs/OPNIX_ZONE.md](docs/OPNIX_ZONE.md).
+
+The Green Thumb itself is the crate **`games/sill`**. In Opnix Zone it is also on the shelf with all the other games.
 
 ## Licence
 

@@ -1,5 +1,7 @@
 # The Green Thumb
 
+> This copy is an archive. The game is now kept in [Opnix Zone](https://github.com/pyrotek45/opnix-zone/tree/main/games/sill).
+
 A log cabin in the mountains, later an apartment over the city and a large house with a garden, seen in first person. Stand pots on any surface, hang them from the
 ceiling, fill them with one of several soils, sow one of a hundred and forty-four kinds of seed there or in the beds of the yard, water them, and watch them grow. What is grown can be sold on the
 computer in the workroom, which also orders seeds, pots, soil, shelves, hooks and grow lights. They come in
