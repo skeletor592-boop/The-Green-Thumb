@@ -28,6 +28,9 @@ macro_rules! kinds {
     (@colours $($kind:ident),+) => {};
 }
 
+kinds!(
+    /// How somebody is built.
+    Build, 2: Male "MALE", Female "FEMALE");
 kinds!(Skin, 8: One "1" 0xf0c8a8, Two "2" 0xe0b090, Three "3" 0xc98f6c, Four "4" 0xb5804f, Five "5" 0xa9714c, Six "6" 0x8a5a3c, Seven "7" 0x6b4029, Eight "8" 0x4a2c1e);
 kinds!(Hair, 8: None "NONE", Short "SHORT", Curly "CURLY", Long "LONG", Ponytail "PONYTAIL", Pigtails "PIGTAILS", Bun "BUN", Bob "BOB");
 kinds!(HairColour, 10: Black "BLACK" 0x1c1614, DarkBrown "DARK BROWN" 0x3a2a1e, Brown "BROWN" 0x5c3c24, Chestnut "CHESTNUT" 0x7a4428, Ginger "GINGER" 0xa8562a, Blond "BLOND" 0xcfa45c, Grey "GREY" 0x8a8680, White "WHITE" 0xe2ded6, Pink "PINK" 0xd8789a, Teal "TEAL" 0x2f8f88);
@@ -37,7 +40,7 @@ kinds!(
     /// The colours that clothes come in.
     Dye, 15: White "WHITE" 0xece8de, Sand "SAND" 0xc9a46a, Yellow "YELLOW" 0xdcb03a, Orange "ORANGE" 0xc9743a, Red "RED" 0xa83a30, Pink "PINK" 0xd58aa0, Purple "PURPLE" 0x6a4a7e, Blue "BLUE" 0x3f6a9a, Navy "NAVY" 0x2c3a54, Teal "TEAL" 0x2f7f7c, Green "GREEN" 0x4f7f6a, Moss "MOSS" 0x5b6b4a, Brown "BROWN" 0x5c4632, Grey "GREY" 0x77767a, Black "BLACK" 0x26262a);
 
-/// What can be chosen, in the order of the page.
+/// What can be chosen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part {
     Skin,
@@ -50,10 +53,15 @@ pub enum Part {
     Apron,
     Trousers,
     Boots,
+    Build,
 }
 
 impl Part {
-    pub const ALL: [Part; 10] = [Part::Skin, Part::Hair, Part::HairColour, Part::Face, Part::Hat, Part::HatColour, Part::Shirt, Part::Apron, Part::Trousers, Part::Boots];
+    /// In the order in which they are kept: new ones go to the end, so that older files can still be read.
+    pub const ALL: [Part; 11] = [Part::Skin, Part::Hair, Part::HairColour, Part::Face, Part::Hat, Part::HatColour, Part::Shirt, Part::Apron, Part::Trousers, Part::Boots, Part::Build];
+
+    /// In the order of the page.
+    pub const SHOWN: [Part; 11] = [Part::Build, Part::Skin, Part::Hair, Part::HairColour, Part::Face, Part::Hat, Part::HatColour, Part::Shirt, Part::Apron, Part::Trousers, Part::Boots];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -67,12 +75,14 @@ impl Part {
             Part::Apron => "APRON",
             Part::Trousers => "PANTS",
             Part::Boots => "BOOTS",
+            Part::Build => "BODY",
         }
     }
 
     /// How many there are to choose from.
     pub fn many(self) -> usize {
         match self {
+            Part::Build => Build::ALL.len(),
             Part::Skin => Skin::ALL.len(),
             Part::Hair => Hair::ALL.len(),
             Part::HairColour => HairColour::ALL.len(),
@@ -88,6 +98,7 @@ impl Part {
 /// Somebody from head to foot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Outfit {
+    pub build: Build,
     pub skin: Skin,
     pub hair: Hair,
     pub hair_colour: HairColour,
@@ -102,7 +113,7 @@ pub struct Outfit {
 
 impl Default for Outfit {
     fn default() -> Self {
-        Self { skin: Skin::Three, hair: Hair::Short, hair_colour: HairColour::DarkBrown, face: Face::Plain, hat: Hat::Straw, hat_colour: Dye::Green, shirt: Dye::Green, apron: Some(Dye::Sand), trousers: Dye::Navy, boots: Dye::Moss }
+        Self { build: Build::Male, skin: Skin::Three, hair: Hair::Short, hair_colour: HairColour::DarkBrown, face: Face::Plain, hat: Hat::Straw, hat_colour: Dye::Green, shirt: Dye::Green, apron: Some(Dye::Sand), trousers: Dye::Navy, boots: Dye::Moss }
     }
 }
 
@@ -110,6 +121,7 @@ impl Outfit {
     /// Which one of a part it is, counted from nought. Of aprons the first is none.
     pub fn which(&self, part: Part) -> usize {
         match part {
+            Part::Build => self.build as usize,
             Part::Skin => self.skin as usize,
             Part::Hair => self.hair as usize,
             Part::HairColour => self.hair_colour as usize,
@@ -127,6 +139,7 @@ impl Outfit {
     pub fn with(mut self, part: Part, i: usize) -> Option<Self> {
         let dye = Dye::ALL.get(i).copied();
         match part {
+            Part::Build => self.build = *Build::ALL.get(i)?,
             Part::Skin => self.skin = *Skin::ALL.get(i)?,
             Part::Hair => self.hair = *Hair::ALL.get(i)?,
             Part::HairColour => self.hair_colour = *HairColour::ALL.get(i)?,
@@ -153,6 +166,7 @@ impl Outfit {
     /// What the one of a part is called.
     pub fn says(&self, part: Part) -> String {
         match part {
+            Part::Build => self.build.name().into(),
             Part::Skin => format!("{} OF {}", self.skin.name(), Skin::ALL.len()),
             Part::Hair => self.hair.name().into(),
             Part::HairColour => self.hair_colour.name().into(),
@@ -205,6 +219,10 @@ mod tests {
             assert!(o == first && o.with(part, part.many()).is_none(), "round and round: {part:?}");
         }
         assert_eq!(Outfit::parse("99,x,-1"), Outfit::default());
+        // From before there was a choice of bodies.
+        let old = Outfit::parse("1,2,3,4,5,6,7,8,9,10");
+        assert!(old.build == Build::Male && old.which(Part::Boots) == 10);
+        assert!(Part::ALL.iter().all(|p| Part::SHOWN.contains(p)));
         let some: Vec<Outfit> = (1..9).map(Outfit::rolled).collect();
         assert!(some.windows(2).all(|w| w[0] != w[1]));
     }

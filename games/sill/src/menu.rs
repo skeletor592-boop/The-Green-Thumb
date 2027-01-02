@@ -469,7 +469,7 @@ impl Game {
                 Company::Visiting => vec![Row::Continue, Row::Part, Row::Back],
                 _ => vec![Row::Continue, Row::Code, Row::Part, Row::Back],
             },
-            Page::Character => [Row::Called].into_iter().chain(Worn::ALL.map(Row::Wear)).chain([Row::Surprise, Row::Back]).collect(),
+            Page::Character => [Row::Called].into_iter().chain(Worn::SHOWN.map(Row::Wear)).chain([Row::Surprise, Row::Back]).collect(),
             Page::Graphics => vec![Row::Monitor, Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::Brightness, Row::View, Row::Back],
             Page::Interface => vec![Row::UiSize, Row::Toasts, Row::Bell, Row::Tips, Row::KeysListed, Row::Units, Row::Clock, Row::IntroFirst, Row::Back],
             Page::Sound => vec![Row::Master, Row::Music, Row::Effects, Row::Nature, Row::Song, Row::Speaker, Row::Back],

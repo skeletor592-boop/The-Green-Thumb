@@ -292,7 +292,7 @@ pub fn soil(kind: PotKind, full: f32, wet: f32, mix_of: Mix, seed: u32) -> Shape
     const RINGS: u32 = 9;
     const SPOKES: u32 = 30;
     let (high, dark) = (kind.soil_height(full), mix(1.0, 0.36, wet.clamp(0.0, 1.0)));
-    let (wide, bend) = (kind.inside(high), seed as f32);
+    let (wide, bend) = (kind.inside(high), turn_of(seed));
     let soils = || crate::soils::Earth::ALL.iter().zip(mix_of.soils()).map(|(e, part)| (e.def(), part));
     let brown = soils().map(|(e, part)| hex(e.colour) * part).sum::<Vec3>() * dark;
     let height = |x: f32, z: f32| {
@@ -753,6 +753,19 @@ pub struct State<'a> {
     pub trunk: f32,
 }
 
+/// Which way round something with a number is turned, in radians. Numbers go up to thousands of millions, for what
+/// guests sow: as an `f32` such a one has no room left for the angles between leaves that are added to it.
+fn turn_of(seed: u32) -> f32 {
+    (seed as f64 % std::f64::consts::TAU) as f32
+}
+
+impl State<'_> {
+    /// Which way round this plant stands.
+    fn turn(&self) -> f32 {
+        turn_of(self.seed)
+    }
+}
+
 mod cuts {
     use super::{Cut, PI, mix};
 
@@ -913,7 +926,7 @@ impl Grower<'_> {
     }
 
     fn tomato(&mut self) {
-        let (w, age, thin, seed) = (self.s.wilt, self.s.age, 1.0 - self.s.leggy * 0.3, self.s.seed as f32);
+        let (w, age, thin, seed) = (self.s.wilt, self.s.age, 1.0 - self.s.leggy * 0.3, self.s.turn());
         let long = 0.82 * self.tall() * self.since(0.05, 0.85) + 0.01 * self.since(0.012, 0.05) + 0.002;
         let turn = self.dice.roll() * TAU;
         let line = curve(self.at(0.0, 0.005, 0.0), turn, 1.54 - w * 0.12, long, 0.1, 14);
@@ -975,7 +988,7 @@ impl Grower<'_> {
     }
 
     fn sunflower(&mut self) {
-        let (w, thin, seed) = (self.s.wilt, 1.0 - self.s.leggy * 0.3, self.s.seed as f32);
+        let (w, thin, seed) = (self.s.wilt, 1.0 - self.s.leggy * 0.3, self.s.turn());
         let toward = self.s.toward;
         let long = 1.02 * self.tall() * self.since(0.05, 0.72) + 0.012 * self.since(0.012, 0.05) + 0.002;
         let line = curve(self.at(0.0, 0.006, 0.0), toward.z.atan2(toward.x), 1.56 - w * 0.15, long, 0.1 + 0.32 * self.since(0.72, 0.25) + w * 0.7, 16);
@@ -1032,7 +1045,7 @@ impl Grower<'_> {
 
     fn lavender(&mut self) {
         const STEMS: usize = 48;
-        let (w, thin, seed, tall) = (self.s.wilt, 1.0 - self.s.leggy * 0.3, self.s.seed as f32, self.tall());
+        let (w, thin, seed, tall) = (self.s.wilt, 1.0 - self.s.leggy * 0.3, self.s.turn(), self.tall());
         for i in 0..STEMS {
             let k = i as f32 / STEMS as f32;
             let grown = self.since(0.05 + k * 0.42, 0.5);
@@ -1069,7 +1082,7 @@ impl Grower<'_> {
     }
 
     fn monstera(&mut self) {
-        let (w, thin, seed, tall) = (self.s.wilt, 1.0 - self.s.leggy * 0.3, self.s.seed as f32, self.tall());
+        let (w, thin, seed, tall) = (self.s.wilt, 1.0 - self.s.leggy * 0.3, self.s.turn(), self.tall());
         for i in 0..10 {
             let k = i as f32;
             let grown = self.since(0.05 + k * 0.082, 0.24);
@@ -1089,7 +1102,7 @@ impl Grower<'_> {
     }
 
     fn snake_plant(&mut self) {
-        let (w, seed) = (self.s.wilt, self.s.seed as f32);
+        let (w, seed) = (self.s.wilt, self.s.turn());
         for i in 0..11 {
             let k = i as f32;
             let grown = self.since(0.015 + k * 0.075, 0.32);
@@ -1108,7 +1121,7 @@ impl Grower<'_> {
     }
 
     fn aloe(&mut self) {
-        let (w, seed) = (self.s.wilt, self.s.seed as f32);
+        let (w, seed) = (self.s.wilt, self.s.turn());
         for i in 0..17 {
             let k = i as f32;
             let grown = self.since(0.015 + k * 0.05, 0.34);
@@ -1141,7 +1154,7 @@ impl Grower<'_> {
         const STEP: f32 = 0.024;
         /// Clear of whatever it lies on.
         const CLEAR: f32 = 0.007;
-        let (w, seed, tall, rim, wide) = (self.s.wilt, self.s.seed as f32, self.tall(), self.s.rim, self.s.wide);
+        let (w, seed, tall, rim, wide) = (self.s.wilt, self.s.turn(), self.tall(), self.s.rim, self.s.wide);
         let k = v as f32;
         let grown = self.since(0.05 + k * 0.05, 0.9 - k * 0.05);
         let reach = reach * (0.64 + 0.36 * self.dice.roll());
@@ -1258,11 +1271,11 @@ pub fn plant(s: &State) -> Pile {
     let bark = hex(0x6b5340);
     let mut all = Pile::new();
     let foot = Vec3::Y * s.soil;
-    let sway = Vec3::new((s.seed as f32).cos(), 0.0, (s.seed as f32).sin()) * 0.05 * part;
+    let sway = Vec3::new(s.turn().cos(), 0.0, s.turn().sin()) * 0.05 * part;
     let way = [foot, foot + Vec3::Y * s.trunk * 0.5 + sway, foot + Vec3::Y * s.trunk];
     all.entry(Look::Stem).or_default().tube(&crate::shape::curve(&way, 6), 12, None, |t| (0.062 - 0.02 * t + 0.03 * (1.0 - t).powi(6)) * (0.25 + 0.75 * part), |_| bark);
     for i in 0..BOUGHS {
-        let yaw = s.seed as f32 + i as f32 * TAU / (BOUGHS - 1) as f32;
+        let yaw = s.turn() + i as f32 * TAU / (BOUGHS - 1) as f32;
         let (lean, size) = if i == 0 { (0.0, s.spread) } else { (LEANS * part, s.spread * 0.86 * smooth(part * 1.6)) };
         let turn = Quat::from_axis_angle(Vec3::new(yaw.cos(), 0.0, yaw.sin()), lean);
         // (The lower ones begin a little under the top, inside the trunk.)
@@ -1469,6 +1482,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// How far the leaves of a plant all go one way: 0 if they are all about it, 1 if they are in one heap.
+    fn one_sided(s: &State) -> f32 {
+        let pile = plant(s);
+        let level: Vec<Vec3> = pile.values().flat_map(|x| &x.pos).map(|p| Vec3::new(p[0], 0.0, p[2])).collect();
+        level.iter().sum::<Vec3>().length() / level.iter().map(|p| p.length()).sum::<f32>().max(1e-6)
+    }
+
+    /// What a friend sows has a number in the thousands of millions: its leaves once lay in one heap.
+    #[test]
+    fn leaves_go_all_round_whatever_the_number_of_a_plant() {
+        let most = |species, age, seeds: &[u32]| seeds.iter().map(|seed| one_sided(&State { seed: *seed, ..state(species, age) })).fold(0.0, f32::max);
+        let mut odd = Vec::new();
+        for species in Species::ALL {
+            for age in [0.3, 0.6, 1.0] {
+                let small = most(species, age, &[1, 5, 977, 1954, 2931, 3908, 4885, 5862]);
+                let large = most(species, age, &[20_000_001, 300_000_007, 1_500_000_011, 2_900_000_003, 4_100_000_009, u32::MAX]);
+                if large > small + 0.2 {
+                    odd.push(format!("{} AT {age}: {small:.2} {large:.2}", species.def().name));
+                }
+            }
+        }
+        assert!(odd.is_empty(), "{} {odd:#?}", odd.len());
     }
 
     #[test]

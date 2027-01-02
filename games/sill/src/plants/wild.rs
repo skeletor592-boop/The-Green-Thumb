@@ -117,7 +117,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn pine(&mut self) {
-        let (seed, w, thin) = (self.s.seed as f32, self.s.wilt, self.thin());
+        let (seed, w, thin) = (self.s.turn(), self.s.wilt, self.thin());
         let high = 0.66 * self.tall() * self.since(0.03, 0.9) + 0.012 * self.since(0.012, 0.06) + 0.002;
         let age = self.s.age;
         let trunk = curve(self.at(0.0, 0.005, 0.0), seed, 1.55, high, 0.04 + w * 0.2, 10);
@@ -164,7 +164,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn palm(&mut self) {
-        let (seed, w, tall, thin) = (self.s.seed as f32, self.s.wilt, self.tall(), self.thin());
+        let (seed, w, tall, thin) = (self.s.turn(), self.s.wilt, self.tall(), self.thin());
         let age = self.s.age;
         let trunk = curve(self.at(0.0, 0.006, 0.0), seed, 1.52, 0.2 * tall * self.since(0.1, 0.85) + 0.004, 0.05, 6);
         self.stem(&trunk, 9, |t| (0.0085 - 0.003 * t) * (0.2 + 0.8 * age), hex(0x7a9a5a));
@@ -235,7 +235,7 @@ impl Grower<'_> {
 
     pub(super) fn boxwood(&mut self) {
         const LEAVES: usize = 1100;
-        let (size, thin, w, seed) = (self.since(0.03, 0.95), self.thin(), self.s.wilt, self.s.seed as f32);
+        let (size, thin, w, seed) = (self.since(0.03, 0.95), self.thin(), self.s.wilt, self.s.turn());
         if size < 0.01 {
             return;
         }
@@ -276,7 +276,7 @@ impl Grower<'_> {
     // Herbs.
 
     pub(super) fn rosemary(&mut self) {
-        let (seed, w, tall, thin) = (self.s.seed as f32, self.s.wilt, self.tall(), self.thin());
+        let (seed, w, tall, thin) = (self.s.turn(), self.s.wilt, self.tall(), self.thin());
         for i in 0..15 {
             let k = i as f32 / 15.0;
             let (grown, r) = (self.since(0.03 + k * 0.4, 0.55), self.dice.roll());
@@ -303,7 +303,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn parsley(&mut self) {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..18 {
             let k = i as f32 / 18.0;
             let (grown, r) = (self.since(0.03 + k * 0.45, 0.45), self.dice.roll());
@@ -327,7 +327,7 @@ impl Grower<'_> {
 
     pub(super) fn chives(&mut self) {
         self.tufted(Tufted { many: 70, long: 0.24, wide: 0.0014, out: 0.035, pitch: 1.25, droop: 0.3, foot: 0x9cc070, tip: 0x3f7f3a });
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..9 {
             let up = self.since(0.55 + i as f32 * 0.02, 0.25);
             if up < 0.03 {
@@ -348,7 +348,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn thyme(&mut self) {
-        let (seed, w, tall, thin) = (self.s.seed as f32, self.s.wilt, self.tall(), self.thin());
+        let (seed, w, tall, thin) = (self.s.turn(), self.s.wilt, self.tall(), self.thin());
         for i in 0..38 {
             let k = i as f32 / 38.0;
             let (grown, r) = (self.since(0.03 + k * 0.4, 0.5), self.dice.roll());
@@ -438,7 +438,7 @@ impl Grower<'_> {
             let top = high * cane * 1.02;
             self.stems.tube(&[self.at(0.0, 0.03, 0.0), self.at(0.0, -top, 0.0)], 8, None, |_| 0.0045, |_| hex(0xb99a5e));
         }
-        let (seed, w) = (self.s.seed as f32, self.s.wilt);
+        let (seed, w) = (self.s.turn(), self.s.wilt);
         let line: Vec<Vec3> = (0..=STEPS).map(|i| {
             let t = i as f32 / STEPS as f32;
             let y = t * up;
@@ -449,7 +449,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn morning_glory(&mut self) {
-        let (seed, w, thin) = (self.s.seed as f32, self.s.wilt, self.thin());
+        let (seed, w, thin) = (self.s.turn(), self.s.wilt, self.thin());
         let line = self.climber(0.72, 4.5, 0.0024, hex(0x7a9a50));
         for i in 0..24 {
             let t = (i as f32 + 0.7) / 24.0;
@@ -481,7 +481,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn jasmine(&mut self) {
-        let (seed, w, thin) = (self.s.seed as f32, self.s.wilt, self.thin());
+        let (seed, w, thin) = (self.s.turn(), self.s.wilt, self.thin());
         let line = self.climber(0.66, 3.0, 0.0026, hex(0x6f7a48));
         for i in 0..26 {
             let t = (i as f32 + 0.7) / 26.0;
@@ -514,7 +514,7 @@ impl Grower<'_> {
     // Grasses, and a sedge.
 
     fn tufted(&mut self, g: Tufted) {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..g.many {
             let k = i as f32 / g.many as f32;
             let (grown, r, turn) = (self.since(0.015 + k * 0.4, 0.55), self.dice.roll(), self.dice.roll() - 0.5);
@@ -540,7 +540,7 @@ impl Grower<'_> {
 
     pub(super) fn fountain_grass(&mut self) {
         self.tufted(Tufted { many: 130, long: 0.4, wide: 0.0025, out: 0.034, pitch: 0.95, droop: 1.6, foot: 0x7a8a4a, tip: 0x8a4a4e });
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..13 {
             let up = self.since(0.55 + i as f32 * 0.014, 0.25);
             if up < 0.03 {
@@ -562,7 +562,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn papyrus(&mut self) {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..13 {
             let k = i as f32 / 13.0;
             let (up, r) = (self.since(0.02 + k * 0.4, 0.5), self.dice.roll());
@@ -582,7 +582,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn bamboo(&mut self) {
-        let (seed, w, tall, thin) = (self.s.seed as f32, self.s.wilt, self.tall(), self.thin());
+        let (seed, w, tall, thin) = (self.s.turn(), self.s.wilt, self.tall(), self.thin());
         const JOINTS: usize = 9;
         for i in 0..8 {
             let k = i as f32 / 8.0;
@@ -619,7 +619,7 @@ impl Grower<'_> {
     // What keeps water for dry times.
 
     pub(super) fn echeveria(&mut self) {
-        let (seed, w) = (self.s.seed as f32, self.s.wilt);
+        let (seed, w) = (self.s.turn(), self.s.wilt);
         const LEAVES: usize = 52;
         for i in 0..LEAVES {
             // The innermost are the youngest.
@@ -664,7 +664,7 @@ impl Grower<'_> {
             (0, 0.0, 1.0, 0.0), (0, -0.55, 0.86, 0.2), (0, 0.6, 0.82, 0.26), (1, -0.35, 0.7, 0.4), (1, 0.5, 0.66, 0.45), (2, 0.1, 0.72, 0.42),
             (2, 0.95, 0.56, 0.5), (3, 0.2, 0.5, 0.58), (4, 0.1, 0.52, 0.6), (5, -0.5, 0.5, 0.6), (5, 0.5, 0.48, 0.64),
         ];
-        let (seed, w) = (self.s.seed as f32, self.s.wilt);
+        let (seed, w) = (self.s.turn(), self.s.wilt);
         let across = round(seed, 1.0);
         let through = round(seed + FRAC_PI_2, 1.0);
         let (green, spine) = (self.tint(hex(0x5f9a5a)), self.tint(hex(0xf0e8c8)));
@@ -731,7 +731,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn daffodil(&mut self) {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..6 {
             let k = i as f32;
             let turn = k * TAU / 6.0 + seed;
@@ -757,7 +757,7 @@ impl Grower<'_> {
 
     pub(super) fn hyacinth(&mut self) {
         const COLOURS: [u32; 3] = [0x6a5cc8, 0xe07aa8, 0xf4f0ea];
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..3 {
             let k = i as f32;
             let turn = k * TAU / 3.0 + seed;
@@ -781,7 +781,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn amaryllis(&mut self) {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         // Half of the bulb stands out of the soil.
         let bulb = 0.024 * (0.3 + 0.7 * self.since(0.0, 0.2)) * self.since(0.004, 0.05);
         let brown = self.tint(hex(0xa87848));
@@ -810,7 +810,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn potato(&mut self) {
-        let (seed, w, tall, thin) = (self.s.seed as f32, self.s.wilt, self.tall(), self.thin());
+        let (seed, w, tall, thin) = (self.s.turn(), self.s.wilt, self.tall(), self.thin());
         let swollen = self.since(0.6, 0.4);
         if swollen > 0.02 {
             // Some of them look out of the soil.
@@ -848,7 +848,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn caladium(&mut self) {
-        let (seed, w, tall, thin) = (self.s.seed as f32, self.s.wilt, self.tall(), self.thin());
+        let (seed, w, tall, thin) = (self.s.turn(), self.s.wilt, self.tall(), self.thin());
         for i in 0..17 {
             let k = i as f32 / 17.0;
             let (grown, r) = (self.since(0.02 + k * 0.5, 0.4), self.dice.roll());

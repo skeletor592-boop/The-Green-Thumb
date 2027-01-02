@@ -116,7 +116,7 @@ quit or to go to the main menu; both save.
 The intro is not a video: `film.rs` plays it in the cabin itself. Any key ends it, and it can be turned
 off under **GRAPHICS SETTINGS**.
 
-**CHARACTER** in the menu (`outfit.rs`, `folk.rs`, `scene/mirror.rs`) is how friends see you: skin, hair, face, hat and the
+**CHARACTER** in the menu (`outfit.rs`, `folk.rs`, `scene/mirror.rs`) is how friends see you: a male or a female body, skin, hair, face, hat and the
 colors of the clothes, with the figure beside the page. **SURPRISE ME** picks something at random.
 
 There is **no limit** to pots, plants, shelves and lights. What can no longer be drawn in time is drawn with fewer pixels.

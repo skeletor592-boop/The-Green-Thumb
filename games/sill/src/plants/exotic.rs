@@ -28,7 +28,7 @@ impl Grower<'_> {
     /// Leaves on stalks, coloured by where on the leaf one looks: along it, across it from -1 to 1, and by
     /// what is its own, 0 to 1.
     pub(super) fn stalked(&mut self, l: Stalked, paint: impl Fn(f32, f32, f32) -> Vec3) -> Vec<(Vec3, f32, f32)> {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         let thin = 1.0 - self.s.leggy * 0.3;
         let mut ends = Vec::new();
         for i in 0..l.many {
@@ -65,7 +65,7 @@ impl Grower<'_> {
     /// Leaves whose tips grow on into a thread with a jug at its end.
     pub(super) fn pitcher_plant(&mut self) {
         let cut = cuts::of(cuts::LANCE, 0.7, 0.25, 9);
-        let seed = self.s.seed as f32;
+        let seed = self.s.turn();
         for (i, (foot, yaw, grown)) in self.stalked(Stalked { many: 13, up: 0.07, steep: 0.9, stalk: 0x8aa04a, stout: 0.0022, long: 0.15, wide: 0.19, tilt: 0.55, cut }, |t, _, _| hex(0x4f8a34).lerp(hex(0x86ab48), t)).into_iter().enumerate() {
             let jug = self.since(0.4 + i as f32 * 0.035, 0.3);
             if jug < 0.03 || i % 4 == 3 {
@@ -87,7 +87,7 @@ impl Grower<'_> {
 
     /// Each leaf ends in two halves with teeth, that shut on flies.
     pub(super) fn venus_flytrap(&mut self) {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..15 {
             let k = i as f32 / 15.0;
             let (grown, r) = (self.since(0.015 + k * 0.5, 0.35), self.dice.roll());
@@ -125,7 +125,7 @@ impl Grower<'_> {
     pub(super) fn bat_flower(&mut self) {
         let cut = Cut { wave: 0.05, ..cuts::of(cuts::OVAL, 0.75, 0.22, 11) };
         self.stalked(Stalked { many: 11, up: 0.15, steep: 0.95, stalk: 0x5a6a34, stout: 0.0026, long: 0.2, wide: 0.25, tilt: 0.3, cut }, |t, s, _| hex(0x24552a).lerp(hex(0x4c8a3c), t * 0.6 + if s.abs() < 0.1 { 0.4 } else { 0.0 }));
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..3 {
             let k = i as f32;
             let (up, open) = (self.since(0.5 + k * 0.07, 0.25), self.since(0.72 + k * 0.06, 0.16));
@@ -161,7 +161,7 @@ impl Grower<'_> {
     pub(super) fn anthurium(&mut self) {
         let cut = Cut { sweep: -0.14, ..cuts::of(cuts::HEART, 0.6, 0.12, 11) };
         self.stalked(Stalked { many: 13, up: 0.17, steep: 0.95, stalk: 0x6a8a3c, stout: 0.0019, long: 0.115, wide: 0.37, tilt: -0.25, cut }, |t, s, _| hex(0x2c6a30).lerp(hex(0x5f9f3c), t * 0.4 + if s.abs() < 0.1 { 0.5 } else { 0.0 }));
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..6 {
             let k = i as f32;
             let (up, open) = (self.since(0.48 + k * 0.05, 0.25), self.since(0.66 + k * 0.045, 0.14));
@@ -185,7 +185,7 @@ impl Grower<'_> {
 
     /// Flowers like moths in a row along a bent stem.
     pub(super) fn moth_orchid(&mut self) {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..6 {
             let grown = self.since(0.02 + i as f32 * 0.09, 0.4);
             if grown > 0.02 {
@@ -237,7 +237,7 @@ impl Grower<'_> {
     pub(super) fn bird_of_paradise(&mut self) {
         let cut = cuts::of(cuts::OVAL, 0.4, 0.3, 12);
         self.stalked(Stalked { many: 12, up: 0.4, steep: 1.15, stalk: 0x6f8f4a, stout: 0.0036, long: 0.27, wide: 0.22, tilt: 0.95, cut }, |t, s, _| hex(0x3a7440).lerp(hex(0x74a468), if s.abs() < 0.09 { 0.8 } else { t * 0.25 }));
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..4 {
             let k = i as f32;
             let (up, open) = (self.since(0.48 + k * 0.05, 0.3), self.since(0.74 + k * 0.045, 0.12));
@@ -263,7 +263,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn passion_flower(&mut self) {
-        let (seed, w) = (self.s.seed as f32, self.s.wilt);
+        let (seed, w) = (self.s.turn(), self.s.wilt);
         let thin = 1.0 - self.s.leggy * 0.3;
         let line = self.climber(0.72, 3.6, 0.0027, hex(0x6f8a46));
         for i in 0..26 {
@@ -308,7 +308,7 @@ impl Grower<'_> {
 
     /// Fronds forked like antlers, from behind a shield.
     pub(super) fn staghorn_fern(&mut self) {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..7 {
             let grown = self.since(0.015 + i as f32 * 0.05, 0.4);
             if grown > 0.02 {
@@ -339,7 +339,7 @@ impl Grower<'_> {
 
     /// Three-edged stems over a post, with fruit like flames.
     pub(super) fn dragon_fruit(&mut self) {
-        let (seed, w) = (self.s.seed as f32, self.s.wilt);
+        let (seed, w) = (self.s.turn(), self.s.wilt);
         let post = self.since(0.18, 0.12);
         if post > 0.01 {
             self.stems.tube(&[self.at(0.0, 0.03, 0.0), self.at(0.0, -0.4 * post, 0.0)], 10, None, |_| 0.0075, |_| hex(0x9a7a4e));
@@ -379,7 +379,7 @@ impl Grower<'_> {
     /// Two halves of a pebble, with a slit that a flower comes out of.
     pub(super) fn living_stones(&mut self) {
         const COLOURS: [(u32, u32); 4] = [(0xa08a70, 0x6a5440), (0x8f9a82, 0x56664e), (0xb89a86, 0x8a5a4c), (0x9a948e, 0x5c5854)];
-        let seed = self.s.seed as f32;
+        let seed = self.s.turn();
         for i in 0..9 {
             let grown = self.since(0.01 + i as f32 * 0.045, 0.6).sqrt();
             let r = self.dice.roll();
@@ -435,7 +435,7 @@ impl Grower<'_> {
 
     /// A funnel of straps with a red star in it.
     pub(super) fn bromeliad(&mut self) {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..26 {
             let k = i as f32 / 26.0;
             let (grown, r) = (self.since(0.015 + k * 0.5, 0.42), self.dice.roll());
@@ -611,7 +611,7 @@ impl Grower<'_> {
 
     pub(super) fn kale(&mut self) {
         const LEAVES: usize = 24;
-        let (seed, w, thin) = (self.s.seed as f32, self.s.wilt, 1.0 - self.s.leggy * 0.3);
+        let (seed, w, thin) = (self.s.turn(), self.s.wilt, 1.0 - self.s.leggy * 0.3);
         for i in 0..LEAVES {
             let k = i as f32 / LEAVES as f32;
             let (grown, r) = (self.since(0.02 + k * 0.5, 0.45), self.dice.roll());
@@ -629,7 +629,7 @@ impl Grower<'_> {
     /// Stalks in every colour.
     pub(super) fn chard(&mut self) {
         const STALKS: [u32; 4] = [0xd82a4a, 0xf0b828, 0xe87a2a, 0xf0ece0];
-        let (seed, w, thin) = (self.s.seed as f32, self.s.wilt, 1.0 - self.s.leggy * 0.3);
+        let (seed, w, thin) = (self.s.turn(), self.s.wilt, 1.0 - self.s.leggy * 0.3);
         for i in 0..16 {
             let k = i as f32 / 16.0;
             let (grown, r) = (self.since(0.02 + k * 0.5, 0.42), self.dice.roll());
@@ -646,7 +646,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn cilantro(&mut self) {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..22 {
             let k = i as f32 / 22.0;
             let (grown, r) = (self.since(0.03 + k * 0.45, 0.45), self.dice.roll());
@@ -686,7 +686,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn cucumber(&mut self) {
-        let (seed, w) = (self.s.seed as f32, self.s.wilt);
+        let (seed, w) = (self.s.turn(), self.s.wilt);
         let thin = 1.0 - self.s.leggy * 0.3;
         let line = self.climber(0.7, 2.6, 0.0032, hex(0x8aa85a));
         for i in 0..20 {
@@ -744,7 +744,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn poppy(&mut self) {
-        let (seed, w, tall, thin) = (self.s.seed as f32, self.s.wilt, self.tall(), 1.0 - self.s.leggy * 0.3);
+        let (seed, w, tall, thin) = (self.s.turn(), self.s.wilt, self.tall(), 1.0 - self.s.leggy * 0.3);
         for i in 0..20 {
             let k = i as f32 / 20.0;
             let (grown, r) = (self.since(0.02 + k * 0.35, 0.4), self.dice.roll());

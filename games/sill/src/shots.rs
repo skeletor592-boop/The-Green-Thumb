@@ -236,6 +236,19 @@ const SCENES: &[Scene] = &[
         let body = Body { feet: v(11.0, 0.0, 7.2), ..g.play.body() };
         g.play.others = vec![Person { seat: 1, name: "ROBIN".into(), body, holds: None }];
     }, false),
+    ("sown_by_a_friend", |g| {
+        // Sunflowers and others with such high numbers as what guests sow has.
+        g.play.pots.clear();
+        has(g, Tool::Hands, 0.0);
+        g.play.time = 2.0 + 11.0 / 24.0;
+        for (i, species) in [Species::Sunflower, Species::Tomato, Species::Monstera, Species::Kale, Species::Hydrangea, Species::Aloe, Species::Sunflower, Species::Strawberry].into_iter().enumerate() {
+            let at = v(4.6 + (i % 4) as f32 * 0.6, LOW, 17.4 + (i / 4) as f32 * 0.7);
+            let mut pot = Pot { id: 900 + i as u32, kind: PotKind::ALL[0], at, turn: 0.0, soil: 1.0, mix: Mix::default(), wet: 0.6, plant: None, fed: None, light: 0.0, toward: Vec3::Z };
+            (pot.soil, pot.wet, pot.plant) = (1.0, 0.6, Some(Plant::new(species, 0.55, 2_900_000_003 + i as u32 * 977)));
+            g.play.pots.push(pot);
+        }
+        from_outside(g, v(5.5, 1.3, 19.6), v(5.5, 0.1, 17.6));
+    }, false),
     ("monitors", |g| {
         use crate::settings::Screen;
         g.screens = vec![Screen { id: "A".into(), size: (1920, 1080), main: false }, Screen { id: "B".into(), size: (2560, 1440), main: true }];
@@ -251,6 +264,8 @@ const SCENES: &[Scene] = &[
     ("too_wet", |g| { grown_house(g); let pot = &mut g.play.pots[2]; (pot.wet, pot.soil) = (1.25, 1.0); has(g, Tool::Soil, 0.0); *g.play.stock.litres_of(Earth::ALL[0]) = 20.0; look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2)) }, false),
     ("many_lamps", many_lamps, false),
     ("dressing", |g| dressing(g, Row::Wear(crate::outfit::Part::Shirt), 0), false),
+    ("dressing_female", |g| { dressing(g, Row::Wear(crate::outfit::Part::Build), 0); g.settings.outfit = crate::outfit::Outfit { build: crate::outfit::Build::Female, hair: crate::outfit::Hair::Ponytail, hat: crate::outfit::Hat::None, ..g.settings.outfit } }, false),
+    ("dressing_female_plain", |g| { dressing(g, Row::Wear(crate::outfit::Part::Build), 0); g.settings.outfit = crate::outfit::Outfit { build: crate::outfit::Build::Female, hair: crate::outfit::Hair::Long, apron: None, ..g.settings.outfit } }, false),
     ("dressing_hair", |g| dressing(g, Row::Wear(crate::outfit::Part::Hair), 3), false),
     ("dressing_title", |g| { dressing(g, Row::Wear(crate::outfit::Part::Hat), 8); g.settings.ui_size = 1.3; g.settings.picture.view = 110.0 }, false),
     ("people_styles", people_styles, false),

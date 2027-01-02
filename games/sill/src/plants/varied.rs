@@ -104,7 +104,7 @@ impl Grower<'_> {
 
     /// Flower stems out of the soil: gives where each ends, which way it points, and how far it is open.
     fn flower_stems(&mut self, many: usize, long: f32, spread: f32, began: f32) -> Vec<(Vec3, Vec3, f32, f32)> {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         let mut ends = Vec::new();
         for i in 0..many {
             let k = i as f32 / many as f32;
@@ -261,7 +261,7 @@ impl Grower<'_> {
 
     /// Many thin stems with a pair of leaves every so often.
     fn herb(&mut self, stems: usize, long: f32, leaf: f32, wide: f32, lies: f32, outline: fn(f32) -> f32, paint: Paint) -> Vec<(Vec3, f32)> {
-        let (seed, w, tall, thin) = (self.s.seed as f32, self.s.wilt, self.tall(), 1.0 - self.s.leggy * 0.3);
+        let (seed, w, tall, thin) = (self.s.turn(), self.s.wilt, self.tall(), 1.0 - self.s.leggy * 0.3);
         let mut ends = Vec::new();
         for i in 0..stems {
             let k = i as f32 / stems as f32;
@@ -307,7 +307,7 @@ impl Grower<'_> {
 
     /// Threads instead of leaves, and a wheel of yellow flowers on top.
     pub(super) fn dill(&mut self) {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..9 {
             let k = i as f32 / 9.0;
             let (grown, r) = (self.since(0.03 + k * 0.35, 0.5), self.dice.roll());
@@ -348,7 +348,7 @@ impl Grower<'_> {
 
     /// A monstera with half of some leaves white.
     pub(super) fn white_monstera(&mut self) {
-        let (w, thin, seed, tall) = (self.s.wilt, 1.0 - self.s.leggy * 0.3, self.s.seed as f32, self.tall());
+        let (w, thin, seed, tall) = (self.s.wilt, 1.0 - self.s.leggy * 0.3, self.s.turn(), self.tall());
         for i in 0..10 {
             let k = i as f32;
             let grown = self.since(0.05 + k * 0.082, 0.24);
@@ -406,7 +406,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn clematis(&mut self) {
-        let (seed, w) = (self.s.seed as f32, self.s.wilt);
+        let (seed, w) = (self.s.turn(), self.s.wilt);
         let line = self.climber(0.72, 3.5, 0.0024, hex(0x7a6248));
         for i in 0..26 {
             let t = (i as f32 + 0.7) / 26.0;
@@ -433,7 +433,7 @@ impl Grower<'_> {
 
     /// Painted blades in a tuft.
     fn blades(&mut self, g: Tufted, pieces: usize, paint: Paint) {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..g.many {
             let k = i as f32 / g.many as f32;
             let (grown, r, turn) = (self.since(0.015 + k * 0.4, 0.55), self.dice.roll(), self.dice.roll() - 0.5);
@@ -463,7 +463,7 @@ impl Grower<'_> {
 
     /// Like the snake plant, silver all over.
     pub(super) fn moonshine(&mut self) {
-        let (w, seed) = (self.s.wilt, self.s.seed as f32);
+        let (w, seed) = (self.s.wilt, self.s.turn());
         for i in 0..12 {
             let k = i as f32;
             let grown = self.since(0.015 + k * 0.07, 0.32);
@@ -501,7 +501,7 @@ impl Grower<'_> {
 
     /// A rosette of fat leaves, every one a tube that runs to a point.
     fn spears(&mut self, many: usize, long: f32, stout: f32, flat: f32, low: f32, paint: impl Fn(f32, usize) -> Vec3) {
-        let (seed, w) = (self.s.seed as f32, self.s.wilt);
+        let (seed, w) = (self.s.turn(), self.s.wilt);
         for i in 0..many {
             let k = i as f32 / many as f32;
             let (grown, r) = (self.since(0.012 + k * 0.5, 0.42), self.dice.roll());
@@ -526,7 +526,7 @@ impl Grower<'_> {
 
     /// Broad leaves with a yellow edge and a thorn at the tip.
     pub(super) fn agave(&mut self) {
-        let (seed, w) = (self.s.seed as f32, self.s.wilt);
+        let (seed, w) = (self.s.turn(), self.s.wilt);
         for i in 0..26 {
             let k = i as f32 / 26.0;
             let (grown, r) = (self.since(0.012 + k * 0.52, 0.42), self.dice.roll());
@@ -545,7 +545,7 @@ impl Grower<'_> {
 
     pub(super) fn crocus(&mut self) {
         const COLOURS: [u32; 3] = [0x7a4ac8, 0xf4b82a, 0xf2eefa];
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..11 {
             let k = i as f32 / 11.0;
             let yaw = i as f32 * GOLDEN + seed;
@@ -576,7 +576,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn lily(&mut self) {
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..4 {
             let k = i as f32;
             let yaw = k * TAU / 4.0 + seed;
@@ -616,7 +616,7 @@ impl Grower<'_> {
     /// Yellow stripes along every vein, and orange flags on top.
     pub(super) fn striped_canna(&mut self) {
         let cut = cuts::of(cuts::OVAL, 0.55, 0.22, 40);
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..4 {
             let k = i as f32;
             let yaw = k * GOLDEN + seed;
@@ -683,7 +683,7 @@ impl Grower<'_> {
     /// A ball of leaves, one wrapped over the other.
     pub(super) fn red_cabbage(&mut self) {
         const LEAVES: usize = 30;
-        let seed = self.s.seed as f32;
+        let seed = self.s.turn();
         for i in 0..LEAVES {
             let k = i as f32 / LEAVES as f32;
             let (grown, r) = (self.since(0.02 + k * 0.45, 0.45), self.dice.roll());
@@ -707,7 +707,7 @@ impl Grower<'_> {
     /// Dark leaves with red ribs, and the root half out of the soil.
     pub(super) fn beet(&mut self) {
         let cut = Cut { wave: 0.2, ..cuts::of(cuts::OVAL, 0.6, 0.25, 12) };
-        let seed = self.s.seed as f32;
+        let seed = self.s.turn();
         let swollen = self.since(0.35, 0.65);
         for i in (0..3).filter(|_| swollen > 0.02) {
             let at = self.at(0.0, 0.0, 0.0) + round(i as f32 * TAU / 3.0 + seed, 0.042);
@@ -756,7 +756,7 @@ impl Grower<'_> {
 
     pub(super) fn cosmos(&mut self) {
         const COLOURS: [u32; 3] = [0xe86aa8, 0xf8f0f4, 0xb81a5a];
-        let (seed, w, tall) = (self.s.seed as f32, self.s.wilt, self.tall());
+        let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..12 {
             let k = i as f32 / 12.0;
             let grown = self.since(0.03 + k * 0.35, 0.5);
@@ -810,7 +810,7 @@ impl Grower<'_> {
 
     /// Black threads with little green fans.
     pub(super) fn maidenhair(&mut self) {
-        let (w, seed, tall, thin) = (self.s.wilt, self.s.seed as f32, self.tall(), 1.0 - self.s.leggy * 0.35);
+        let (w, seed, tall, thin) = (self.s.wilt, self.s.turn(), self.tall(), 1.0 - self.s.leggy * 0.35);
         for i in 0..24 {
             let k = i as f32 / 24.0;
             let (grown, r) = (self.since(0.03 + k * 0.5, 0.4), self.dice.roll());
@@ -837,7 +837,7 @@ impl Grower<'_> {
 
     /// Whole leaves in a nest, apple green with a dark rib.
     pub(super) fn birds_nest(&mut self) {
-        let (seed, tall) = (self.s.seed as f32, self.tall());
+        let (seed, tall) = (self.s.turn(), self.tall());
         for i in 0..24 {
             let k = i as f32 / 24.0;
             let (grown, r) = (self.since(0.02 + k * 0.52, 0.42), self.dice.roll());
@@ -852,7 +852,7 @@ impl Grower<'_> {
 
     /// Few long fingers to a frond, each with silver down its middle.
     pub(super) fn silver_lace(&mut self) {
-        let (w, seed, tall) = (self.s.wilt, self.s.seed as f32, self.tall());
+        let (w, seed, tall) = (self.s.wilt, self.s.turn(), self.tall());
         for i in 0..20 {
             let k = i as f32 / 20.0;
             let (grown, r) = (self.since(0.03 + k * 0.5, 0.4), self.dice.roll());
@@ -905,7 +905,7 @@ impl Grower<'_> {
             if open < 0.05 {
                 continue;
             }
-            let yaw = k as f32 * TAU / 5.0 + self.s.seed as f32;
+            let yaw = k as f32 * TAU / 5.0 + self.s.turn();
             let foot = self.at(0.0, 0.003, 0.0) + round(yaw, 0.02);
             let line = curve(foot, yaw, 1.25, 0.09 * self.tall(), 0.9, 5);
             self.stem(&line, 5, |_| 0.0014, hex(0xb07a6a));
@@ -928,7 +928,7 @@ impl Grower<'_> {
         for i in 0..4 {
             let grown = self.since(0.3 + i as f32 * 0.15, 0.3);
             if grown > 0.05 {
-                let yaw = i as f32 * GOLDEN + self.s.seed as f32;
+                let yaw = i as f32 * GOLDEN + self.s.turn();
                 let red = self.flower(hex(0xb02a56));
                 self.leaf(self.at(0.0, 0.0, 0.0) + round(yaw, 0.008), yaw, 1.45, 0.24 * grown, 0.006, cuts::of(cuts::LANCE, 0.15, 0.7, 6), red, red);
             }

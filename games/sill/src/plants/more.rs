@@ -12,7 +12,7 @@ fn round(a: f32, out: f32) -> Vec3 {
 
 impl Grower<'_> {
     pub(super) fn mint(&mut self) {
-        let (tall, seed) = (self.tall(), self.s.seed as f32);
+        let (tall, seed) = (self.tall(), self.s.turn());
         for i in 0..7 {
             let k = i as f32;
             let (grown, long) = (self.since(0.04 + k * 0.05, 0.62), 0.2 + 0.06 * self.dice.roll());
@@ -27,7 +27,7 @@ impl Grower<'_> {
 
     pub(super) fn lettuce(&mut self) {
         const LEAVES: usize = 24;
-        let (seed, thin) = (self.s.seed as f32, 1.0 - self.s.leggy * 0.3);
+        let (seed, thin) = (self.s.turn(), 1.0 - self.s.leggy * 0.3);
         for i in 0..LEAVES {
             let k = i as f32 / LEAVES as f32;
             let (grown, r) = (self.since(0.03 + k * 0.5, 0.45), self.dice.roll());
@@ -44,7 +44,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn carrot(&mut self) {
-        let (w, seed, tall) = (self.s.wilt, self.s.seed as f32, self.tall());
+        let (w, seed, tall) = (self.s.wilt, self.s.turn(), self.tall());
         // Its shoulders come up out of the soil.
         let swollen = self.since(0.55, 0.45);
         if swollen > 0.02 {
@@ -103,7 +103,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn strawberry(&mut self) {
-        let (w, seed, tall) = (self.s.wilt, self.s.seed as f32, self.tall());
+        let (w, seed, tall) = (self.s.wilt, self.s.turn(), self.tall());
         for i in 0..13 {
             let k = i as f32;
             let (grown, r) = (self.since(0.04 + k * 0.04, 0.35), self.dice.roll());
@@ -148,7 +148,7 @@ impl Grower<'_> {
 
     /// A stem that forks into others, for what grows as a bush. Gives where each ends.
     pub(super) fn bush(&mut self, long: f32, forks: usize, stout: f32, bark: Vec3) -> Vec<(Vec<Vec3>, f32)> {
-        let (w, seed) = (self.s.wilt, self.s.seed as f32);
+        let (w, seed) = (self.s.wilt, self.s.turn());
         let long = long * self.tall();
         let trunk = curve(self.at(0.0, 0.005, 0.0), seed, 1.55 - w * 0.1, long * 0.45 * self.since(0.04, 0.5) + 0.002, 0.06, 8);
         let age = self.s.age;
@@ -200,7 +200,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn daisy(&mut self) {
-        let (w, seed, tall, thin) = (self.s.wilt, self.s.seed as f32, self.tall(), 1.0 - self.s.leggy * 0.3);
+        let (w, seed, tall, thin) = (self.s.wilt, self.s.turn(), self.tall(), 1.0 - self.s.leggy * 0.3);
         for i in 0..22 {
             let k = i as f32;
             let (grown, r) = (self.since(0.03 + k * 0.02, 0.35), self.dice.roll());
@@ -226,7 +226,7 @@ impl Grower<'_> {
 
     pub(super) fn tulip(&mut self) {
         const COLOURS: [u32; 4] = [0xd8284a, 0xf0b428, 0xe87aa8, 0x7a3a9a];
-        let (w, seed, tall, thin) = (self.s.wilt, self.s.seed as f32, self.tall(), 1.0 - self.s.leggy * 0.3);
+        let (w, seed, tall, thin) = (self.s.wilt, self.s.turn(), self.tall(), 1.0 - self.s.leggy * 0.3);
         for i in 0..5 {
             let k = i as f32;
             let (turn, r) = (k * TAU / 5.0 + seed, self.dice.roll());
@@ -295,7 +295,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn fern(&mut self) {
-        let (w, seed, tall, thin) = (self.s.wilt, self.s.seed as f32, self.tall(), 1.0 - self.s.leggy * 0.35);
+        let (w, seed, tall, thin) = (self.s.wilt, self.s.turn(), self.tall(), 1.0 - self.s.leggy * 0.35);
         for i in 0..17 {
             let k = i as f32 / 17.0;
             let (grown, r) = (self.since(0.03 + k * 0.5, 0.4), self.dice.roll());
@@ -319,7 +319,7 @@ impl Grower<'_> {
 
     /// A tuft of long striped leaves.
     fn tuft(&mut self, foot: Vec3, leaves: usize, long: f32, wide: f32, began: f32) {
-        let (w, seed) = (self.s.wilt, self.s.seed as f32);
+        let (w, seed) = (self.s.wilt, self.s.turn());
         for i in 0..leaves {
             let k = i as f32 / leaves as f32;
             let (grown, r) = (self.since(began + k * 0.4, 0.4), self.dice.roll());
@@ -334,7 +334,7 @@ impl Grower<'_> {
     }
 
     pub(super) fn spider_plant(&mut self) {
-        let (tall, seed) = (self.tall(), self.s.seed as f32);
+        let (tall, seed) = (self.tall(), self.s.turn());
         self.tuft(self.at(0.0, 0.003, 0.0), 32, 0.27 * tall, 0.0075, 0.02);
         // Little ones on long stalks, out over the rim.
         for i in 0..3 {
