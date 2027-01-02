@@ -141,6 +141,11 @@ numbers are light, and what was planted goes on growing.
 every harvest, up to 430,000 points in one frame, and it was felt as a stutter. Now what lies together is a part of its own
 (`sill/src/scene/stores.rs`, `Part`), one is drawn in a frame, and the slow ones only when somebody is near.
 
+**What changes little by little is shaped beside the game.** A dry plant that is watered gets up again in a second, and The Green Thumb shaped it two dozen times
+on the way, up to 21 ms each (hydrangea; 4 ms for most), which was felt as a stutter. Now points, light and packing are made on a thread of the
+`AsyncComputeTaskPool`, and the old plant stays until the new one is ready (`sill/src/scene.rs`, `shaped`, `Drawn::next`).
+`how_long_a_plant_takes` there measures it.
+
 **Meshes** are mostly given to the graphics card and gone from memory: asking one for its
 vertices then panics. Count on `RenderAssetUsages`.
 

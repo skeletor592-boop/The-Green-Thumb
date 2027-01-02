@@ -13,6 +13,9 @@ mod spray;
 mod stores;
 mod fittings;
 
+use crate::{house::House, play::Plant};
+use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
+use crate::{plants::Medium, young::{Gear, looks}};
 use crate::{
     cans::CanKind,
     ails::{self, Ail, Cure},
@@ -170,6 +173,8 @@ struct Drawn {
     /// Soil, water and mixture it was drawn with, in steps.
     was_soil: (i32, i32, [i32; crate::soils::SOILS], i32),
     was_plant: Option<Looks>,
+    /// The plant as it is going to be, while another thread is at it.
+    next: Option<Task<Vec<(Look, Mesh)>>>,
     /// Where it stood: its light, and what hangs from it, depend on that.
     at: Vec3,
 }
@@ -439,6 +444,8 @@ fn tools() -> Vec<(InHand, Pile)> {
         out.push((InHand(Tool::Soil, kind), Pile::from([(Look::Wood, handle.clone()), (Look::Metal, blade.clone()), (Look::Soil, soil)])));
     }
 
+    out.extend(Gear::ALL.into_iter().enumerate().map(|(i, g)| (InHand(Tool::Gear, i), g.pile())));
+    out.push((InHand(Tool::Cuttings, 0), looks::sprig()));
     for (i, s) in Species::ALL.into_iter().enumerate() {
         let mut p = Shape::default();
         p.block(v(-0.042, -0.06, -0.004), v(0.042, 0.06, 0.004), hex(0xf0e6d0), 0.002, false);
@@ -548,25 +555,60 @@ fn look(time: Res<Time>, home: Res<Home>, game: Res<Game>, mut eyes: Query<(&mut
 /// Spawns meshes under `root`, with the light of the place on them, for something that is turned so.
 #[allow(clippy::too_many_arguments)]
 fn dress(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, light: &Light, at: Vec3, turn: f32, root: Entity, pile: Pile) -> Entity {
-    let part = commands.spawn((Transform::default(), Visibility::Inherited, ChildOf(root))).id();
+    put_on(commands, meshes, kit, root, shaped(light, at, turn, pile))
+}
+
+/// The most of the work for that, which another thread can do.
+fn shaped(light: &Light, at: Vec3, turn: f32, pile: Pile) -> Vec<(Look, Mesh)> {
     let q = Quat::from_rotation_y(turn);
-    for (look, mut shape) in pile {
-        shape.lit(|p, n| dimmed(light, at + q * p, q * n));
-        commands.spawn((Mesh3d(meshes.add(packed(shape))), MeshMaterial3d(kit.looks[&look].clone()), Transform::default(), ChildOf(part)));
+    pile.into_iter().map(|(look, mut shape)| { shape.lit(|p, n| dimmed(light, at + q * p, q * n)); (look, packed(shape)) }).collect()
+}
+
+fn put_on(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, root: Entity, all: Vec<(Look, Mesh)>) -> Entity {
+    let part = commands.spawn((Transform::default(), Visibility::Inherited, ChildOf(root))).id();
+    for (look, shape) in all {
+        let mut piece = commands.spawn((Mesh3d(meshes.add(shape)), MeshMaterial3d(kit.looks[&look].clone()), Transform::default(), ChildOf(part)));
+        if look == Look::Glass {
+            // (The sun comes through.)
+            piece.insert(NotShadowCaster);
+        }
     }
     part
 }
 
 /// Which plant it is, how old, how far it hangs, whether it is dead, and what is seen of what it has.
-type Looks = (Species, f32, f32, bool, (Option<(Ail, u8)>, Option<Cure>));
+type Looks = (Species, f32, f32, bool, (Option<(Ail, u8)>, Option<Cure>), (i32, i32, u8));
 
 /// Whether a plant has changed enough to be drawn again.
 fn moved_on(was: &Option<Looks>, now: &Option<Looks>) -> bool {
     match (was, now) {
         (None, None) => false,
-        (Some(a), Some(b)) => a.0 != b.0 || a.3 != b.3 || a.4 != b.4 || (a.1 - b.1).abs() > 0.0035 + b.1 * 0.004 || (a.2 - b.2).abs() > 0.035 || (b.1 >= 1.0) != (a.1 >= 1.0),
+        (Some(a), Some(b)) => a.0 != b.0 || a.3 != b.3 || a.4 != b.4 || a.5 != b.5 || (a.1 - b.1).abs() > 0.0035 + b.1 * 0.004 || (a.2 - b.2).abs() > 0.035 || (b.1 >= 1.0) != (a.1 >= 1.0),
         _ => true,
     }
+}
+
+/// The plant in a pot that stands there, turned so.
+fn plant_in(pot: &Pot, x: &Plant, at: Vec3, turn: f32, house: &House) -> Pile {
+    /// What grows at the foot of a tree keeps close to it, as if it were still in a pot.
+    const TRUNK: f32 = 0.12;
+    let high = pot.kind.soil_height(pot.soil);
+    let about = Quat::from_rotation_y(turn);
+    let ground = |q: Vec3| crate::house::cast(&house.solids, at + about * q + Vec3::Y * 0.02, Vec3::NEG_Y, 3.0).map_or(-3.0, |h| h.at.y - at.y);
+    let mut pile = plants::plant(&State { species: x.species, age: x.age, seed: x.seed, wilt: pot.wilt(), leggy: x.leggy, dead: x.dead, soil: high, rim: pot.kind.def().height, wide: if pot.kind == PotKind::Tree { TRUNK } else { pot.kind.inside(high) }, spread: x.species.spreads(pot.kind, x.age), trunk: x.species.trunk(pot.kind, x.age), over: x.over, toward: about.inverse() * pot.toward, ground: &ground });
+    match (pot.kind.medium(), x.young) {
+        (Medium::Water, y) => pile.entry(Look::Petal).or_default().join(looks::roots(y.map_or(1.0, |y| y.far), high, x.seed)),
+        (Medium::Gel, y) => {
+            /// What is free in the jar over the jelly.
+            const FREE: f32 = 0.7;
+            // (Several are seen when half of the time has gone by.)
+            let n = y.map_or(1, |y| if y.far < 0.4 { 1 } else { y.left });
+            pile = looks::plantlets(&pile, n, high, pot.kind.inside(high) * 0.9, pot.kind.def().height * FREE);
+        }
+        _ => {}
+    }
+    ails::mark(&mut pile, x.sick, x.guard, x.seed, high, pot.kind.inside(high));
+    pile
 }
 
 /// Every pot as it is now. Plants are drawn again a few in each frame, so that time can fly.
@@ -624,7 +666,7 @@ fn pots(
         let d = drawn.0.entry(pot.id).or_insert_with(|| {
             let root = commands.spawn((Transform::from_translation(pot.at), Visibility::Inherited, there.here())).id();
             dress(&mut commands, &mut meshes, &kit, light, pot.at, pot.turn, root, plants::pot(pot.kind));
-            Drawn { root, soil: None, plant: None, turn: pot.turn, turning: pot.turn, was_soil: Default::default(), was_plant: None, at: pot.at }
+            Drawn { root, soil: None, plant: None, turn: pot.turn, turning: pot.turn, was_soil: Default::default(), was_plant: None, next: None, at: pot.at }
         });
         // A notch at a time, but not in jerks, and the short way round.
         d.turning += ((pot.turn - d.turning + PI).rem_euclid(TAU) - PI) * (1.0 - (-14.0 * time.delta_secs()).exp());
@@ -639,7 +681,7 @@ fn pots(
             commands.entity(d.root).despawn();
             d.root = commands.spawn((Transform::from_translation(pot.at).with_rotation(Quat::from_rotation_y(d.turning)), Visibility::Inherited, there.here())).id();
             dress(&mut commands, &mut meshes, &kit, light, pot.at, d.turn, d.root, plants::pot(pot.kind));
-            (d.soil, d.plant, d.was_soil, d.was_plant) = (None, None, Default::default(), None);
+            (d.soil, d.plant, d.was_soil, d.was_plant, d.next) = (None, None, Default::default(), None, None);
         }
         let soil = ((pot.soil * 24.0).ceil() as i32, (pot.wet.min(1.0) * 12.0).round() as i32, pot.mix.soils().map(|x| (x * 20.0).round() as i32), (pot.mix.perlite * 50.0).round() as i32);
         if d.was_soil != soil {
@@ -648,29 +690,45 @@ fn pots(
                 commands.entity(old).despawn();
             }
             if soil.0 > 0 {
-                let pile = Pile::from([(Look::Soil, plants::soil(pot.kind, pot.soil, pot.wet, pot.mix, pot.id))]);
+                let pile = looks::filling(pot.kind, pot.soil, pot.wet, pot.mix, pot.id);
                 d.soil = Some(dress(&mut commands, &mut meshes, &kit, light, d.at, d.turn, d.root, pile));
             }
         }
-        let now = pot.plant.as_ref().map(|x| (x.species, x.age, pot.wilt(), x.dead, ails::step(x.sick, x.guard)));
-        if !moved_on(&d.was_plant, &now) || (left == 0 && d.was_plant.is_some() && now.is_some()) {
-            continue;
+        let now = pot.plant.as_ref().map(|x| (x.species, x.age, pot.wilt(), x.dead, ails::step(x.sick, x.guard), ((x.over * 5.0) as i32, x.young.map_or(0, |y| (y.far * 5.0) as i32), x.young.map_or(0, |y| y.left))));
+        // What was begun is finished first. Until then one sees the plant as it was.
+        let ready = match &mut d.next {
+            Some(task) => match check_ready(task) {
+                Some(all) => Some(all),
+                None if now.is_some() => continue,
+                None => None,
+            },
+            None => None,
+        };
+        if ready.is_some() || now.is_none() {
+            d.next = None;
         }
-        left = left.saturating_sub(1);
-        d.was_plant = now;
+        if ready.is_none() {
+            if !moved_on(&d.was_plant, &now) || (left == 0 && d.was_plant.is_some() && now.is_some()) {
+                continue;
+            }
+            left = left.saturating_sub(1);
+            d.was_plant = now;
+            // One that changes is shaped beside the game, which goes on meanwhile: a plant that gets up again after it
+            // was watered is shaped two dozen times within a second. (Pictures and films wait for nothing.)
+            if d.plant.is_some() && !dark && !game.filmed && let Some(plant) = pot.plant.clone() {
+                let (home, pot, at, turn) = (Home::clone(&home), pot.clone(), d.at, d.turn);
+                d.next = Some(AsyncComputeTaskPool::get().spawn(async move { shaped(&home.light, at, turn, plant_in(&pot, &plant, at, turn, &home.house)) }));
+                continue;
+            }
+        }
         if let Some(old) = d.plant.take() {
             commands.entity(old).despawn();
         }
         if let Some(x) = &pot.plant {
-            /// What grows at the foot of a tree keeps close to it, as if it were still in a pot.
-            const TRUNK: f32 = 0.12;
-            let high = pot.kind.soil_height(pot.soil);
-            let about = Quat::from_rotation_y(d.turn);
-            let ground = |q: Vec3| crate::house::cast(&home.house.solids, d.at + about * q + Vec3::Y * 0.02, Vec3::NEG_Y, 3.0).map_or(-3.0, |h| h.at.y - d.at.y);
-            let mut pile = plants::plant(&State { species: x.species, age: x.age, seed: x.seed, wilt: pot.wilt(), leggy: x.leggy, dead: x.dead, soil: high, rim: pot.kind.def().height, wide: if pot.kind == PotKind::Tree { TRUNK } else { pot.kind.inside(high) }, spread: x.species.spreads(pot.kind, x.age), trunk: x.species.trunk(pot.kind, x.age), toward: about.inverse() * pot.toward, ground: &ground });
-            ails::mark(&mut pile, x.sick, x.guard, x.seed, high, pot.kind.inside(high));
             let swarm = x.sick.filter(|s| s.ail == Ail::Gnats).map_or(0, |s| (ails::GNATS as f32 * s.much).ceil() as usize);
-            d.plant = Some(dress(&mut commands, &mut meshes, &kit, light, d.at, d.turn, d.root, pile));
+            let high = pot.kind.soil_height(pot.soil);
+            let all = ready.unwrap_or_else(|| shaped(light, d.at, d.turn, plant_in(pot, x, d.at, d.turn, &home.house)));
+            d.plant = Some(put_on(&mut commands, &mut meshes, &kit, d.root, all));
             if let (Some(under), 1..) = (d.plant, swarm) {
                 let body = meshes.add(mesh(ails::gnat()));
                 for i in 0..swarm {
@@ -995,6 +1053,26 @@ pub fn plugin(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// How long the two halves of drawing a plant take: the first is done beside the game.
+    #[test]
+    #[ignore = "a measurement"]
+    fn how_long_a_plant_takes() {
+        let home = crate::testing::home();
+        let mut p = crate::play::Play::garden_house(&home.house, &home.light);
+        let at = Vec3::new(10.6, 0.62, 0.5);
+        let mut all: Vec<(u128, Species)> = Species::ALL.into_iter().map(|s| {
+            let mut pot = p.fresh(PotKind::Terracotta, at);
+            (pot.soil, pot.wet) = (1.0, 0.1);
+            let x = Plant::new(s, 1.0, 3);
+            pot.plant = Some(x.clone());
+            let t = std::time::Instant::now();
+            std::hint::black_box(shaped(&home.light, at, 0.0, plant_in(&pot, &x, at, 0.0, &home.house)));
+            (t.elapsed().as_micros(), s)
+        }).collect();
+        all.sort_by_key(|x| std::cmp::Reverse(x.0));
+        println!("SLOWEST {:?}, MIDDLE {:?}", &all[..6], all[all.len() / 2]);
+    }
 
     #[test]
     fn the_sun_glides() {

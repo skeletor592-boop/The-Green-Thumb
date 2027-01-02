@@ -24,12 +24,14 @@ pub enum Look {
     Grass,
     Stone,
     Fruit,
+    /// Panes that are seen through.
+    Glass,
 }
 
 impl Look {
-    pub const ALL: [Look; 17] = [
+    pub const ALL: [Look; 18] = [
         Look::Paint, Look::Boards, Look::Wood, Look::Plaster, Look::Terracotta, Look::Glaze, Look::Soil, Look::Leaf, Look::Stem,
-        Look::Petal, Look::Cloth, Look::Rug, Look::Metal, Look::Tiles, Look::Grass, Look::Stone, Look::Fruit,
+        Look::Petal, Look::Cloth, Look::Rug, Look::Metal, Look::Tiles, Look::Grass, Look::Stone, Look::Fruit, Look::Glass,
     ];
 }
 

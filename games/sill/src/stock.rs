@@ -1,7 +1,7 @@
 //! What belongs to the house besides what stands in it: money, seeds, pots, soil and shelves in the
 //! storage room, what was harvested, and parcels that are on their way or wait at the front door.
 
-use crate::{ails::Cure, cans::CanKind, foods::Food, plants::{PotKind, Species}, shelves::ShelfKind, soils::Earth, units::Units};
+use crate::{ails::Cure, cans::CanKind, foods::Food, plants::{PotKind, Species}, shelves::ShelfKind, soils::Earth, units::Units, young::{Gear, Way}};
 
 /// Litres in a bag of soil.
 pub const BAG: f32 = 25.0;
@@ -41,12 +41,26 @@ pub enum Item {
     Food(Food),
     /// A remedy against bugs or an illness, enough for a few pots.
     Cure(Cure),
+    /// A piece of a plant, taken with the shears.
+    Cutting(Species),
+    /// A tool that one always has.
+    Gear(Gear),
 }
 
 impl Item {
     /// Everything there is to buy, in an order that never changes within a version.
     pub fn all() -> impl Iterator<Item = Item> {
         Species::ALL.into_iter().map(Item::Seeds).chain(PotKind::ALL.into_iter().map(Item::Pot)).chain(Earth::ALL.into_iter().map(Item::Soil)).chain(CanKind::ALL.into_iter().map(Item::Can)).chain(ShelfKind::ALL.into_iter().map(Item::Shelf)).chain(Food::ALL.into_iter().map(Item::Food)).chain(Cure::ALL.into_iter().map(Item::Cure))
+    }
+
+    /// Everything there can be in a bag: also what cannot be bought.
+    pub fn known() -> impl Iterator<Item = Item> {
+        Self::all().chain(Species::ALL.into_iter().filter(|s| s.way() != Way::Seed).map(Item::Cutting)).chain(Gear::ALL.into_iter().map(Item::Gear))
+    }
+
+    /// Whether the shop has it.
+    pub fn is_sold(self) -> bool {
+        !matches!(self, Item::Cutting(_) | Item::Gear(_))
     }
 
     pub fn name(self) -> String {
@@ -58,12 +72,14 @@ impl Item {
             Item::Shelf(k) => k.def().name.into(),
             Item::Food(f) => f.def().name.into(),
             Item::Cure(c) => c.def().name.into(),
+            Item::Cutting(s) => format!("{} {}", s.def().name, s.way().name()),
+            Item::Gear(g) => g.name().into(),
         }
     }
 
     /// Of these one is enough for everybody.
     pub fn once(self) -> bool {
-        matches!(self, Item::Can(_))
+        matches!(self, Item::Can(_) | Item::Gear(_))
     }
 
     /// How many times one that is bought can be used: a packet of seeds, a box of fertilizer and a bottle of a
@@ -82,6 +98,7 @@ impl Item {
             Item::Shelf(k) => k.def().price,
             Item::Food(f) => f.def().price,
             Item::Cure(c) => c.def().price,
+            Item::Cutting(_) | Item::Gear(_) => 0,
         }
     }
 }
@@ -98,12 +115,14 @@ pub fn word(item: Item) -> String {
         Item::Shelf(k) => format!("shelf-{}", k.def().id),
         Item::Food(f) => format!("food-{}", f.def().id),
         Item::Cure(c) => format!("cure-{}", c.def().id),
+        Item::Cutting(s) => format!("cutting-{}", s.def().id),
+        Item::Gear(g) => format!("gear-{}", g.id()),
     }
 }
 
 /// The thing that a save calls so.
 pub fn called(text: &str) -> Option<Item> {
-    Item::all().find(|i| word(*i) == text)
+    Item::known().find(|i| word(*i) == text)
 }
 
 /// How many of each thing: an order, or what a parcel holds.
@@ -125,6 +144,7 @@ pub struct Stock {
     pub shelves: [u16; SHELVES],
     pub foods: [u16; FOODS],
     pub cures: [u16; CURES],
+    pub cuttings: [u16; SPECIES],
     /// Harvests that were not sold yet.
     pub goods: [u16; SPECIES],
     /// There is always enough of everything, and nothing is used up.
@@ -137,7 +157,7 @@ fn place<T: PartialEq>(all: &[T], one: &T) -> usize {
 
 impl Stock {
     /// Nothing but the can that was always there.
-    pub const EMPTY: Stock = Stock { money: 0, soils: [0.0; SOILS], cans: [1, 0, 0, 0, 0, 0], seeds: [0; SPECIES], pots: [0; POTS], shelves: [0; SHELVES], foods: [0; FOODS], cures: [0; CURES], goods: [0; SPECIES], endless: false };
+    pub const EMPTY: Stock = Stock { money: 0, soils: [0.0; SOILS], cans: [1, 0, 0, 0, 0, 0], seeds: [0; SPECIES], pots: [0; POTS], shelves: [0; SHELVES], foods: [0; FOODS], cures: [0; CURES], cuttings: [0; SPECIES], goods: [0; SPECIES], endless: false };
 
     /// What a new house begins with: enough for the first plants, and to buy a few more.
     pub fn starter() -> Self {
@@ -173,7 +193,8 @@ impl Stock {
             Item::Can(k) => self.cans.get_mut(place(&CanKind::ALL, &k)),
             Item::Food(f) => self.foods.get_mut(place(&Food::ALL, &f)),
             Item::Cure(c) => self.cures.get_mut(place(&Cure::ALL, &c)),
-            Item::Soil(_) => None,
+            Item::Cutting(s) => self.cuttings.get_mut(place(&Species::ALL, &s)),
+            Item::Soil(_) | Item::Gear(_) => None,
         }
     }
 
@@ -182,6 +203,7 @@ impl Stock {
     pub fn count(&self, item: Item) -> u32 {
         match item {
             Item::Pot(k) if k.rooted() => 0,
+            Item::Gear(_) => 1,
             _ if self.endless => if item.once() { 1 } else { MOST_KEPT as u32 },
             Item::Seeds(s) => self.seeds[place(&Species::ALL, &s)] as u32,
             Item::Pot(k) => self.pots[place(&PotKind::ALL, &k)] as u32,
@@ -189,6 +211,7 @@ impl Stock {
             Item::Can(k) => self.cans[place(&CanKind::ALL, &k)] as u32,
             Item::Food(f) => self.foods[place(&Food::ALL, &f)] as u32,
             Item::Cure(c) => self.cures[place(&Cure::ALL, &c)] as u32,
+            Item::Cutting(s) => self.cuttings[place(&Species::ALL, &s)] as u32,
             Item::Soil(e) => (self.litres(e) / BAG).ceil() as u32,
         }
     }
@@ -239,7 +262,7 @@ impl Stock {
         if matches!(item, Item::Pot(k) if k.rooted()) {
             return true;
         }
-        if self.endless {
+        if self.endless || matches!(item, Item::Gear(_)) {
             return true;
         }
         match self.cell(item) {
@@ -267,7 +290,7 @@ impl Stock {
         }
         let first = &mut self.cans[place(&CanKind::ALL, &CanKind::Classic)];
         *first = (*first).max(1);
-        for n in self.seeds.iter_mut().chain(&mut self.cans).chain(&mut self.pots).chain(&mut self.shelves).chain(&mut self.foods).chain(&mut self.cures).chain(&mut self.goods) {
+        for n in self.seeds.iter_mut().chain(&mut self.cans).chain(&mut self.pots).chain(&mut self.shelves).chain(&mut self.foods).chain(&mut self.cures).chain(&mut self.cuttings).chain(&mut self.goods) {
             *n = (*n).min(MOST_KEPT);
         }
         self

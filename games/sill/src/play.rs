@@ -7,16 +7,18 @@ use crate::{
     coop::{Act, Person, rounded},
     house::{fittings::{self, Fitting}, CABIN, HIGH, Hit, House, LOW, Room, Site, Solid, Tap, called, cast, enters},
     light::Light,
-    plants::{PotKind, SAPLING, Species},
+    plants::{Medium, PotKind, SAPLING, Species},
     shape::{mix, smooth},
     shelves::{Glow, Shelf, ShelfKind},
     stock::{Item, List, Parcel, Stock},
+    young::{HARSH, Stage, Young},
 };
 use glam::{Vec2, Vec3};
 pub use story::Mode;
 use story::{Done, Tale};
 
 mod garden;
+mod chores;
 mod guests;
 mod hydro;
 mod keep;
@@ -25,13 +27,17 @@ mod shelving;
 pub mod story;
 mod trade;
 mod water;
+mod young;
 
 pub use water::{LITRES_A_DOLLAR, Sprinklers, Water};
 
+pub use chores::{Chore, FIELD, PESTS, PUFF, SHOOTS, Work};
 pub use night::{Night, Tally};
 pub use trade::PARCEL;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod young_tests;
 
 /// Minutes in a day, and seconds a day takes at the usual speed: one for every minute.
 pub const MINUTES: f32 = 24.0 * 60.0;
@@ -78,10 +84,14 @@ pub enum Tool {
     Food,
     /// Remedies against bugs and diseases.
     Care,
+    /// The shovel and the shears.
+    Gear,
+    /// Pieces of plants.
+    Cuttings,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 8] = [Tool::Pots, Tool::Soil, Tool::Seeds, Tool::Water, Tool::Hands, Tool::Shelves, Tool::Food, Tool::Care];
+    pub const ALL: [Tool; 10] = [Tool::Pots, Tool::Soil, Tool::Seeds, Tool::Water, Tool::Hands, Tool::Shelves, Tool::Food, Tool::Care, Tool::Gear, Tool::Cuttings];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -93,6 +103,8 @@ impl Tool {
             Tool::Shelves => "SHELVES",
             Tool::Food => "FERTILIZER",
             Tool::Care => "REMEDIES",
+            Tool::Gear => "TOOLS",
+            Tool::Cuttings => "CUTTINGS",
         }
     }
 }
@@ -109,11 +121,17 @@ pub struct Plant {
     /// The bugs or the illness it has, and the remedy it was given.
     pub sick: Option<Sick>,
     pub guard: Option<Guard>,
+    /// What it has to do before it grows, if it is a cutting or came out of a culture jar.
+    pub young: Option<Young>,
+    /// How untidy it has become since it was grown or trimmed, 0 to 1.
+    pub over: f32,
     /// The player knows that it is dry, or that it is grown.
     told_dry: bool,
     told_grown: bool,
     /// And that it stands in the wrong light.
     told_light: bool,
+    /// And that it is overgrown.
+    told_over: bool,
 }
 
 /// The wrong light for a plant, and how wrong, up to 1.
@@ -238,6 +256,8 @@ pub enum Heard {
     /// A remedy.
     Spray,
     Harvest,
+    /// Shears.
+    Snip,
     Lamp,
     /// A fire is lit, and put out.
     Light,
@@ -308,10 +328,11 @@ pub enum Deed {
     Lamp,
     Open,
     Spray,
+    Snip,
 }
 
 impl Deed {
-    pub const ALL: [Deed; 9] = [Deed::Nothing, Deed::Set, Deed::Lift, Deed::Sow, Deed::Harvest, Deed::Clear, Deed::Lamp, Deed::Open, Deed::Spray];
+    pub const ALL: [Deed; 10] = [Deed::Nothing, Deed::Set, Deed::Lift, Deed::Sow, Deed::Harvest, Deed::Clear, Deed::Lamp, Deed::Open, Deed::Spray, Deed::Snip];
     /// Seconds a hand takes to reach out and come back.
     pub const TAKES: f32 = 0.7;
 
@@ -357,6 +378,7 @@ impl Deed {
             Deed::Harvest => Heard::Harvest,
             Deed::Lamp => Heard::Lamp,
             Deed::Open => Heard::Open,
+            Deed::Snip => Heard::Snip,
         })
     }
 }
@@ -424,7 +446,7 @@ enum Undo {
 /// Carried about, and where it was picked up.
 pub struct Carried {
     pub pot: Pot,
-    from: Vec3,
+    pub from: Vec3,
 }
 
 pub struct Play {
@@ -459,6 +481,11 @@ pub struct Play {
     pub can_kind: usize,
     pub food_kind: usize,
     pub cure_kind: usize,
+    pub gear_kind: usize,
+    pub cutting_kind: usize,
+    /// The small game that goes on, and whether this player wants them. (A setting.)
+    pub chore: Option<Chore>,
+    pub games: bool,
     /// How full each can is that is not in the hand; `can` is the one that is.
     pub(crate) cans: [f32; CanKind::ALL.len()],
     /// The pot looked at.
@@ -592,6 +619,9 @@ impl Pot {
         if self.plant.is_some() {
             return Err("SOMETHING GROWS IN IT ALREADY".into());
         }
+        if self.kind.medium() != Medium::Soil {
+            return Err("CUTTINGS GO INTO IT WITHOUT SOIL".into());
+        }
         if earth == Earth::Perlite {
             return if self.soil < 0.1 { Err("SOIL GOES IN FIRST, THEN PERLITE".into()) } else if self.mix.perlite >= MOST_PERLITE { Err("THAT IS ENOUGH PERLITE".into()) } else { Ok(MOST_PERLITE - self.mix.perlite) };
         }
@@ -610,7 +640,7 @@ impl Pot {
         /// How wet it still is where roots rot.
         const ROTS: f32 = 0.5;
         let rots = self.plant.as_ref().is_some_and(|p| p.sick.is_some_and(|s| s.ail == ails::Ail::RootRot));
-        self.kind != PotKind::Cup && self.soil >= SOIL_FOR_SEED && (self.wet > SWAMP || rots && self.wet > ROTS) && !self.plant.as_ref().is_some_and(|p| p.dead)
+        self.kind != PotKind::Cup && self.kind.medium() == Medium::Soil && self.soil >= SOIL_FOR_SEED && (self.wet > SWAMP || rots && self.wet > ROTS) && !self.plant.as_ref().is_some_and(|p| p.dead)
     }
 
     /// Litres that it takes to put in other soil.
@@ -638,10 +668,14 @@ impl Pot {
     }
 
     /// Whether it can be given fertilizer, or why not. (More at once would only burn the roots.)
-    pub fn takes_food(&self) -> Result<(), String> {
+    pub fn takes_food(&self, food: Food) -> Result<(), String> {
+        let roots = self.plant.as_ref().is_some_and(|p| p.young.is_some_and(|y| y.stage == Stage::Cutting && !y.ready()));
         match (&self.plant, self.fed) {
             (None, _) => Err("SOW SOMETHING FIRST: FERTILIZER IS FOR PLANTS".into()),
             (Some(p), _) if p.dead => Err("DEAD: CLEAR IT AWAY".into()),
+            _ if self.kind.medium() == Medium::Gel => Err("THERE IS FOOD IN THE JELLY ALREADY".into()),
+            _ if food == Food::Rooting && !roots => Err("ONLY CUTTINGS NEED IT: IT IS FOR THEIR ROOTS".into()),
+            _ if food != Food::Rooting && roots => Err("IT HAS NO ROOTS TO EAT WITH YET".into()),
             (_, Some(fed)) => Err(format!("IT HAS {} FOR ANOTHER {}", fed.food.def().name, days(fed.left))),
             _ => Ok(()),
         }
@@ -676,6 +710,8 @@ impl Pot {
     /// In a word, how it is doing in the light that it has there.
     pub fn mood(&self, light: f32) -> &'static str {
         match &self.plant {
+            None if self.kind.medium() == Medium::Water && self.wet < DRY => "NEEDS WATER",
+            None if self.kind.medium() != Medium::Soil => "READY FOR A CUTTING",
             None if self.soil < SOIL_FOR_SEED => "NEEDS SOIL",
             None => "READY FOR A SEED",
             Some(p) if p.dead => "DEAD",
@@ -686,6 +722,9 @@ impl Pot {
                 Some(Amiss::TooBright(_)) => "WANTS SHADE",
                 Some(Amiss::TooDark(_)) => "WANTS MORE LIGHT",
                 None if p.health < 0.6 => "SUFFERING",
+                None if p.young.is_some_and(Young::ready) => "READY TO BE POTTED",
+                None if p.young.is_some() => match p.young.map(|y| y.stage) { Some(Stage::Cutting) => "GETTING ROOTS", Some(Stage::Soft) => "HARDENING OFF", _ => "MULTIPLYING" },
+                None if p.untidy() => "OVERGROWN",
                 None if self.outgrown() => "WANTS TO BE PLANTED OUTSIDE",
                 None => "HAPPY",
             },
@@ -711,6 +750,8 @@ impl Pot {
             (self.wet > SWAMP, if self.kind == PotKind::Cup { "TOO WET: LET IT DRY" } else { "TOO WET: GIVE IT FRESH SOIL" }),
             (matches!(amiss, Some(Amiss::TooDark(_))), "TOO DARK: GIVE IT MORE LIGHT"),
             (matches!(amiss, Some(Amiss::TooBright(_))), "TOO BRIGHT: PUT IT UNDER A SHADE"),
+            (p.young.is_some_and(|y| y.stage == Stage::Soft) && light > HARSH, "SOFT LEAVES: KEEP IT OUT OF THE SUN"),
+            (p.untidy(), "OVERGROWN: TRIM IT WITH THE SHEARS"),
             (self.outgrown(), "TOO LARGE FOR A POT: PLANT IT OUTSIDE"),
         ];
         all.extend(simple.into_iter().filter(|x| x.0).map(|x| x.1.to_string()));
@@ -762,7 +803,7 @@ impl Play {
             name: String::new(),
             pots: Vec::new(), carried: None, time: 1.0 + 9.5 / 24.0, speed: 0, still: false, can: 1.0, lamps: Vec::new(),
             feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, rises: None, mixes: false, going: Vec2::ZERO, paces: 0.0,
-            units: Default::default(), outfit: Outfit::default(), clock: Default::default(), told_late: false, bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), notices: Notices::default(), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
+            units: Default::default(), outfit: Outfit::default(), clock: Default::default(), told_late: false, bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, gear_kind: 0, cutting_kind: 0, chore: None, games: false, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), notices: Notices::default(), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
             stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, pot_turn: 0.0, shelf_turn: (0, 0), aim_shelf: None, thing: None, called: None, typing: false,
             deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, nights: 0, tally: Tally::default(), mode: Mode::Free, tale: Tale::default(), done: Done::default(), on: Vec::new(), bath: 0.0, counted: None, seat: 0, bought: Site::House, trip: None, settles: false, water: Water::default(), dawn: None,
         }
@@ -806,7 +847,8 @@ impl Play {
 
     pub(crate) fn fresh(&mut self, kind: PotKind, at: Vec3) -> Pot {
         self.next_id += 1;
-        Pot { id: self.next_id, kind, at, turn: 0.0, soil: 0.0, mix: Mix::default(), wet: 0.0, plant: None, fed: None, light: 0.0, toward: Vec3::Z }
+        let (soil, wet) = Pot::begins(kind);
+        Pot { id: self.next_id, kind, at, turn: 0.0, soil, mix: Mix::default(), wet, plant: None, fed: None, light: 0.0, toward: Vec3::Z }
     }
 
     /// Puts a pot down for good, and finds out how bright it is there.
@@ -944,7 +986,9 @@ impl Play {
         let creates = self.creative();
         let Some(pot) = self.pots.iter_mut().find(|p| p.id == id) else { return };
         let most = if pot.has_room() { 1.0 } else { SAPLING };
+        let medium = pot.kind.medium();
         match pot.plant.as_mut().filter(|p| creates && !p.dead) {
+            Some(p) if food == Food::Rooting => p.young = p.young.map(|y| Young { far: 1.0, ..y }).filter(|_| medium != Medium::Soil),
             Some(p) => p.age = p.age.max(if p.species.is_tree() { most } else { 1.0 }),
             None => pot.fed = Some(Fed::new(food)),
         }
@@ -973,7 +1017,7 @@ impl Play {
         let lights: Vec<f32> = self.pots.iter().map(|p| self.light_on(p)).collect();
         for (pot, light) in self.pots.iter_mut().zip(lights) {
             let (at, id, airy, wet) = (pot.at, pot.id, pot.mix.airy(), pot.wet);
-            let Some(p) = pot.plant.as_mut().filter(|p| !p.dead && p.sick.is_none() && p.age > ails::YOUNGEST) else { continue };
+            let Some(p) = pot.plant.as_mut().filter(|p| !p.dead && p.sick.is_none() && p.young.is_none() && p.age > ails::YOUNGEST) else { continue };
             let open = |ail| p.guard.is_none_or(|g| !g.cure.helps(ail));
             let seed = p.seed.wrapping_add(id.wrapping_mul(7));
             let near = from.iter().find(|(a, s, other)| a.distance(at) < ails::REACHES && open(s.ail) && ails::spreads(*s, seed ^ other, look)).map(|x| x.1.ail);
@@ -997,15 +1041,29 @@ impl Play {
         // Those with their roots in water, and in whose: only as long as there is some.
         let tanks: Vec<Option<usize>> = self.pots.iter().map(|p| if p.kind == PotKind::Cup { self.system_at(p.at).filter(|i| self.shelves[*i].tank > 0.0) } else { None }).collect();
         let mut drunk = vec![0.0; self.shelves.len()];
-        let warm: Vec<f32> = self.pots.iter().map(|p| self.fire_dries(p)).collect();
-        for (((pot, (light, lamp)), tank), warm) in self.pots.iter_mut().zip(lights).zip(tanks).zip(warm) {
+        let about: Vec<(f32, bool)> = self.pots.iter().map(|p| (self.fire_dries(p), self.is_moist(p))).collect();
+        /// In a greenhouse plants grow faster, and dry more slowly.
+        const GLASS_GROWS: f32 = 1.25;
+        const GLASS_DRIES: f32 = 0.7;
+        for (((pot, (light, lamp)), tank), (warm, moist)) in self.pots.iter_mut().zip(lights).zip(tanks).zip(about) {
+            let (warm, grows) = if moist { (warm * GLASS_DRIES, GLASS_GROWS) } else { (warm, 1.0) };
             let def = pot.kind.def();
             let thirst = pot.plant.as_ref().filter(|p| !p.dead).map_or(0.4, |p| p.species.def().drinks * (0.45 + 0.55 * p.age));
             // Small pots dry sooner.
             let small = (0.12 / def.radius).powf(0.4);
             let food = pot.fed.map(|f| f.food.def());
             pot.fed = pot.fed.and_then(|f| f.after(days));
+            let was_wet = pot.wet;
             pot.wet = (pot.wet - days * 0.3 * thirst * (0.55 + light * 0.75) * small * def.breathes * pot.mix.dries() * warm * food.map_or(1.0, |f| f.dries)).max(0.0);
+            /// What goes out of a jar in a day.
+            const JAR_DRIES: f32 = 0.12;
+            match pot.kind.medium() {
+                Medium::Soil => {}
+                Medium::Water => pot.wet = (was_wet - days * JAR_DRIES).max(0.0),
+                Medium::Gel => pot.wet = 1.0,
+            }
+            let cradle = pot.cradle(moist, light);
+            let sealed = pot.kind.medium() == Medium::Gel;
             if let Some(tank) = tank {
                 pot.wet = hydro::FLOATS;
                 drunk[tank] += days * hydro::DRINKS * thirst;
@@ -1022,8 +1080,9 @@ impl Play {
             // What is sick does not get well by itself.
             let change = p.sick.map_or(change, |s| change.min(0.0) - s.hurts());
             // Nor what stands in the wrong light.
-            let amiss = p.amiss(light);
+            let amiss = p.amiss(light).filter(|_| !sealed);
             let change = amiss.map_or(change, |a| change.min(0.0) - a.hurts());
+            let change = p.young.map_or(change, |y| if y.hurts(cradle) > 0.0 { change.min(0.0) - y.hurts(cradle) } else { change });
             let change = if creates { change.max(0.0) } else { change };
             let had = p.sick;
             p.sick = p.sick.and_then(|s| s.after(days, p.guard, wet));
@@ -1045,7 +1104,7 @@ impl Play {
             const BY_NIGHT: f32 = 0.12;
             // Under a grow light the day is as long as its timer says.
             let sun = if hour > 6.0 && hour < 18.2 { BY_DAY } else if Glow::ON.contains(&hour) { mix(BY_NIGHT, BY_DAY, lamp) } else { BY_NIGHT };
-            let grown = days / s.days * sun * mix_of.feeds() * food.map_or(1.0, |f| f.feeds) * (0.12 + 0.88 * fit) * smooth((wet - 0.04) / 0.14) * p.sick.map_or(1.0, Sick::slows) * if p.health > 0.4 { 1.0 } else { 0.3 } * if tank.is_some() { hydro::HURRIES } else { 1.0 };
+            let grown = if p.young.is_some() { 0.0 } else { grows } * days / s.days * sun * mix_of.feeds() * food.map_or(1.0, |f| f.feeds) * (0.12 + 0.88 * fit) * smooth((wet - 0.04) / 0.14) * p.sick.map_or(1.0, Sick::slows) * if p.health > 0.4 { 1.0 } else { 0.3 } * if tank.is_some() { hydro::HURRIES } else { 1.0 };
             // A pot is too small for a whole tree. (Those that were grown in one before that was so stay.)
             let potted = p.species.is_tree() && !has_room;
             let most = if potted { p.age.max(SAPLING) } else { 1.0 };
@@ -1078,6 +1137,16 @@ impl Play {
                 p.told_grown = true;
                 told.push((Kind::Grown, format!("THE {} IN THE {place} IS GROWN: {}", s.name, p.species.stage(1.0))));
             }
+            // Whatever nobody trims gets untidy.
+            const UNTIDY_AFTER: f32 = 6.0;
+            if p.age >= 1.0 && p.species.gets_untidy() {
+                p.over = (p.over + days / UNTIDY_AFTER * fit).min(1.0);
+                if p.untidy() && !p.told_over {
+                    p.told_over = true;
+                    told.push((Kind::Overgrown, format!("THE {} IN THE {place} IS OVERGROWN: TRIM IT WITH THE SHEARS", s.name)));
+                }
+            }
+            told.extend(pot.bring_up(days, cradle));
         }
         self.drain(&drunk, days);
         for (kind, news) in told {
@@ -1425,28 +1494,35 @@ impl Play {
         self.spread.clear();
         self.news.1 = (self.news.1 - dt).max(0.0);
         let nothing = Wish::default();
+        // (What ends a game or puts a plant back is not done to the pot as well.)
+        let busy = self.chore.is_some() || self.has_dug();
         let w = if self.dream(w, house, dt) || self.go_on(dt) { &nothing } else { w };
         if !self.guest {
             self.count();
         }
-        self.walk(w, house, dt);
+        // (Whoever is at work on a plant stands still, and looks at that.)
+        self.walk(if self.chore.is_some() { &nothing } else { w }, house, dt);
         self.pass(dt);
         self.deliver(dt);
-        self.choose(w);
+        if self.chore.is_none() {
+            self.choose(w);
+        }
         if self.hosing() && self.site().covers(self.feet) {
             self.hang_up();
         }
         self.pours = Pours::Nothing;
         (self.ghost, self.shelf_ghost, self.called) = (None, None, None);
         self.since_deed += dt;
-        self.thing = if self.carried.is_some() { None } else { self.look_for_thing(house) };
+        self.thing = if self.carried.is_some() || self.chore.is_some() { None } else { self.look_for_thing(house) };
         // (A pot that somebody stood on the bed or the stove can be taken from there.)
         if matches!(self.thing, Some(Thing::Bed | Thing::Fitting(_))) && self.look_for(house).is_some() {
             self.thing = None;
         }
         self.aim = if self.carried.is_some() || self.thing.is_some() { None } else { self.look_for(house) };
         self.aim_shelf = if self.carried.is_some() || self.thing.is_some() || self.aim.is_some() { None } else { self.look_for_shelf(house) };
-        if let Some(thing) = self.thing {
+        if self.chore.is_some() {
+            self.work(w, dt);
+        } else if let Some(thing) = self.thing {
             self.use_thing(thing, w);
         } else if self.carried.is_none() && self.tool == Tool::Shelves {
             self.put_up(w, house);
@@ -1459,12 +1535,18 @@ impl Play {
             if w.used {
                 self.take_down(house);
             }
+        } else if self.has_dug() {
+            self.replant(w, house, light);
+        } else if self.carried.is_none() && matches!(self.tool, Tool::Gear | Tool::Cuttings) {
+            self.propagate(w);
         } else if self.carried.is_some() || self.tool == Tool::Pots {
             self.put_down(w, house, light);
         } else {
             self.tend(w, house, light, dt);
         }
-        self.look_after(w, house, light);
+        if self.chore.is_none() && !self.has_dug() && !busy {
+            self.look_after(w, house, light);
+        }
         let fills = if self.on.contains(&Fitting::Bath) { dt } else { -dt };
         self.bath = (self.bath + fills / fittings::FILLS).clamp(0.0, 1.0);
         if !self.guest {
@@ -1706,6 +1788,8 @@ impl Play {
         // The larger, the longer it takes.
         let size = 0.1 / pot.kind.def().radius;
         match self.tool {
+            Tool::Soil | Tool::Seeds if pot.kind.medium() != Medium::Soil => self.hint = if pot.plant.is_some() { "SOMETHING GROWS IN IT ALREADY" } else { "IT IS FOR CUTTINGS: TAKE ONE WITH THE SHEARS" }.into(),
+            Tool::Water if pot.kind.medium() == Medium::Gel => self.hint = "THERE IS WATER IN THE JELLY ALREADY".into(),
             Tool::Soil if pot.kind == PotKind::Cup => self.hint = "IT GROWS WITHOUT SOIL".into(),
             Tool::Food if pot.kind == PotKind::Cup => self.hint = "FOOD IS IN THE WATER ALREADY".into(),
             Tool::Soil if earth != Earth::Perlite && pot.soggy() => {
@@ -1787,7 +1871,7 @@ impl Play {
                     }
                 }
             }
-            Tool::Food => match pot.takes_food() {
+            Tool::Food => match pot.takes_food(food) {
                 Err(why) => self.hint = why,
                 Ok(()) if self.stock.count(Item::Food(food)) == 0 => self.hint = none_of(food.def().name),
                 Ok(()) => {
@@ -1809,12 +1893,14 @@ impl Play {
                 Ok(()) => {
                     let name = cure.def().name;
                     self.hint = format!("GIVE IT {name}{}", self.stock.left(Item::Cure(cure)));
-                    if w.used {
-                        let (id, at) = (pot.id, pot.at);
+                    let id = pot.id;
+                    if w.used && !self.begin_treat(id, cure) {
+                        let pot = &self.pots[i];
+                        let at = pot.at;
                         let sick = pot.plant.as_ref().and_then(|p| p.sick);
                         self.stock.take(Item::Cure(cure));
                         self.treat(id, cure);
-                        self.acts.push(Act::Treat { id, cure });
+                        self.acts.push(Act::Treat { id, cure, well: 0.0 });
                         self.does(if cure.sprays() { Deed::Spray } else { Deed::Sow }, at);
                         self.heard.push(if cure.sprays() { Heard::Spray } else { Heard::Sow });
                         self.tell(sick.map_or(format!("PROTECTED FOR {}", days(cure.def().days)), |s| format!("THE {} WILL SOON BE GONE", s.ail.def().name)));
@@ -1846,7 +1932,7 @@ impl Play {
             let pot = &mut self.pots[i];
             let picks = pot.picks();
             // Whoever holds what it needs is told of that first.
-            let heals = self.tool == Tool::Care && pot.takes_cure(Cure::ALL[self.cure_kind]).is_ok() || self.tool == Tool::Soil && pot.soggy();
+            let heals = self.tool == Tool::Care && pot.takes_cure(Cure::ALL[self.cure_kind]).is_ok() || self.tool == Tool::Soil && pot.soggy() || matches!(self.tool, Tool::Gear | Tool::Cuttings);
             if let Some(p) = pot.plant.as_mut() {
                 let ripe = p.ripe();
                 if let Some((what, _)) = ripe.filter(|_| !heals) {
@@ -1858,7 +1944,7 @@ impl Play {
                 if w.harvest {
                     match ripe {
                         Some((what, back)) => {
-                            (p.age, p.told_grown) = (back, false);
+                            p.picked(back);
                             self.acts.push(Act::Harvest { id: pot.id });
                             let (species, at) = (p.species, pot.at);
                             self.harvests += 1;
@@ -1937,7 +2023,12 @@ impl Plant {
 
     pub(crate) fn new(species: Species, age: f32, seed: u32) -> Self {
         // (It has just been said that a new seed is dry.)
-        Self { species, age, health: 1.0, leggy: 0.0, seed, dead: false, sick: None, guard: None, told_dry: age == 0.0, told_grown: age >= 1.0 || species.is_tree() && age >= SAPLING, told_light: false }
+        Self { species, age, health: 1.0, leggy: 0.0, seed, dead: false, sick: None, guard: None, told_dry: age == 0.0, told_grown: age >= 1.0 || species.is_tree() && age >= SAPLING, told_light: false, young: None, over: 0.0, told_over: false }
+    }
+
+    /// What was ripe is picked, and with it goes what made it untidy.
+    pub(crate) fn picked(&mut self, back: f32) {
+        (self.age, self.told_grown, self.over, self.told_over) = (back, false, 0.0, false);
     }
 }
 

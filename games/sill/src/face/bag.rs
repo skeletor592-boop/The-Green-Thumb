@@ -17,9 +17,10 @@ const EDGE: f32 = 3.0;
 const PICTURE: f32 = 58.0;
 const PLATE_GAP: f32 = 8.0;
 const PAD: f32 = 12.0;
-const HEAD: f32 = 92.0;
+/// (The pages stand in two rows.)
+const HEAD: f32 = 120.0;
 /// (In the middle of what the ten boxes leave free, as it grows.)
-const TOP: f32 = 38.0;
+const TOP: f32 = 22.0;
 /// The line under the boxes that says how many there are.
 const MORE: f32 = 32.0;
 const LIST: Vec2 = Vec2::new(ACROSS as f32 * (BOX + GAP) - GAP + PAD * 2.0, ROWS as f32 * (BOX + GAP) - GAP + PAD * 2.0 + MORE);
@@ -64,10 +65,10 @@ pub fn build(commands: &mut Commands) {
             });
             c.spawn(Node { column_gap: px(6.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
                 c.spawn(Node { margin: UiRect::right(px(APART)), ..default() }).with_children(|c| words(c, Says::BookLast, 14.0, QUIET));
-                for i in 0..TABS.len() {
+                c.spawn(Node { flex_wrap: FlexWrap::Wrap, flex_grow: 1.0, flex_basis: px(0.0), column_gap: px(6.0), row_gap: px(2.0), ..default() }).with_children(|c| for i in 0..TABS.len() {
                     let tab = Node { padding: UiRect::axes(px(6.0), px(5.0)), flex_shrink: 0.0, border_radius: BorderRadius::all(px(7.0)), ..default() };
                     c.spawn((Presses(Press::Tab(i)), Interaction::None, FocusPolicy::Block, tab, BackgroundColor(Color::NONE))).with_children(|c| words(c, Says::BagTab(i), 15.0, CREAM));
-                }
+                });
                 c.spawn(Node { margin: UiRect::left(px(APART)), ..default() }).with_children(|c| words(c, Says::BookNext, 14.0, QUIET));
             });
         });

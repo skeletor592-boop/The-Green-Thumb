@@ -13,7 +13,7 @@ use oz_input::nav::UiNav;
 pub const ACROSS: usize = 8;
 pub const ROWS: usize = 5;
 /// The pages. The first has all that there is any of; the others also show what has run out.
-pub const TABS: [Option<Goods>; 13] = [None, Some(Goods::Seeds), Some(Goods::Pots), Some(Goods::Soils), Some(Goods::Foods), Some(Goods::Cures), Some(Goods::Cans), Some(Goods::Shelves), Some(Goods::Hooks), Some(Goods::Lights), Some(Goods::Beds), Some(Goods::Hydro), Some(Goods::Shades)];
+pub const TABS: [Option<Goods>; 16] = [None, Some(Goods::Seeds), Some(Goods::Pots), Some(Goods::Soils), Some(Goods::Foods), Some(Goods::Cures), Some(Goods::Cans), Some(Goods::Shelves), Some(Goods::Hooks), Some(Goods::Lights), Some(Goods::Beds), Some(Goods::Hydro), Some(Goods::Shades), Some(Goods::Glass), Some(Goods::Cuttings), Some(Goods::Tools)];
 
 /// What a box holds. None is the bare hands.
 pub type Held = Option<Item>;
@@ -248,7 +248,7 @@ mod tests {
                 let mut bag = Bag::default();
                 bag.go(tab);
                 // What there is none of is seen, but cannot be chosen.
-                assert!(full || bag.ready(&p) == usize::from(TABS[tab] == Some(Goods::Cans)));
+                assert!(full || bag.ready(&p) == match TABS[tab] { Some(Goods::Cans) => 1, Some(Goods::Tools) => crate::young::Gear::ALL.len(), _ => 0 });
                 if bag.ready(&p) == 0 {
                     assert!(!bag.things(&p).is_empty() && bag.held(&p).is_none() && bag.says(&p)[0].starts_with("NONE"));
                     for nav in [UiNav { accept: true, ..Default::default() }, UiNav { down: true, ..Default::default() }, UiNav { right: true, ..Default::default() }] {
@@ -267,9 +267,9 @@ mod tests {
                 }
             }
             // (The first can is always there.)
-            assert_eq!(had.len(), if full { Item::all().count() } else { 1 });
+            assert_eq!(had.len(), if full { Item::known().filter(|i| !matches!(i, Item::Cutting(_))).count() } else { 1 + crate::young::Gear::ALL.len() });
             // The first page has the hands, and only what there is.
-            assert_eq!(Bag::default().things(&p).len(), if full { 1 + Item::all().count() } else { 2 });
+            assert_eq!(Bag::default().things(&p).len(), if full { had.len() + 1 } else { 2 + crate::young::Gear::ALL.len() });
             assert_eq!(Bag::default().pick(&p).tool, Tool::Hands);
         }
     }

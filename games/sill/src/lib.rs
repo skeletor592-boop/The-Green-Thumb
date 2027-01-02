@@ -32,6 +32,7 @@ mod net;
 mod notices;
 mod outfit;
 mod units;
+mod young;
 mod plants;
 mod play;
 mod scene;

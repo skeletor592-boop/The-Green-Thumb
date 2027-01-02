@@ -1,5 +1,6 @@
-//! The yard, laid out as a gardener would: lawn mown in stripes, clipped hedges, a few old trees, a round
-//! terrace in the south and a path to the gate in the north. Its beds are in `house/garden.rs`.
+//! The yard, laid out as a gardener would: lawn mown in stripes, clipped hedges, a round
+//! terrace in the south and a path to the gate in the north. Every tree within the fence is one that somebody
+//! planted; old ones stand only beyond it. Its beds are in `house/garden.rs`.
 
 use super::*;
 
@@ -27,7 +28,8 @@ pub(super) struct Yard {
 
 /// How high paving lies on the ground.
 const PAVED: f32 = LOW + 0.045;
-const TREES: [(f32, f32, f32, u32); 5] = [(-4.8, 18.2, 6.0, 3), (18.4, 18.2, 6.2, 9), (-5.0, 3.6, 5.6, 15), (4.0, -6.2, 6.0, 21), (23.6, 2.6, 5.6, 12)];
+/// Old trees beyond the fence, so far off that no bough hangs over it: where, how high, and the roll they are made with.
+const TREES: [(f32, f32, f32, u32); 5] = [(-13.0, 24.5, 6.0, 3), (19.5, 30.0, 6.2, 9), (-12.5, 3.6, 5.6, 15), (4.0, -15.0, 6.0, 21), (31.5, 4.6, 5.6, 12)];
 
 /// The whole of it.
 pub(super) fn lay_out() -> Yard {
@@ -37,10 +39,8 @@ pub(super) fn lay_out() -> Yard {
     y.terrace();
     y.front();
     y.hedges();
-    // Two and two, so that each view has its frame.
     for (x, z, tall, seed) in TREES {
         tree(&mut y.pile, v(x, LOW, z), tall, seed);
-        y.solids.push((v(x - 0.17, LOW, z - 0.17), v(x + 0.17, tall, z + 0.17)));
     }
     y
 }
@@ -288,9 +288,6 @@ impl Yard {
                 self.lantern(middle(t) + Vec2::new(side * 0.86, 0.0));
             }
         }
-        for x in [12.7, 15.7] {
-            self.cypress(Vec2::new(x, -9.0), 2.6);
-        }
     }
 
     /// Along the fence.
@@ -333,19 +330,6 @@ impl Yard {
             let (side, t) = (p.floor(), p.fract());
             let out = if side > 0.0 { 1.0 } else { -1.0 };
             if long_x { (a + size * v(t, q, side), v(0.0, 0.0, out)) } else { (a + size * v(side, q, t), v(out, 0.0, 0.0)) }
-        });
-    }
-
-    /// A slim green column that comes to a point.
-    pub fn cypress(&mut self, at: Vec2, tall: f32) {
-        let foot = v(at.x, LOW, at.y);
-        self.solids.push((foot - v(0.2, 0.0, 0.2), foot + v(0.2, tall, 0.2)));
-        let wide = |t: f32| 0.3 * (t * 9.0).min(1.0) * (1.0 - t).powf(0.55);
-        let profile: Vec<(f32, f32)> = (0..=10).map(|i| { let t = i as f32 / 10.0; (wide(t) * 0.9, 0.05 + t * tall) }).collect();
-        self.of(Look::Leaf).lathe(foot, &profile, hex(0x2b4d2a), 12);
-        self.clipped((tall * 95.0) as usize, 0.13, |t, b| {
-            let (sin, cos) = (b * TAU).sin_cos();
-            (foot + v(cos * wide(t) * 0.9, 0.05 + t * tall, sin * wide(t) * 0.9), v(cos * 0.6, 0.8, sin * 0.6))
         });
     }
 

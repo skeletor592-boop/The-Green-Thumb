@@ -1,5 +1,6 @@
 //! What is going on: whose house is played in, and going from one to another.
 
+use std::sync::Arc;
 use crate::{
     bag::{Bag, Press},
     asks::{Asks, Button},
@@ -24,18 +25,18 @@ use bevy::prelude::*;
 use oz_input::{bind::Bind, nav::UiNav, pad::Family};
 use oz_shell::{Shared, curtain::Curtain};
 
-/// The house and its light, which never change.
-#[derive(Resource)]
+/// The house and its light, which never change. (Threads that draw plants keep them too.)
+#[derive(Resource, Clone)]
 pub struct Home {
-    pub house: House,
-    pub light: Light,
+    pub house: Arc<House>,
+    pub light: Arc<Light>,
 }
 
 impl Home {
     pub fn new() -> Self {
         let house = House::new();
         let light = Light::bake(&house);
-        Self { house, light }
+        Self { house: Arc::new(house), light: Arc::new(light) }
     }
 }
 
@@ -582,7 +583,7 @@ impl Game {
 
 fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Option<Res<Curtain>>) {
     let game = &mut *game;
-    (game.play.units, game.play.clock, game.play.outfit) = (game.settings.units, game.settings.clock, game.settings.outfit);
+    (game.play.units, game.play.clock, game.play.outfit, game.play.games) = (game.settings.units, game.settings.clock, game.settings.outfit, game.settings.games);
     if game.play.night.is_some() {
         // Somebody went to bed: whatever the others had open is put away.
         (game.book, game.bag, game.asks) = (None, None, None);
@@ -621,6 +622,9 @@ fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Optio
         game.play.notices.pass(dt);
     }
     game.read_on();
+    if let Some(book) = &mut game.book {
+        book.dwell(&mut game.play, dt);
+    }
     // A letter waits until whoever gets it has their hands free.
     if game.play.tale.unread && game.lesson.is_none() && game.hands_free() {
         game.read_letter();

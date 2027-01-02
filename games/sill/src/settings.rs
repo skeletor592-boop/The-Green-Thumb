@@ -117,6 +117,8 @@ pub struct Settings {
     pub bell: Tips,
     /// The list of keys at the left side.
     pub keys_listed: bool,
+    /// Trimming and remedies are small games, and not done at once.
+    pub games: bool,
     pub units: Units,
     pub clock: Clock,
     /// What is put down lines up in rows.
@@ -129,7 +131,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         let picture = Look { monitor: String::new(), size: None, smooth: true, shadows: Shadows::Medium, corners: true, edges: true, glow: true, view: VIEW[0], brightness: 0.0 };
-        Self { slot: 1, room: String::new(), picture, ui_size: 1.0, intro: true, effects: 1.0, nature: 1.0, music: 0.6, song: String::new(), look_speed: 1.0, upside: false, notices: Shown::All, tips: Tips::Fade, bell: Tips::On, keys_listed: true, units: Units::Metric, clock: Clock::Whole, snap: false, outfit: Outfit::default(), binds: ActionMap::default() }
+        Self { slot: 1, room: String::new(), picture, ui_size: 1.0, intro: true, effects: 1.0, nature: 1.0, music: 0.6, song: String::new(), look_speed: 1.0, upside: false, games: true, notices: Shown::All, tips: Tips::Fade, bell: Tips::On, keys_listed: true, units: Units::Metric, clock: Clock::Whole, snap: false, outfit: Outfit::default(), binds: ActionMap::default() }
     }
 }
 
@@ -177,6 +179,7 @@ impl Settings {
                 "tips" => s.tips = Tips::ALL.into_iter().find(|x| x.name() == value).unwrap_or(s.tips),
                 "bell" => s.bell = Tips::ALL.into_iter().find(|x| x.name() == value).unwrap_or(s.bell),
                 "keys_listed" => s.keys_listed = yes,
+                "games" => s.games = yes,
                 "clock" => s.clock = Clock::ALL.into_iter().find(|x| x.name() == value).unwrap_or(s.clock),
                 "units" => s.units = Units::ALL.into_iter().find(|x| x.name() == value).unwrap_or(s.units),
                 "snap" => s.snap = yes,
@@ -219,8 +222,8 @@ impl Settings {
     fn text(&self) -> String {
         let p = &self.picture;
         format!(
-            "slot={}\nroom={}\nui_size={}\nmonitor={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nmusic={}\nsong={}\nlook_speed={}\nupside={}\nnotices={}\ntips={}\nbell={}\nkeys_listed={}\nunits={}\nclock={}\nsnap={}\noutfit={}\ncontrols={CONTROLS}\n{}",
-            self.slot, self.room, self.ui_size, p.monitor, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners, p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.music, self.song, self.look_speed, self.upside, self.notices.name(), self.tips.name(), self.bell.name(), self.keys_listed, self.units.name(), self.clock.name(), self.snap, self.outfit.text(), self.binds.save_lines(),
+            "slot={}\nroom={}\nui_size={}\nmonitor={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nmusic={}\nsong={}\nlook_speed={}\nupside={}\nnotices={}\ntips={}\nbell={}\nkeys_listed={}\ngames={}\nunits={}\nclock={}\nsnap={}\noutfit={}\ncontrols={CONTROLS}\n{}",
+            self.slot, self.room, self.ui_size, p.monitor, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners, p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.music, self.song, self.look_speed, self.upside, self.notices.name(), self.tips.name(), self.bell.name(), self.keys_listed, self.games, self.units.name(), self.clock.name(), self.snap, self.outfit.text(), self.binds.save_lines(),
         )
     }
 

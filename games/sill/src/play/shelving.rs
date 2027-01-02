@@ -1,6 +1,6 @@
 //! Putting up shelves, hooks, lights, shades, raised beds and water systems, and taking them down again.
 
-use super::{Act, Deed, HIGH, Heard, Item, Play, REACH, ShelfGhost, Wish, SLACK, no_room, snapped};
+use super::{Act, Deed, HIGH, Heard, Item, Play, Pot, REACH, ShelfGhost, Wish, SLACK, no_room, snapped};
 use crate::{coop::rounded, house::{House, LOW, Site}, plants::PotKind, shelves::{Family, Mount, Shelf, ShelfKind, front, turn_to}};
 use glam::{Vec2, Vec3};
 
@@ -79,22 +79,33 @@ impl Play {
         self.hooks().filter(|h| !taken(*h)).map(|h| (off(h), h)).filter(|x| x.0 < NEAR).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1 - Vec3::Y * PotKind::ROPE)
     }
 
+    /// Whether the air is warm and moist at a pot: in a greenhouse, or under the lid of a propagator.
+    pub fn is_moist(&self, p: &Pot) -> bool {
+        let leaves = p.at + Vec3::Y * p.kind.def().height;
+        self.shelves.iter().any(|s| s.keeps_moist(leaves) || s.keeps_moist(p.at))
+    }
+
     /// Whether a hanging pot at a place would be on a hook.
     pub(super) fn on_hook(&self, at: Vec3) -> bool {
         self.hooks().any(|h| hangs_from(at, h))
     }
 
-    /// Raised beds click together: flush with the side of one that is near, and in line with its end.
+    /// Raised beds click together, and so do the pieces of a greenhouse: flush with the side of one that is near, and in line with its end.
     fn beside_others(&self, kind: ShelfKind, at: Vec3, turn: u8) -> Vec3 {
-        const PULLS: f32 = 0.35;
+        /// Metres that one is pulled; the pieces of a greenhouse are larger, and so is that.
+        const BED_PULLS: f32 = 0.35;
+        const GLASS_PULLS: f32 = 0.75;
+        let pulls = if kind.is_glass() { GLASS_PULLS } else { BED_PULLS };
         // (Round ones stand by themselves.)
-        if !matches!(kind, ShelfKind::Bed(bed) if !bed.round()) {
+        let bed = |k: ShelfKind| matches!(k, ShelfKind::Bed(bed) if !bed.round());
+        let joins = |k: ShelfKind| bed(kind) && bed(k) || kind.is_glass() && k.is_glass();
+        if !joins(kind) {
             return at;
         }
         let (lo, hi) = kind.hull(at, turn);
         let mut best = Vec3::ZERO;
-        let mut least = PULLS;
-        for (a, b) in self.shelves.iter().filter(|s| matches!(s.kind, ShelfKind::Bed(bed) if !bed.round()) && (s.at.y - at.y).abs() < 0.01).map(Shelf::hull) {
+        let mut least = pulls;
+        for (a, b) in self.shelves.iter().filter(|s| joins(s.kind) && (s.at.y - at.y).abs() < 0.01).map(Shelf::hull) {
             let ends = |lo: f32, hi: f32, a: f32, b: f32| if (a - lo).abs() < (b - hi).abs() { a - lo } else { b - hi };
             let (along_x, along_z) = (ends(lo.x, hi.x, a.x, b.x), ends(lo.z, hi.z, a.z, b.z));
             for by in [Vec3::new(b.x - lo.x, 0.0, along_z), Vec3::new(a.x - hi.x, 0.0, along_z), Vec3::new(along_x, 0.0, b.z - lo.z), Vec3::new(along_x, 0.0, a.z - hi.z)] {
@@ -142,6 +153,16 @@ impl Play {
             // Across the way one looks, about the place that is looked at.
             let turn = turned((self.eye() - hit.at).with_y(0.0));
             return Ok((hit.at - front(turn) * kind.def().size.z * 0.5, turn));
+        }
+        if kind.is_glass() {
+            // As what it is to be joined to is turned, so that it need not be turned by hand.
+            const JOINS: f32 = 3.0;
+            let (at, own) = self.ground_spot(kind, hit.map(|h| h.at))?;
+            let near = |s: &&Shelf| s.at.distance(at);
+            let first = self.shelves.iter().filter(|s| snap && s.kind.is_glass() && near(s) < JOINS).min_by(|a, b| near(a).total_cmp(&near(b)));
+            let middle = at + front(own) * kind.def().size.z * 0.5;
+            let turn = first.map_or(own, |s| (s.turn + self.quarters()) % 4);
+            return Ok((middle - front(turn) * kind.def().size.z * 0.5, turn));
         }
         if kind.def().family == Family::Shades {
             return if mount == Mount::Wall { self.window_spot(kind, hit.map(|h| h.far), house) } else { self.ground_spot(kind, hit.map(|h| h.at)) };
@@ -244,7 +265,7 @@ impl Play {
     pub(crate) fn shelf_fits(&self, kind: ShelfKind, at: Vec3, turn: u8, house: &House) -> Result<Vec3, &'static str> {
         const FURTHEST: f32 = 0.6;
         const PASSES: usize = 8;
-        if kind.def().family == Family::Shades && kind.def().mount == Mount::Ground {
+        if kind.is_glass() || kind.def().family == Family::Shades && kind.def().mount == Mount::Ground {
             return self.legs_fit(kind, at, turn, house);
         }
         let (mut to, out, mount) = (at, front(turn), kind.def().mount);

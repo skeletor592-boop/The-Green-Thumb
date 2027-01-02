@@ -36,6 +36,7 @@ struct Clips {
     choose: Takes,
     sow: Takes,
     harvest: Takes,
+    snip: Takes,
     lamp: Takes,
     light: Takes,
     put_out: Takes,
@@ -206,6 +207,24 @@ fn till() -> Vec<f32> {
     }
     strike(&mut out, 0.07, 1568.0, 0.30, 0.22);
     strike(&mut out, 0.13, 2093.0, 0.26, 0.28);
+    faded(out)
+}
+
+/// Shears: two blades that slide along each other, and the click as they meet.
+fn snip(seed: u32) -> Vec<f32> {
+    const MEET: f32 = 0.075;
+    let mut out = blank(0.35);
+    let (mut dice, mut low) = (Dice::new(seed), 0.0_f32);
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let noise = dice.roll() * 2.0 - 1.0;
+        low += (noise - low) * 0.35;
+        // (What is high in the noise is the steel.)
+        let slides = (t / MEET).min(1.0).powi(2) * (-(t - MEET).max(0.0) * 90.0).exp();
+        *x = (noise - low) * 0.22 * slides;
+    }
+    strike(&mut out, MEET, 2900.0 + dice.roll() * 300.0, 0.16, 0.03);
+    strike(&mut out, MEET + 0.004, 4100.0, 0.08, 0.02);
     faded(out)
 }
 
@@ -433,6 +452,7 @@ fn make(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
         choose: takes!(sources, "choose"),
         sow: takes!(sources, "sow"),
         harvest: takes!(sources, "leaf"),
+        snip: Takes { all: (61..64).map(|seed| sources.add(wav(&snip(seed), 1))).collect(), last: 0 },
         lamp: takes!(sources, "lamp"),
         light: Takes { all: vec![sources.add(wav(&flares(41), 1)), sources.add(wav(&flares(42), 1))], last: 0 },
         put_out: Takes { all: vec![sources.add(wav(&hiss(51), 1)), sources.add(wav(&hiss(52), 1))], last: 0 },
@@ -533,6 +553,7 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, home: 
             Heard::Choose => (&mut clips.choose, 0.16),
             Heard::Sow => (&mut clips.sow, 0.35),
             Heard::Spray => (&mut clips.spray, 0.4),
+            Heard::Snip => (&mut clips.snip, 0.4),
             Heard::Harvest => (&mut clips.harvest, 0.45),
             Heard::Lamp => (&mut clips.lamp, 0.40),
             Heard::Light => (&mut clips.light, 0.5),

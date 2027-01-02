@@ -67,7 +67,9 @@ beds that spray all around them, and a dripper in every pot, at 6 every morning.
 cans too; the bill comes in the morning, and is never more than there is.
 
 **Notifications** (`notices.rs`): thirsty, sick and grown plants, bills, parcels and friends show up at the top right.
-The last forty can be read in a list. GRAPHICS SETTINGS says whether all of them come up, only the urgent ones, or none.
+The last forty can be read in a list, a page for plants, one for money and parcels, and one for house and friends. New ones are bright with a full dot and
+counted on their page; what one has looked at for a moment is read, and steps back with a ring. MARK ALL AS READ sees to all at once, and then clears the list.
+UI SETTINGS says whether all of them come up, only the urgent ones, or none.
 A bell at the top right counts the ones not read yet; UI SETTINGS has it on, fading away, or off.
 
 **Ten boxes** at the bottom hold what you want at hand; an empty one is your bare hands. The key of the box you
@@ -100,10 +102,30 @@ lamps. The button of everything in the shop is PLACE THE ORDER: it orders that, 
 What is bought only once, as cans and the hose, has no number to choose and says YOURS afterwards. A packet of seeds, a
 fertilizer and a remedy can be used three times each (`stock::USES`). Long lists scroll with the wheel or by the bar beside them.
 
+**Greenhouse** (`shelves/glass.rs`) is under GREENHOUSE: bays with a roof, sides and roofs for wider ones, ends and a door, all 2.4 m wide
+and 1.2 m long, that click together in the yard as long and as wide as one likes. Benches fit in. What stands in a bay, or in the small propagator with its lid,
+which also fits in a room, has it warm and moist: it grows a quarter faster, dries more slowly, and cuttings root twice as fast.
+
+**Shelves for the yard** (`shelves/outdoors.rs`) are under SHELVES: cedar steps, a potting bench, an iron rack, a long bench, and boards on blocks.
+
 **Hydroponics** (`shelves/hydro.rs`, `play/hydro.rs`) is under HYDRO: a counter garden with its own lamp, a tub,
 a tower and a rack of channels. Herbs, greens and small fruit are sown into the cups without soil or food. As long as there is
 water in the tank they never dry out and grow 1.6 times as fast. The tank is filled with a can, the hose or
 automatic watering, and it says so when it is nearly empty. A little goes into the air every day, whether anything grows in it or not.
+
+**Shovel and shears** (`young.rs`, `play/young.rs`) are always in the bag, under TOOLS. The shovel digs up a plant with its roots and the soil around them: look at an
+empty pot, a bed or the lawn and plant it there, or press REMOVE to put it back. So plants go from pot to pot, from bed to pot and the other way round.
+
+**More plants from one** (`Species::way`): the shears take a piece of any healthy plant that is half grown, unless it only comes from seed: a tip, a leaf, a pup, a baby plant or a part of the
+clump, as its page in the encyclopedia says. It is in the bag under CUTTINGS. It gets roots in damp soil, and many kinds also in a ROOTING JAR of water, from where the
+shovel moves it into soil. Rooting powder halves the time, and so does a greenhouse or the propagator.
+A CULTURE JAR makes three plantlets of one piece in some days. Each is taken out with the shovel, and is soft at first: it has to get used to the open
+air for a few days, in a greenhouse or the propagator without harm, elsewhere with some, and out of the sun.
+
+**Overgrown** plants: about six days after it is grown, whatever nobody picks or trims gets long shoots and sells for less. The shears trim it in a **small game**: press while the line is in the green,
+five times. Clean cuts do the plant good and give cuttings. A **remedy** for something sick is a small game too: aim and hit the bugs or spots before the puffs
+or the time run out; the more are hit, the sooner it is over, and it always helps. Right click, B or Escape leave a game with nothing lost. **MINI GAMES** under
+UI SETTINGS turns both off, and then it is done at once (`play/chores.rs`, `face/chore.rs`).
 
 The **yard** can be walked, and seeds go straight into the soil of its beds. Pots stand on the lawn too.
 
@@ -150,7 +172,7 @@ its own, and stand in the list by the names of their files. At most eight are re
 
 Bought in the shop, a package is enough for three pots, and only one works at a time in a pot. Each works for some days
 (`foods.rs`): plant food and slow pellets make a plant grow faster, bloom booster doubles what is picked,
-seaweed tonic makes a sick plant well, and worm castings also keep the soil damp.
+rooting powder is for cuttings alone, seaweed tonic makes a sick plant well, and worm castings also keep the soil damp.
 
 ## Bugs and diseases
 
@@ -188,7 +210,7 @@ stand 100 metres apart in one plan (`house/site.rs`).
 
 ## Money, parcels and the storage room
 
-* The **computer** is in the workroom of the cabin, in the study of the apartment, and in the office of the house. **SELL** lists the harvest and every plant that is fully grown, and **SELL ALL** (R, or X on a controller) sells all of it: it asks once more if plants go with it; the
+* The **computer** is in the workroom of the cabin, in the study of the apartment, and in the office of the house. **SELL** lists the harvest and every plant that is fully grown, and **SELL ALL** under the list (R, or X on a controller) sells all of it: it asks once more if plants go with it; the
   pot and its soil stay. The other pages say how much you HAVE
   of each thing, and − and + beside it take it out of the cart or put it in; the cart orders them. You sit down
   for it, and the menu is on the monitor.
@@ -238,7 +260,8 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 |---|---|
 | **The rules, without a picture** | |
 | `play.rs` | walking, pots, soil, seeds, water, and how plants fare; `play/guests.rs`: what others do in the house; `play/keep.rs`: the house as text; `play/shelving.rs`, `play/trade.rs`: putting up shelves, and selling, ordering and parcels; `play/garden.rs`, `play/hydro.rs`: what grows in the earth and in water |
-| `shelves.rs` (`shelves/beds.rs`, `shelves/hydro.rs`), `soils.rs`, `cans.rs`, `stock.rs` | the kinds of shelves, hooks, lights, raised beds and water systems, of soil and of cans; what is owned, what it costs, and parcels |
+| `shelves.rs` (`shelves/beds.rs`, `shelves/hydro.rs`, `shelves/glass.rs`, `shelves/outdoors.rs`), `soils.rs`, `cans.rs`, `stock.rs` | the kinds of shelves, hooks, lights, raised beds and water systems, of soil and of cans; what is owned, what it costs, and parcels |
+| `young.rs` (`young/looks.rs`: how they look), `play/young.rs`, `play/chores.rs` | cuttings, culture jars, shovel and shears, and the two small games (`face/chore.rs` draws them) |
 | `units.rs` | amounts and sizes in words, metric or US |
 | `foods.rs` | the kinds of fertilizer: what each does and for how long |
 | `ails.rs` | bugs and diseases, when they come, how they look, and the remedies |

@@ -94,6 +94,8 @@ fn thing(item: Item) -> Sized {
         Item::Can(k) => Sized::new(k.pile(), None),
         Item::Food(f) => Sized::new(f.pile(), None),
         Item::Cure(c) => Sized::new(c.pile(), None),
+        Item::Gear(g) => Sized::new(g.pile(), None),
+        Item::Cutting(s) => Sized::new(crate::young::looks::cutting(s), None),
         Item::Shelf(k) => Sized::new(paler(k.pile(0)), k.shine(0)),
     }
 }

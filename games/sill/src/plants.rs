@@ -60,12 +60,26 @@ pub enum PotKind {
     WallSky,
     WallCopper,
     BigHanging,
+    /// A glass of water for cuttings to get roots in.
+    RootingJar,
+    /// A jar with clean jelly in it, in which one piece becomes several plants.
+    CultureJar,
     /// No pot at all: a place in a bed of the yard, where something grows in the ground.
     Ground,
     /// A tree that was planted out of its pot, with a ring of bare earth around it.
     Tree,
     /// A net cup in a hydroponic system: no soil, and its roots hang in water.
     Cup,
+    /// A plant that was dug up, with the soil around its roots. It is only carried.
+    Ball,
+}
+
+/// What roots are in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Medium {
+    Soil,
+    Water,
+    Gel,
 }
 
 /// All there is to know of a kind of pot.
@@ -83,12 +97,13 @@ pub struct PotDef {
 
 impl PotKind {
     /// All that can be bought.
-    pub const ALL: [PotKind; 35] = [PotKind::Terracotta, PotKind::LargeTerracotta, PotKind::White, PotKind::Blue, PotKind::Stone, PotKind::Hanging, PotKind::Seedling, PotKind::Bowl, PotKind::Copper, PotKind::Sage, PotKind::Tall, PotKind::Barrel, PotKind::Sunny, PotKind::DarkHanging,
+    pub const ALL: [PotKind; 37] = [PotKind::Terracotta, PotKind::LargeTerracotta, PotKind::White, PotKind::Blue, PotKind::Stone, PotKind::Hanging, PotKind::Seedling, PotKind::Bowl, PotKind::Copper, PotKind::Sage, PotKind::Tall, PotKind::Barrel, PotKind::Sunny, PotKind::DarkHanging,
         PotKind::Coral, PotKind::Mint, PotKind::Rose, PotKind::Lilac, PotKind::Emerald, PotKind::Midnight, PotKind::Cream, PotKind::Turquoise, PotKind::Lacquer, PotKind::WideBowl, PotKind::Zinc, PotKind::Giant, PotKind::CoralHanging, PotKind::SnowHanging, PotKind::SkyHanging,
         PotKind::WallTerracotta, PotKind::WallWhite, PotKind::WallSlate, PotKind::WallSky, PotKind::WallCopper, PotKind::BigHanging,
+        PotKind::RootingJar, PotKind::CultureJar,
     ];
     /// Places that something grows in without a pot. They are neither bought nor carried.
-    pub const ROOTED: [PotKind; 3] = [PotKind::Ground, PotKind::Tree, PotKind::Cup];
+    pub const ROOTED: [PotKind; 4] = [PotKind::Ground, PotKind::Tree, PotKind::Cup, PotKind::Ball];
 
     /// How saves and messages write it. Never change one.
     pub fn number(self) -> u8 {
@@ -142,6 +157,9 @@ impl PotKind {
             // (The earth of a bed keeps its water longer.)
             PotKind::Ground => &PotDef { name: "BED", radius: 0.15, height: 0.03, colour: 0x4a3427, look: Look::Soil, saucer: false, breathes: 0.6, profile: &[] },
             PotKind::Tree => &PotDef { name: "TREE", radius: 0.42, height: 0.04, colour: 0x4a3427, look: Look::Soil, saucer: false, breathes: 0.6, profile: &[] },
+            PotKind::RootingJar => &PotDef { name: "ROOTING JAR", radius: 0.047, height: 0.13, colour: 0xd6ece4, look: Look::Glass, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.044, 0.0), (0.047, 0.006), (0.047, 0.08), (0.034, 0.105), (0.038, 0.13), (0.035, 0.13), (0.031, 0.105), (0.044, 0.079), (0.044, 0.008), (0.0, 0.006)] },
+            PotKind::CultureJar => &PotDef { name: "CULTURE JAR", radius: 0.055, height: 0.15, colour: 0xd6ece4, look: Look::Glass, saucer: false, breathes: 0.0, profile: &[(0.0, 0.0), (0.052, 0.0), (0.055, 0.006), (0.055, 0.15), (0.052, 0.15), (0.052, 0.008), (0.0, 0.006)] },
+            PotKind::Ball => &PotDef { name: "ROOT BALL", radius: 0.075, height: 0.09, colour: 0x74523a, look: Look::Soil, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.035, 0.006), (0.062, 0.03), (0.075, 0.062), (0.066, 0.085), (0.05, 0.09), (0.0, 0.088)] },
             PotKind::Cup => &PotDef { name: "NET CUP", radius: 0.036, height: 0.045, colour: 0x2c3032, look: Look::Paint, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.024, 0.0), (0.033, 0.042), (0.037, 0.043), (0.037, 0.046), (0.031, 0.046), (0.03, 0.04), (0.022, 0.004), (0.0, 0.004)] },
             PotKind::Hanging => &PotDef { name: "HANGING POT", radius: 0.13, height: 0.13, colour: 0xcfc4b0, look: Look::Glaze, saucer: false, breathes: 1.0, profile: &[(0.0, 0.0), (0.05, 0.002), (0.09, 0.02), (0.118, 0.06), (0.13, 0.118), (0.13, 0.128), (0.125, 0.131), (0.119, 0.127), (0.108, 0.062), (0.08, 0.028), (0.0, 0.018)] },
         }
@@ -190,7 +208,9 @@ impl PotKind {
             PotKind::WallSky => 8,
             PotKind::WallCopper => 13,
             PotKind::BigHanging => 15,
-            PotKind::Ground | PotKind::Tree | PotKind::Cup => 0,
+            PotKind::RootingJar => 3,
+            PotKind::CultureJar => 14,
+            PotKind::Ground | PotKind::Tree | PotKind::Cup | PotKind::Ball => 0,
         }
     }
 
@@ -201,6 +221,18 @@ impl PotKind {
         const LITRES_IN_A_CUBIC_METRE: f32 = 1000.0;
         let d = self.def();
         PI * d.radius * d.radius * d.height * FILLED * LITRES_IN_A_CUBIC_METRE
+    }
+
+    /// Litres that the fullest ball of roots stands for.
+    pub const MOST_IN_A_BALL: f32 = 60.0;
+
+    /// What roots are in there.
+    pub fn medium(self) -> Medium {
+        match self {
+            PotKind::RootingJar => Medium::Water,
+            PotKind::CultureJar => Medium::Gel,
+            _ => Medium::Soil,
+        }
     }
 
     /// Whether it hangs from a ceiling, on a cord that it brings.
@@ -227,7 +259,7 @@ impl PotKind {
     pub fn girth(self) -> f32 {
         const TRUNK: f32 = 0.06;
         match self {
-            PotKind::Ground | PotKind::Cup => 0.0,
+            PotKind::Ground | PotKind::Cup | PotKind::Ball => 0.0,
             PotKind::Tree => TRUNK,
             pot => pot.def().radius,
         }
@@ -235,7 +267,9 @@ impl PotKind {
 
     /// How high the soil stands when the pot is so full, 0 to 1.
     pub fn soil_height(self, soil: f32) -> f32 {
-        mix(0.13, 0.86, soil) * self.def().height
+        /// Of a culture jar there is only jelly at the bottom.
+        const JELLY: f32 = 0.2;
+        if self.medium() == Medium::Gel { JELLY * self.def().height } else { mix(0.13, 0.86, soil) * self.def().height }
     }
 
     /// How wide it is inside, at a height.
@@ -269,6 +303,10 @@ pub fn pot(kind: PotKind) -> Pile {
             rope.tube(&[Vec3::new(c * (d.radius - 0.002), d.height - 0.005, s * (d.radius - 0.002)), Vec3::new(c * 0.06, 0.36, s * 0.06), Vec3::new(0.0, 0.58, 0.0)], 6, None, |_| 0.0028, |_| hex(0x8a7a60));
         }
         pile.entry(Look::Metal).or_default().tube(&[Vec3::Y * 0.57, Vec3::Y * PotKind::ROPE], 8, None, |_| 0.003, |_| hex(0x3a3734)).lathe(Vec3::ZERO, &[(0.0, 0.652), (0.03, 0.652), (0.03, PotKind::ROPE), (0.0, PotKind::ROPE)], hex(0xf0ece4), 20);
+    }
+    if kind == PotKind::CultureJar {
+        // Its lid, for the air is full of what would like to grow in there too.
+        pile.entry(Look::Paint).or_default().lathe(Vec3::ZERO, &[(0.0, d.height - 0.004), (d.radius + 0.003, d.height - 0.004), (d.radius + 0.003, d.height + 0.014), (0.0, d.height + 0.016)], hex(0xe9e4d6), SIDES);
     }
     if kind.on_wall() {
         // A plate on the wall, and a ring that the rim rests on.
@@ -751,6 +789,8 @@ pub struct State<'a> {
     pub spread: f32,
     /// How high the trunk under its crown is, if it is such a tree.
     pub trunk: f32,
+    /// How untidy it has become, 0 to 1.
+    pub over: f32,
 }
 
 /// Which way round something with a number is turned, in radians. Numbers go up to thousands of millions, for what
@@ -1254,11 +1294,21 @@ pub fn sample(species: Species) -> Pile {
     let kind = PotKind::Terracotta;
     let high = kind.soil_height(1.0);
     let ground = |_: Vec3| -1.0;
-    plant(&State { species, age: 1.0, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: high, rim: kind.def().height, wide: kind.inside(high), toward: Vec3::Z, ground: &ground, spread: 1.0, trunk: 0.0 })
+    plant(&State { species, age: 1.0, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: high, rim: kind.def().height, wide: kind.inside(high), toward: Vec3::Z, ground: &ground, spread: 1.0, trunk: 0.0, over: 0.0 })
 }
 
 /// The plant about the foot of its pot.
 pub fn plant(s: &State) -> Pile {
+    /// Before that nobody sees it.
+    const SHOWS: f32 = 0.3;
+    let mut pile = whole(s);
+    if s.over > SHOWS && !s.dead {
+        crate::young::looks::untidy(&mut pile, (s.over - SHOWS) / (1.0 - SHOWS), s.seed, s.soil);
+    }
+    pile
+}
+
+fn whole(s: &State) -> Pile {
     if s.trunk <= 0.0 {
         return bare(s);
     }
@@ -1458,7 +1508,7 @@ mod tests {
     use super::*;
 
     fn state(species: Species, age: f32) -> State<'static> {
-        State { species, age, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: 0.13, rim: 0.15, wide: 0.08, toward: Vec3::X, ground: &|_| 0.0, spread: 1.0, trunk: 0.0 }
+        State { over: 0.0, species, age, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: 0.13, rim: 0.15, wide: 0.08, toward: Vec3::X, ground: &|_| 0.0, spread: 1.0, trunk: 0.0 }
     }
 
     #[test]

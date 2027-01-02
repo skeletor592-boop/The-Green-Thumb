@@ -2,6 +2,7 @@
 //! happens unless `SILL_SHOTS=folder` says where they go: then each scene below is set up, drawn
 //! and written there as a `.ppm`, and the game closes. (`SILL_SHOTS_ONLY=roof,sink` takes only these.)
 
+use crate::{play::Chore, young::{Stage, Young}};
 use crate::{
     asks::{Asks, Button, Target},
     cans::CanKind,
@@ -198,6 +199,23 @@ const SCENES: &[Scene] = &[
     ("guide_wide", |g| { g.settings.picture.view = 110.0; reads(g, Book::Guide, 4, 1) }, false),
     ("graphics_ui", |g| (g.paused, g.page, g.row) = (true, Page::Interface, 0), false),
     ("shades", |g| shaded(g), true),
+    ("yard_shelves", yard_shelves, true),
+    ("jars", |g| nursery(g, Tool::Cuttings, 0), true),
+    ("jars_near", |g| { nursery(g, Tool::Hands, 0); g.play.lens = Some(v(10.25, 0.95, 0.98)); look_at(&mut g.play, v(10.25, 0.68, 0.6)); }, true),
+    ("shovel", |g| nursery(g, Tool::Gear, 0), true),
+    ("dug", |g| { nursery(g, Tool::Gear, 0); let mut pot = g.play.pots.remove(3); pot.kind = PotKind::Ball; g.play.carried = Some(crate::play::Carried { from: pot.at, pot }); }, true),
+    ("overgrown", |g| { nursery(g, Tool::Gear, 1); look_from(&mut g.play, v(10.9, 0.0, 1.2), v(10.95, 0.85, 0.5)); }, true),
+    ("game_trim", |g| { nursery(g, Tool::Gear, 1); let id = g.play.pots[4].id; g.play.chore = Some(Chore::trim(id)); }, true),
+    ("game_treat", |g| { nursery(g, Tool::Care, 0); let id = g.play.pots[4].id; g.play.chore = Some(Chore::treat(id, Cure::ALL[0], Ail::Aphids)); }, true),
+    ("game_spots", |g| { nursery(g, Tool::Care, 0); let id = g.play.pots[4].id; g.play.chore = Some(Chore::treat(id, Cure::ALL[0], Ail::Mildew)); }, true),
+    ("menu_ui", |g| { (g.paused, g.page, g.row) = (true, Page::Interface, 5); }, false),
+    ("bag_tools", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 15, 0) }, false),
+    ("bag_cuttings", |g| { for s in [Species::Monstera, Species::Jade, Species::PinkPrincess, Species::Mint] { g.play.stock.add(Item::Cutting(s), 3); } opens_bag(g, 14, 1) }, false),
+    ("glasshouse", glasshouse, true),
+    ("glasshouse_in", |g| { glasshouse(g); g.play.lens = None; look_from(&mut g.play, v(9.0, LOW, 20.3), v(8.9, 0.5, 16.0)) }, true),
+    ("yard_house", |g| from_outside(g, v(24.0, 5.5, 23.0), v(9.0, 0.5, 14.0)), true),
+    ("yard_cabin", |g| at_cabin(g, 12.0, v(14.0, 7.0, 19.0), v(4.5, 0.0, 9.0)), true),
+    ("yard_back", |g| at_cabin(g, 12.0, v(-2.0, 4.0, 15.0), v(6.0, 0.0, 2.0)), true),
     ("shades_in", |g| { put_up(g, &[]); hung(g, ShelfKind::Blind, v(2.5, 2.3, 0.104), 0); hung(g, ShelfKind::WideBlind, v(0.104, 2.35, 7.0), 1); g.play.lens = None; look_from(&mut g.play, v(3.6, 0.0, 3.4), v(2.4, 1.4, 0.0)) }, false),
     ("shop_shades", |g| reads(g, Book::Computer, 12, 1), false),
     ("bag_shades", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 12, 1) }, false),
@@ -330,7 +348,7 @@ const SCENES: &[Scene] = &[
     ("cart_empty", |g| reads(g, Book::Computer, 14, 0), false),
     ("sound_devices", |g| { g.speakers = vec!["Speakers (Realtek(R) Audio)".into(), "Headset (USB Audio)".into(), "LG TV (NVIDIA High Definition Audio)".into()]; g.shared.speaker = "Headset (USB Audio)".into(); (g.paused, g.page, g.row) = (true, Page::Sound, 5); g.drop = Some((Row::Speaker, 2)) }, false),
     ("toasts", |g| { has(g, Tool::Hands, 0.0); happens(g) }, false),
-    ("notices", |g| { happens(g); reads(g, Book::Notices, 0, 2) }, false),
+    ("notices", |g| { happens(g); g.play.notices.list[4..].iter_mut().for_each(|n| n.read = true); reads(g, Book::Notices, 0, 2) }, false),
     ("notices_none", |g| { g.play.notices = Default::default(); reads(g, Book::Notices, 0, 0) }, false),
     ("packets", |g| { g.play.stock = Stock::plenty(); g.play.lamps.push(Room::Storage); has(g, Tool::Hands, 0.0); g.play.take(Pick { tool: Tool::Seeds, kind: Some(3) }); look_from(&mut g.play, v(16.6, 0.0, 9.0), v(16.6, 1.3, 7.6)) }, false),
     ("treating", |g| { grown_house(g); look_from(&mut g.play, v(9.0, 0.0, 2.1), v(9.0, 1.05, 3.2)); g.play.stock.add(Item::Cure(Cure::Copper), 2); g.play.pots[2].plant.as_mut().expect("it").sick = Some(Sick { ail: Ail::LeafSpot, much: 0.8 }); g.play.take(Pick { tool: Tool::Care, kind: Some(3) }) }, false),
@@ -720,6 +738,71 @@ fn hung(g: &mut Game, kind: ShelfKind, at: Vec3, turn: u8) {
     let id = 700 + g.play.shelves.len() as u32;
     g.play.shelves.push(Shelf { id, kind, at, turn, tank: 1.0 });
     g.play.rebuild();
+}
+
+/// The shelves that are made for the yard, with pots on them.
+fn yard_shelves(g: &mut Game) {
+    has(g, Tool::Hands, 0.0);
+    g.play.pots.clear();
+    g.play.shelves.clear();
+    g.play.time = 2.0 + 13.0 / 24.0;
+    let mut x = 5.0;
+    for (i, kind) in [ShelfKind::CedarStairs, ShelfKind::PottingBench, ShelfKind::GardenIron, ShelfKind::GardenBench, ShelfKind::BlockShelf].into_iter().enumerate() {
+        let s = kind.def().size;
+        hung(g, kind, v(x + s.x * 0.5, LOW, 16.0), 0);
+        let at = v(x + s.x * 0.3, LOW + if kind == ShelfKind::CedarStairs { s.y / 3.0 } else if kind == ShelfKind::PottingBench { 0.86 } else { s.y }, 16.0 + if kind == ShelfKind::CedarStairs { s.z - 0.17 } else { s.z * 0.5 });
+        let mut pot = g.play.fresh(PotKind::Terracotta, at);
+        (pot.soil, pot.wet, pot.light, pot.plant) = (1.0, 0.7, 1.0, Some(Plant::new([Species::Geranium, Species::Basil, Species::Fern, Species::Lavender, Species::Daisy][i], 0.9, 3)));
+        g.play.pots.push(pot);
+        x += s.x + 0.35;
+    }
+    from_outside(g, v(9.6, 1.5, 21.5), v(9.6, 0.3, 16.0));
+}
+
+/// Young plants of every sort on the table, something overgrown, and a tool in the hand.
+fn nursery(g: &mut Game, tool: Tool, kind: usize) {
+    has(g, tool, 0.0);
+    (g.play.gear_kind, g.play.cutting_kind, g.play.games) = (kind, Species::ALL.iter().position(|s| *s == Species::Pothos).unwrap_or(0), true);
+    g.play.stock.add(Item::Cutting(Species::Pothos), 2);
+    g.play.pots.clear();
+    let young = |species, stage, far, left| { let mut p = Plant::new(species, crate::young::HEAD_START, 3); p.young = Some(Young { stage, far, left }); p };
+    let untidy = { let mut p = Plant::new(Species::Mint, 1.0, 7); p.over = 1.0; p };
+    let all = [
+        (PotKind::RootingJar, 10.1, 0.6, young(Species::Pothos, Stage::Cutting, 0.8, 1)),
+        (PotKind::CultureJar, 10.35, 0.6, young(Species::Monstera, Stage::Culture, 1.0, 3)),
+        (PotKind::Terracotta, 10.58, 0.5, young(Species::Jade, Stage::Cutting, 0.4, 1)),
+        (PotKind::Terracotta, 10.0, 0.3, Plant::new(Species::Basil, 1.0, 5)),
+        (PotKind::Terracotta, 10.95, 0.5, untidy),
+    ];
+    for (kind, x, z, plant) in all {
+        let mut pot = g.play.fresh(kind, v(x, 0.62, z));
+        (pot.soil, pot.wet, pot.light, pot.plant) = (1.0, 0.8, 0.8, Some(plant));
+        g.play.pots.push(pot);
+    }
+    look_from(&mut g.play, v(10.35, 0.0, 1.35), v(10.4, 0.72, 0.5));
+}
+
+/// A greenhouse of three bays with a door, and one that is two pieces wide beside it.
+fn glasshouse(g: &mut Game) {
+    has(g, Tool::Hands, 0.0);
+    g.play.pots.clear();
+    g.play.shelves.clear();
+    g.play.time = 2.0 + 11.0 / 24.0;
+    hung(g, ShelfKind::GlassEnd, v(9.0, LOW, 15.0), 0);
+    for i in 0..3 {
+        hung(g, ShelfKind::GlassBay, v(9.0, LOW, 15.05 + i as f32 * 1.2), 0);
+        for (x, turn) in [(7.9, 1), (10.1, 3)] {
+            hung(g, if i == 0 && turn == 3 { ShelfKind::Propagator } else { ShelfKind::GlassBench }, v(x, LOW, 15.65 + i as f32 * 1.2), turn);
+            let mut pot = g.play.fresh(PotKind::Terracotta, v(x + if turn == 1 { 0.3 } else { -0.3 }, LOW + if i == 0 && turn == 3 { 0.62 } else { 0.78 }, 15.65 + i as f32 * 1.2));
+            (pot.soil, pot.wet, pot.light, pot.plant) = (1.0, 0.7, 1.0, Some(Plant::new([Species::Tomato, Species::MothOrchid, Species::Calathea][i], if i == 0 { 0.35 } else { 0.9 }, 3)));
+            g.play.pots.push(pot);
+        }
+    }
+    hung(g, ShelfKind::GlassDoor, v(9.0, LOW, 18.65), 0);
+    for (x, turn) in [(13.0, 0), (15.4, 2)] {
+        hung(g, ShelfKind::GlassSide, v(x, LOW, if turn == 0 { 15.05 } else { 16.25 }), turn);
+    }
+    from_outside(g, v(12.6, 1.7, 23.4), v(10.6, 0.7, 16.5));
 }
 
 /// The three shades for the yard, one of them over a raised bed.

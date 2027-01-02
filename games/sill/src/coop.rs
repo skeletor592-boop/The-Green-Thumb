@@ -22,7 +22,7 @@ mod wire;
 pub use wire::rounded;
 
 /// Both sides must speak the same. Raise it whenever a message changes.
-pub const VERSION: u16 = 14;
+pub const VERSION: u16 = 15;
 /// With the host.
 pub const MOST_PEOPLE: usize = 4;
 /// Letters of a name.
@@ -42,8 +42,8 @@ pub enum Act {
     Sow { id: u32, species: Species, seed: u32 },
     /// Fertilizer.
     Feed { id: u32, food: Food },
-    /// A remedy.
-    Treat { id: u32, cure: Cure },
+    /// A remedy, and how well it was aimed, 0 to 1.
+    Treat { id: u32, cure: Cure, well: f32 },
     /// The sick leaves picked off.
     Prune { id: u32 },
     Lift { id: u32 },
@@ -73,12 +73,25 @@ pub enum Act {
     BuySprinklers(Site),
     Sprinklers(Site, bool),
     SellGoods(Species),
+    /// A piece of a plant for the bag.
+    Cut { id: u32 },
+    /// A cutting into a pot or a jar.
+    Stick { id: u32, species: Species, seed: u32 },
+    /// What is overgrown is trimmed, with so many clean cuts.
+    Trim { id: u32, clean: u8 },
+    /// A plant is dug up, and carried from then on by a number of its own.
+    Dig { id: u32, ball: u32 },
+    /// It is planted in a pot, or in the earth,
+    PlantIn { id: u32, to: u32 },
+    PlantOut { id: u32, at: Vec3 },
+    /// or goes back where it came from. (Which pot that was is only for whoever does it.)
+    PutBack { id: u32, home: u32 },
 }
 
 impl Act {
     fn pot(&self) -> Option<u32> {
         match self {
-            Act::Put { id, .. } | Act::Soil { id, .. } | Act::Renew { id, .. } | Act::Water { id, .. } | Act::Sow { id, .. } | Act::Feed { id, .. } | Act::Treat { id, .. } | Act::Prune { id } | Act::Lift { id } | Act::Down { id, .. } | Act::Root { id, .. } | Act::Harvest { id } | Act::Remove { id } | Act::Sell { id } | Act::RestorePlant(id, _) => Some(*id),
+            Act::Put { id, .. } | Act::Soil { id, .. } | Act::Renew { id, .. } | Act::Water { id, .. } | Act::Sow { id, .. } | Act::Feed { id, .. } | Act::Treat { id, .. } | Act::Prune { id } | Act::Lift { id } | Act::Down { id, .. } | Act::Root { id, .. } | Act::Harvest { id } | Act::Remove { id } | Act::Sell { id } | Act::RestorePlant(id, _) | Act::Cut { id } | Act::Stick { id, .. } | Act::Trim { id, .. } | Act::Dig { id, .. } | Act::PlantOut { id, .. } | Act::PlantIn { to: id, .. } | Act::PutBack { home: id, .. } => Some(*id),
             Act::RestorePot(pot) => Some(pot.id),
             _ => None,
         }
@@ -86,7 +99,7 @@ impl Act {
 
     /// Whether it takes something out of the storage room or puts something in.
     fn trades(&self) -> bool {
-        !matches!(self, Act::Water { .. } | Act::Prune { .. } | Act::Lift { .. } | Act::Down { .. } | Act::Lamp(..) | Act::Fitting(..) | Act::RestorePlant(..))
+        !matches!(self, Act::Water { .. } | Act::Prune { .. } | Act::Lift { .. } | Act::Down { .. } | Act::Lamp(..) | Act::Fitting(..) | Act::RestorePlant(..) | Act::Dig { .. } | Act::PlantIn { .. } | Act::PlantOut { .. } | Act::PutBack { .. })
     }
 }
 
@@ -453,7 +466,7 @@ impl Visiting {
                 Act::Buy(_) | Act::Open { .. } => self.parcels_touched = next,
                 _ => {}
             }
-            if matches!(act, Act::Lift { .. } | Act::Down { .. } | Act::Root { .. }) {
+            if matches!(act, Act::Lift { .. } | Act::Down { .. } | Act::Root { .. } | Act::Dig { .. } | Act::PlantIn { .. } | Act::PlantOut { .. } | Act::PutBack { .. }) {
                 self.carried = next;
             }
             // A can held over a pot is one long pour, not sixty a second.

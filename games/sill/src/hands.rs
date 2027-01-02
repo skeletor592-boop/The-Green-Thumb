@@ -157,6 +157,20 @@ pub fn read(
         (game.wish, *let_go) = (Wish { remove: game.answer(&nav).is_some(), ..default() }, true);
         return;
     }
+    if game.play.chore.is_some() && !game.paused {
+        // A small game is played with what one walks, looks and works with, and with the arrows; and it is
+        // left with what goes back everywhere.
+        let arrows = |k: KeyCode, b: GamepadButton| (keys.pressed(k) || all.iter().any(|g| g.pressed(b))) as i32 as f32;
+        w.walk += Vec2::new(arrows(KeyCode::ArrowRight, GamepadButton::DPadRight) - arrows(KeyCode::ArrowLeft, GamepadButton::DPadLeft), arrows(KeyCode::ArrowUp, GamepadButton::DPadUp) - arrows(KeyCode::ArrowDown, GamepadButton::DPadDown));
+        game.wish = Wish {
+            walk: w.walk.clamp_length_max(1.0),
+            turn: w.turn,
+            used: w.used || !*let_go && (keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]) || pushed(GamepadButton::South)),
+            remove: mouse.just_pressed(MouseButton::Right) || keys.just_pressed(KeyCode::Backspace) || pushed(GamepadButton::East),
+            ..default()
+        };
+        return;
+    }
     if let Some(mut bag) = game.bag.clone().filter(|_| !game.paused) {
         // And the bag.
         let was = bag.clone();
@@ -237,7 +251,7 @@ pub fn read(
         game.play.tell(if on { "SNAPPING ON: POTS AND SHELVES LINE UP" } else { "SNAPPING OFF: PUT THINGS ANYWHERE" });
         game.keep_settings();
     }
-    if w.remove && game.hands_free() && game.film.is_none() {
+    if w.remove && game.hands_free() && game.film.is_none() && !game.play.has_dug() {
         w.remove = game.ask_to_remove();
         if !w.remove {
             (game.wish, *let_go) = (Wish::default(), true);
@@ -247,7 +261,8 @@ pub fn read(
     w.snap = game.settings.snap;
     if hit(Do::Choose) && !game.paused && game.film.is_none() {
         if game.play.carried.is_some() {
-            game.play.tell("PUT THE POT DOWN FIRST");
+            let first = if game.play.has_dug() { "PLANT IT FIRST, OR PUT IT BACK" } else { "PUT THE POT DOWN FIRST" };
+            game.play.tell(first);
         } else {
             game.bag = Some(Bag::open(&game.play, game.bag_left.as_ref()));
             game.play.heard_from_afar.push(Heard::Choose);
@@ -401,7 +416,7 @@ pub fn menu(
     if !game.paused {
         again.walked = true;
         // One thing closes at a time.
-        if stop && game.asks.take().is_none() && !game.bag.as_mut().is_some_and(Bag::stop_searching) && !game.book.as_mut().is_some_and(Reading::stop_searching) && game.bag.take().is_none() && game.book.take().is_none() {
+        if stop && game.play.chore.take().is_none() && game.asks.take().is_none() && !game.bag.as_mut().is_some_and(Bag::stop_searching) && !game.book.as_mut().is_some_and(Reading::stop_searching) && game.bag.take().is_none() && game.book.take().is_none() {
             game.pause();
         }
         return;

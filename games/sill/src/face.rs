@@ -5,6 +5,7 @@ mod asks;
 mod bag;
 mod bar;
 mod board;
+mod chore;
 mod books;
 mod fades;
 pub mod menu;
@@ -21,7 +22,7 @@ pub use books::PICTURE;
 pub use menu::Pressed;
 
 use crate::{
-    books::By,
+    books::{Book, By, Line},
     folk,
     game::{Game, Rules},
     house::Site,
@@ -69,6 +70,10 @@ enum Says {
     /// What is wrong with the plant.
     CardWrong,
     ToolName,
+    /// A small game: what it is, how it goes, and what to do.
+    ChoreTitle,
+    ChoreScore,
+    ChoreSays,
     /// The bag: its pages, how much there is in a box, and what is chosen.
     BagTitle,
     BagMoney,
@@ -191,6 +196,8 @@ enum Shows {
     Book,
     BookTab(usize),
     BookLine(usize),
+    /// A notification, which has a mark before it.
+    BookMark(usize),
     BookDoes,
     /// To take one out of the cart again.
     BookSteps(usize),
@@ -295,6 +302,7 @@ fn build(mut commands: Commands) {
             c.spawn((Fades::Held, Node { padding: UiRect::axes(px(12.0), px(3.0)), border_radius: BorderRadius::all(px(7.0)), ..default() }, BackgroundColor(PLATE))).with_children(|c| words(c, Says::ToolName, 17.0, CREAM));
         });
         bar::build(c);
+        chore::build(c);
         // What the keys do, down the left side. (Smaller than writing is elsewhere, because the owner wants
         // it out of the way: it is there to be glanced at.)
         const KEYS: f32 = 11.0;
@@ -322,6 +330,8 @@ fn build(mut commands: Commands) {
 /// Fertilizer, and remedies.
 const FOOD: Color = Color::srgb(0.47, 0.86, 0.38);
 const CURE: Color = Color::srgb(0.80, 0.62, 1.0);
+/// Notifications that were read.
+const READ: Color = Color::srgb(0.60, 0.575, 0.51);
 /// The names of exotic plants.
 const GOLD: Color = Color::srgb(1.0, 0.80, 0.28);
 const WARNS: Color = Color::srgb(0.93, 0.52, 0.30);
@@ -378,7 +388,7 @@ fn write(game: Res<Game>, mut all: Query<(&Says, &mut Text)>) {
 
 /// The names of exotic plants are in gold, wherever they stand.
 fn gild(game: Res<Game>, mut all: Query<(&Says, &mut TextColor)>) {
-    use crate::{books::Line, plants::{Chapter, Species}, stock::Item};
+    use crate::{plants::{Chapter, Species}, stock::Item};
     let of = |line: &Line| match line {
         Line::Plant(id) => game.play.pot(*id).and_then(|p| p.plant.as_ref()).map(|p| p.species),
         Line::Harvest(s) | Line::Species(s) | Line::Item(Item::Seeds(s)) => Some(*s),
@@ -395,9 +405,12 @@ fn gild(game: Res<Game>, mut all: Query<(&Says, &mut TextColor)>) {
             Says::BagName => exotic(game.bag.as_ref().and_then(|b| b.held(&game.play)).and_then(|i| if let Item::Seeds(s) = i { Some(s) } else { None })),
             Says::BookLine(i) => exotic(line(*i)),
             Says::BookName => exotic(line(CHOSEN)),
+            Says::BookPrice(_) => false,
             _ => continue,
         };
-        ink.set_if_neq(TextColor(if gold { GOLD } else { CREAM }));
+        // (What was read already steps back.)
+        let read = matches!(says, Says::BookLine(i) | Says::BookPrice(i) if game.book.as_ref().is_some_and(|b| b.row != b.top + i && b.notice(b.top + i, &game.play, &lines).is_some_and(|n| n.read)));
+        ink.set_if_neq(TextColor(if gold { GOLD } else if read { READ } else { CREAM }));
     }
 }
 
@@ -406,7 +419,7 @@ fn fill(game: Res<Game>, mut bars: Query<(&Fills, &mut Node, &mut BackgroundColo
     let plant = pot.plant.as_ref();
     for (what, mut node, mut colour) in &mut bars {
         let (share, good) = match what {
-            Fills::Growth => (plant.map_or(0.0, |p| p.age), true),
+            Fills::Growth => (plant.map_or(0.0, |p| p.young.map_or(p.age, |y| y.far)), true),
             Fills::Water => (pot.wet / BRIMFUL, pot.wet >= crate::play::DRY && pot.wet <= crate::play::SWAMP),
             Fills::Light => { let l = game.play.light_on(pot); (l, plant.is_none_or(|p| l >= p.species.def().light.0 * 0.8)) }
             Fills::Health => (plant.map_or(0.0, |p| p.health), plant.is_none_or(|p| p.health > 0.6 && p.sick.is_none())),
@@ -430,6 +443,7 @@ fn show(
     let rows = game.rows();
     let picks = game.drop.and_then(|(row, _)| game.picks(row)).map_or(0, |p| p.0.len());
     let lines = game.book.as_ref().map_or(0, |b| b.lines(p, &game.cart).len().saturating_sub(b.top));
+    let first = game.reads().and_then(|b| b.lines(p, &game.cart).first().copied());
     let boxes = game.bag.as_ref().map_or(0, |b| b.things(p).len().saturating_sub(b.top * crate::bag::ACROSS));
     let does = game.book.as_ref().is_some_and(|b| !b.card(p, &game.cart).does.is_empty());
     for (what, mut node, mut seen) in &mut all {
@@ -450,27 +464,28 @@ fn show(
             Shows::Asks => game.asks.is_some(),
             Shows::Answer(which) => game.asks.as_ref().is_some_and(|a| a.buttons().contains(which)),
             Shows::Title => game.page == Page::Character && game.paused || game.title.is_some() && game.page == Page::Main,
-            Shows::Held => game.hands_free(),
+            Shows::Held => game.hands_free() && p.chore.is_none(),
             Shows::Hint => game.hands_free() && !p.hint.is_empty(),
             Shows::Corner => game.bag.is_none(),
-            Shows::Keys => game.bag.is_none() && game.settings.keys_listed,
+            Shows::Keys => game.bag.is_none() && p.chore.is_none() && game.settings.keys_listed,
             Shows::Bag => game.bag.is_some() && !game.paused,
             Shows::BagBox(i) => *i < boxes,
             Shows::News => p.news.1 > 0.0,
             Shows::Book => game.reads().is_some(),
             Shows::BookTab(i) => game.book.as_ref().is_some_and(|b| *i < b.book.tabs().len()),
             Shows::BookLine(i) => *i < lines,
+            Shows::BookMark(_) => game.reads().is_some_and(|b| b.book == Book::Notices) && !matches!(first, Some(Line::Empty(_))),
             Shows::BookDoes => does,
             Shows::BookSteps(i) => game.reads().is_some_and(|b| b.lines(p, &game.cart).get(b.top + *i).is_some_and(|l| b.steps(*l, p, &game.cart).is_some())),
             Shows::BookFewer(i) | Shows::BookMore(i) => game.reads().is_some_and(|b| b.lines(p, &game.cart).get(b.top + *i).is_some_and(|l| b.less_or_more(*l, p, &game.cart)[matches!(what, Shows::BookMore(_)) as usize])),
             Shows::Bell => game.settings.bell != Tips::Off && game.bag.is_none(),
-            Shows::BellCount => p.notices.unread > 0,
+            Shows::BellCount => p.notices.unread() > 0,
             Shows::Order(by) => game.reads().is_some_and(|b| b.offers(*by)),
             Shows::BagSorts => game.bag.is_some(),
             Shows::BagOrder(by) => game.bag.as_ref().is_some_and(|b| b.offers(*by)),
             Shows::BookSort => game.reads().is_some_and(|b| b.sorts()),
             Shows::BookSellAll => game.reads().is_some_and(|b| b.sells_all(p).is_some()),
-            Shows::Card => pot.is_some() && game.hands_free(),
+            Shows::Card => pot.is_some() && game.hands_free() && p.chore.is_none(),
             Shows::Food => pot.is_some_and(|x| x.fed.is_some()),
             Shows::Cure => pot.is_some_and(|x| x.plant.as_ref().is_some_and(|p| p.guard.is_some())),
             Shows::Wrong => pot.is_some_and(|x| !p.wrong_with(x).is_empty()),
@@ -487,7 +502,7 @@ fn show(
         colour.set_if_neq(BackgroundColor(if row.0 == game.row { CLAY } else { Color::NONE }));
     }
     for mut colour in &mut dot {
-        colour.set_if_neq(BackgroundColor(if game.bag.is_some() { Color::NONE } else if pot.is_some() || p.thing.is_some() || p.aim_shelf.is_some() || p.ghost.is_some_and(|g| g.fits) || p.shelf_ghost.is_some_and(|g| g.fits) { LEAF } else { CREAM }));
+        colour.set_if_neq(BackgroundColor(if game.bag.is_some() || p.chore.is_some() { Color::NONE } else if pot.is_some() || p.thing.is_some() || p.aim_shelf.is_some() || p.ghost.is_some_and(|g| g.fits) || p.shelf_ghost.is_some_and(|g| g.fits) { LEAF } else { CREAM }));
     }
 }
 
@@ -566,6 +581,6 @@ pub fn plugin(app: &mut App) {
         .init_resource::<bar::Pictures>()
         .add_systems(Startup, build)
         .add_systems(Update, (menu::point, books::point, books::scroll, bag::point, asks::point).before(Rules))
-        .add_systems(Update, (scale, write, fill, show, gild, menu::scroll, menu::arrange, menu::veil, books::light, shade, sleep, names, bar::show, bag::light, board::arrange, board::light, asks::light).after(Rules))
-        .add_systems(Update, (toasts::show, toasts::ring, fades::fade, report::show).after(Rules));
+        .add_systems(Update, (scale, write, fill, show, gild, menu::scroll, menu::arrange, menu::veil, books::light, books::mark, shade, sleep, names, bar::show, bag::light, board::arrange, board::light, asks::light).after(Rules))
+        .add_systems(Update, (toasts::show, toasts::ring, fades::fade, report::show, chore::show).after(Rules));
 }

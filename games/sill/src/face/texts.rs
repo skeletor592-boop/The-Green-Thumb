@@ -11,6 +11,7 @@ use crate::{
     game::{Company, Game, NAME_OF_GAME},
     house::called,
     keys::Do,
+    young::Gear,
     menu::{Page, Row, Why},
     plants::{PotKind, Species},
     play::{Tool, chevrons, bright, damp},
@@ -46,7 +47,7 @@ pub fn say(says: Says, g: &Game) -> String {
             let plant = pot.and_then(|x| x.plant.as_ref());
             let key = match plant {
                 Some(x) if x.dead => Do::Remove,
-                Some(x) if x.age >= 1.0 && x.species.def().harvest.is_some() && !pot.is_some_and(|pot| p.tool == Tool::Care && pot.takes_cure(Cure::ALL[p.cure_kind]).is_ok() || p.tool == Tool::Soil && pot.soggy()) => Do::Harvest,
+                Some(x) if x.age >= 1.0 && x.species.def().harvest.is_some() && !matches!(p.tool, Tool::Gear) && !pot.is_some_and(|pot| p.tool == Tool::Care && pot.takes_cure(Cure::ALL[p.cure_kind]).is_ok() || p.tool == Tool::Soil && pot.soggy()) => Do::Harvest,
                 _ if pot.is_some() || p.thing.is_some() || p.aim_shelf.is_some() && p.tool == Tool::Hands || p.tool == Tool::Water && p.aimed_system().is_some() || p.ghost.is_some_and(|x| x.fits) || p.shelf_ghost.is_some_and(|x| x.fits) => Do::Use,
                 _ => return p.hint.clone(),
             };
@@ -57,6 +58,9 @@ pub fn say(says: Says, g: &Game) -> String {
             let picking = if sick.can_pick() { format!(". OR PICK OFF SICK LEAVES: {}", g.prompt(Do::Harvest)) } else { String::new() };
             format!("{}: {}{picking}", sick.ail.def().name, sick.ail.def().fix)
         }
+        Says::Likes if p.has_dug() => format!("[{}]  PUT IT BACK", g.prompt(Do::Remove)),
+        Says::Likes if p.tool == Tool::Gear && pot.is_none() => Gear::ALL[p.gear_kind].about().into(),
+        Says::Likes if p.tool == Tool::Cuttings && p.carried.is_none() => if Species::ALL[p.cutting_kind].roots_in_water() { "ROOTS IN WATER OR IN DAMP SOIL" } else { "ROOTS IN DAMP SOIL ONLY" }.into(),
         Says::Likes if p.carried.as_ref().is_some_and(|c| c.pot.outgrown()) => "TOO LARGE FOR A POT NOW: PLANT IT IN A BED OR IN THE LAWN".into(),
         Says::Likes if p.tool == Tool::Seeds && p.carried.is_none() => {
             let s = Species::ALL[p.seed_kind].def();
@@ -71,12 +75,15 @@ pub fn say(says: Says, g: &Game) -> String {
         // What it stands in, a line for each soil. What was added has lines and colours of its own.
         Says::CardSoil => pot.map_or(String::new(), |x| {
             let all = match x.kind {
+                PotKind::RootingJar => vec!["WATER".into()],
+                PotKind::CultureJar => vec!["CLEAN JELLY WITH PLANT FOOD".into()],
                 PotKind::Cup => vec![p.aimed_system().map_or("WATER".into(), |s| format!("WATER, TANK {:.0}% FULL", s.tank * 100.0))],
                 _ if x.kind.rooted() => vec!["GARDEN SOIL".into()],
                 _ if x.soil <= 0.0 => vec!["EMPTY".into()],
                 _ if x.soil < 1.0 => x.mix.lines().into_iter().chain([format!("{:.0}% FULL", x.soil * 100.0)]).collect(),
                 _ => x.mix.lines(),
             };
+            let all: Vec<String> = all.into_iter().chain(p.is_moist(x).then(|| "IN THE GREENHOUSE: WARM AND MOIST".into())).collect();
             all.join("\n")
         }),
         Says::CardFood => pot.and_then(|x| x.fed).map_or("", |f| f.food.def().name).into(),
@@ -85,15 +92,19 @@ pub fn say(says: Says, g: &Game) -> String {
             Some(plant) if plant.dead => "WITHERED".into(),
             _ => x.mood(p.light_on(x)).into(),
         }),
-        Says::CardGrowth => pot.and_then(|x| x.plant.as_ref()).map_or("", |x| x.species.stage(x.age)).into(),
+        Says::CardGrowth => pot.and_then(|x| x.plant.as_ref()).map_or(String::new(), |x| x.young.filter(|_| !x.dead).map_or_else(|| x.species.stage(x.age).into(), |y| y.says(x.species))),
         Says::CardHealth => pot.and_then(|x| x.plant.as_ref()).map_or(String::new(), |x| format!("{:.0}%", x.health * 100.0)),
         Says::CardWater => pot.map_or("", |x| damp(x.wet)).into(),
         Says::CardLight => pot.map_or("", |x| bright(p.light_on(x))).into(),
         Says::CardWrong => pot.map_or(String::new(), |x| p.wrong_with(x).join("\n")),
+        Says::ChoreTitle | Says::ChoreScore | Says::ChoreSays => p.chore.as_ref().map_or(String::new(), |c| super::chore::says(says, c, &g.prompt(Do::Use), if g.pad { g.family.label(GamepadButton::East) } else { "ESC" })),
         Says::ToolName => {
             let left = |name: String, item: Item| if p.creative() { name } else { format!("{name} X{}", p.stock.count(item)) };
             match p.tool {
+                _ if p.has_dug() => format!("CARRYING THE {}", p.carried.as_ref().and_then(|c| c.pot.plant.as_ref()).map_or("PLANT", |x| x.species.def().name)),
                 _ if p.carried.is_some() => "CARRYING A POT".into(),
+                Tool::Gear => Gear::ALL[p.gear_kind].name().into(),
+                Tool::Cuttings => left(Item::Cutting(Species::ALL[p.cutting_kind]).name(), Item::Cutting(Species::ALL[p.cutting_kind])),
                 Tool::Pots => left(PotKind::ALL[p.pot_kind].def().name.into(), Item::Pot(PotKind::ALL[p.pot_kind])),
                 Tool::Seeds => left(format!("{} SEEDS", Species::ALL[p.seed_kind].def().name), Item::Seeds(Species::ALL[p.seed_kind])),
                 Tool::Food => left(Food::ALL[p.food_kind].def().name.into(), Item::Food(Food::ALL[p.food_kind])),
@@ -143,6 +154,7 @@ pub fn say(says: Says, g: &Game) -> String {
                 Some(Row::Toasts) => "WHAT COMES UP AT THE TOP RIGHT. URGENT IS WHAT CANNOT WAIT, LIKE A THIRSTY PLANT",
                 Some(Row::Bell) => "THE BELL AT THE TOP RIGHT, WITH HOW MANY NOTIFICATIONS YOU HAVE NOT READ. FADE AWAY SHOWS IT WHEN ONE COMES",
                 Some(Row::Tips) => "WHAT YOU CAN DO WITH THE THING BEFORE YOU, OVER THE BOXES AT THE BOTTOM",
+                Some(Row::Games) => "TRIMMING AND REMEDIES AS SMALL GAMES OF SKILL. OFF DOES THEM AT ONCE",
                 Some(Row::KeysListed) => "THE LIST OF KEYS AT THE LEFT SIDE OF THE SCREEN",
                 Some(Row::Clock) => "HOW THE TIME OF DAY IS TOLD",
                 Some(Row::Units) => "FOR SOIL, WATER AND SIZES",
@@ -168,7 +180,7 @@ pub fn say(says: Says, g: &Game) -> String {
             all.push((g.prompt(Do::Choose), "BAG"));
             // What is carried is turned with what goes along the boxes at other times.
             let along = if g.pad { format!("{} {}", g.prompt(Do::LastKind), g.prompt(Do::NextKind)) } else { "WHEEL".into() };
-            all.push((along, if p.carried.is_some() { "TURN THE POT" } else { "NEXT BOX" }));
+            all.push((along, if p.has_dug() { "TURN THE PLANT" } else if p.carried.is_some() { "TURN THE POT" } else { "NEXT BOX" }));
             if p.places() {
                 all.push((g.prompt(Do::Rotate), "ROTATE"));
             }
@@ -181,7 +193,7 @@ pub fn say(says: Says, g: &Game) -> String {
         }
         Says::BookLast => if g.pad { g.family.label(GamepadButton::LeftTrigger) } else { "Q" }.into(),
         Says::BookNext => if g.pad { g.family.label(GamepadButton::RightTrigger) } else { "E" }.into(),
-        Says::BellCount => p.notices.unread.to_string(),
+        Says::BellCount => p.notices.unread().to_string(),
         Says::BellKey => g.prompt(Do::Notices),
         Says::BagTitle => "BAG".into(),
         Says::BagMoney => format!("{}   {}", say(Says::Clock, g), p.purse()),
@@ -227,9 +239,10 @@ fn of_book(says: Says, g: &Game, b: &Reading) -> String {
     match says {
         Says::BookFind => b.search.says(search_key(g)),
         // (The page is said by its tab: with that beside it, the line would be too long for the clock.)
+        Says::BookTitle if b.book == Book::Notices && p.notices.unread() > 0 => format!("{}  {} NEW", b.book.title(), p.notices.unread()),
         Says::BookTitle => b.book.title().into(),
         Says::BookMoney => format!("{}   {}", say(Says::Clock, g), p.purse()),
-        Says::BookTab(i) => b.book.tabs().get(i).map_or(String::new(), |t| t.name(cart)),
+        Says::BookTab(i) => b.book.tabs().get(i).map_or(String::new(), |t| t.name(p, cart)),
         Says::BookLine(i) => line(i).0,
         Says::BookPrice(i) => line(i).1,
         Says::BookMore => {

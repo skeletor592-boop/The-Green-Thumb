@@ -5,12 +5,12 @@
 //! (`scene/things.rs` draws it there).
 
 use super::{CLAY, CREAM, LEAF, QUIET, Says, Shows, TROUGH, column, field, words};
-use crate::{books::{By, SHOWN}, game::{Click, Game}};
+use crate::{books::{Book, By, SHOWN}, game::{Click, Game}};
 use bevy::{prelude::*, ui::{FocusPolicy, RelativeCursorPosition}};
 use oz_shell::fit::DRAWN_FOR;
 
 /// Tabs there may be.
-pub const MOST_TABS: usize = 15;
+pub const MOST_TABS: usize = 16;
 /// Where the page is, in pixels of a window of the size it is drawn for.
 const LEFT: f32 = 140.0;
 const TOP: f32 = 40.0;
@@ -47,6 +47,9 @@ pub struct Presses(Click);
 pub struct ScrollTrack;
 #[derive(Component)]
 pub struct ScrollThumb;
+/// The dot before a notification, in the colour of what it is about: full while it is new, and only a ring once it was read.
+#[derive(Component)]
+pub struct Mark(usize);
 
 fn plate(left: f32, top: f32, wide: f32, high: f32) -> Node {
     Node { position_type: PositionType::Absolute, left: px(left - DRAWN_FOR.x / 2.0), top: px(top - DRAWN_FOR.y / 2.0), width: px(wide), height: px(high), padding: UiRect::axes(px(18.0), px(12.0)), border_radius: BorderRadius::all(px(10.0)), ..default() }
@@ -93,15 +96,18 @@ pub fn build(commands: &mut Commands) {
                         c.spawn((Shows::Order(by), Presses(Click::Sort(Some(by))), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BookSort(by), 13.0, CREAM));
                     }
                 });
-                let node = Node { padding: UiRect::axes(px(14.0), px(6.0)), margin: UiRect { left: px(10.0), bottom: px(6.0), ..default() }, align_self: AlignSelf::FlexStart, border_radius: BorderRadius::all(px(8.0)), ..default() };
-                c.spawn((Shows::BookSellAll, Presses(Click::SellAll), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BookSellAll, 15.0, CREAM));
                 // The lines, and beside them the bar that shows which of them are seen.
                 c.spawn(Node { width: Val::Percent(100.0), column_gap: px(6.0), ..default() }).with_children(|c| {
                     c.spawn(Node { flex_grow: 1.0, ..column(0.0) }).with_children(|c| {
                         for i in 0..SHOWN {
                             let line = between(Node { width: Val::Percent(100.0), height: px(LINE), padding: UiRect::axes(px(10.0), px(0.0)), border_radius: BorderRadius::all(px(7.0)), ..default() });
                             c.spawn((Shows::BookLine(i), Presses(Click::Line(i)), Interaction::None, FocusPolicy::Block, line, BackgroundColor(Color::NONE))).with_children(|c| {
-                                words(c, Says::BookLine(i), 16.0, CREAM);
+                                c.spawn(Node { align_items: AlignItems::Center, ..default() }).with_children(|c| {
+                                    const DOT: f32 = 11.0;
+                                    let dot = Node { width: px(DOT), height: px(DOT), margin: UiRect::right(px(10.0)), border: UiRect::all(px(2.0)), border_radius: BorderRadius::MAX, flex_shrink: 0.0, ..default() };
+                                    c.spawn((Shows::BookMark(i), Mark(i), dot, BackgroundColor(Color::NONE), BorderColor::all(Color::NONE)));
+                                    words(c, Says::BookLine(i), 16.0, CREAM);
+                                });
                                 c.spawn(Node { column_gap: px(12.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
                                     words(c, Says::BookPrice(i), 16.0, CREAM);
                                     c.spawn((Shows::BookSteps(i), Node { column_gap: px(4.0), align_items: AlignItems::Center, ..default() })).with_children(|c| {
@@ -112,6 +118,9 @@ pub fn build(commands: &mut Commands) {
                                 });
                             });
                         }
+                        // After the last of them, for what is done with all.
+                        let node = Node { padding: UiRect::axes(px(14.0), px(6.0)), margin: UiRect { left: px(10.0), top: px(6.0), ..default() }, align_self: AlignSelf::FlexStart, border_radius: BorderRadius::all(px(8.0)), ..default() };
+                        c.spawn((Shows::BookSellAll, Presses(Click::SellAll), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BookSellAll, 15.0, CREAM));
                     });
                     let track = Node { width: px(SCROLL), height: px(SHOWN as f32 * LINE), border_radius: BorderRadius::MAX, flex_shrink: 0.0, ..default() };
                     c.spawn((ScrollTrack, Interaction::None, RelativeCursorPosition::default(), FocusPolicy::Block, track, Visibility::Hidden, BackgroundColor(TROUGH))).with_children(|c| {
@@ -193,6 +202,19 @@ pub fn scroll(mut game: ResMut<Game>, mut tracks: Query<(&Interaction, &Relative
     }
 }
 
+/// Tells new notifications from those that were read.
+pub fn mark(game: Res<Game>, mut all: Query<(&Mark, &mut BackgroundColor, &mut BorderColor)>) {
+    let Some(book) = game.book.as_ref().filter(|b| b.book == Book::Notices) else { return };
+    let lines = book.lines(&game.play, &game.cart);
+    for (Mark(i), mut full, mut ring) in &mut all {
+        let Some(n) = book.notice(book.top + i, &game.play, &lines) else { continue };
+        let [_, r, g, b] = n.kind.colour().to_be_bytes();
+        let colour = Color::srgb_u8(r, g, b);
+        full.set_if_neq(BackgroundColor(if n.read { Color::NONE } else { colour }));
+        ring.set_if_neq(BorderColor::all(if n.read { colour.with_alpha(0.45) } else { colour }));
+    }
+}
+
 /// Lights up what is chosen, and what the pointer is on.
 pub fn light(game: Res<Game>, mut all: Query<(&Presses, &Interaction, &mut BackgroundColor)>, mut inks: Query<(&Says, &mut TextColor)>) {
     /// How much is seen of a button that has nothing to do yet.
@@ -230,7 +252,6 @@ pub fn light(game: Res<Game>, mut all: Query<(&Presses, &Interaction, &mut Backg
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::books::Book;
 
     #[test]
     fn everything_has_its_place_on_the_page() {

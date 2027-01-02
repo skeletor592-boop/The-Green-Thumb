@@ -1,10 +1,13 @@
 //! What the player puts up in the house and the yard: shelves to stand pots on, hooks to hang
-//! them from (`shelves/hooks.rs`), grow lights, shades (`shelves/shades.rs`), raised beds (`shelves/beds.rs`) and hydroponics (`shelves/hydro.rs`). Each is boxes along the axes, so that they are in the way, and hold pots, as the furniture
+//! them from (`shelves/hooks.rs`), grow lights, shades (`shelves/shades.rs`), raised beds (`shelves/beds.rs`) and hydroponics (`shelves/hydro.rs`),
+//! the greenhouse (`shelves/glass.rs`) and shelves for the yard (`shelves/outdoors.rs`). Each is boxes along the axes, so that they are in the way, and hold pots, as the furniture
 //! of the house does.
 
 mod beds;
+mod glass;
 mod hooks;
 mod hydro;
+mod outdoors;
 mod shades;
 
 pub use beds::{Bed, Make, Rise, Span};
@@ -69,6 +72,21 @@ pub enum ShelfKind {
     LongRail,
     Lattice,
     Tree,
+    /// For the yard.
+    CedarStairs,
+    PottingBench,
+    GardenIron,
+    GardenBench,
+    BlockShelf,
+    /// The greenhouse, piece by piece.
+    GlassBay,
+    GlassSide,
+    GlassOpen,
+    GlassEnd,
+    GlassDoor,
+    GlassBench,
+    /// Where cuttings root, warm and moist.
+    Propagator,
     /// A raised bed.
     Bed(Bed),
 }
@@ -85,6 +103,8 @@ pub enum Family {
     Hydro,
     /// Against too much sun.
     Shades,
+    /// The greenhouse, and what belongs in it.
+    Glass,
 }
 
 impl Family {
@@ -96,6 +116,7 @@ impl Family {
             Family::Beds => "RAISED BEDS",
             Family::Hydro => "HYDROPONICS",
             Family::Shades => "SHADES",
+            Family::Glass => "GREENHOUSE",
         }
     }
 }
@@ -155,7 +176,7 @@ const SAGE: u32 = 0x8fa58a;
 
 impl ShelfKind {
     /// (Their order goes over the wire. New ones go last.)
-    const PLAIN: [ShelfKind; 53] = [
+    const PLAIN: [ShelfKind; 65] = [
         ShelfKind::SmallWall, ShelfKind::LongWall, ShelfKind::Stand, ShelfKind::Bench, ShelfKind::Steps, ShelfKind::Rack, ShelfKind::Tall,
         ShelfKind::LampStrip, ShelfKind::LampStand, ShelfKind::LampBar,
         ShelfKind::Ledge, ShelfKind::Cubes, ShelfKind::PlantWall, ShelfKind::SideTable, ShelfKind::TallStand, ShelfKind::Console, ShelfKind::Ladder, ShelfKind::Trolley,
@@ -164,10 +185,12 @@ impl ShelfKind {
         ShelfKind::Parasol, ShelfKind::ShadeFrame, ShelfKind::ShadeSail, ShelfKind::Blind, ShelfKind::WideBlind,
         ShelfKind::SideSteps, ShelfKind::LongSideSteps, ShelfKind::WallSteps, ShelfKind::Corner, ShelfKind::Pyramid, ShelfKind::GardenTable, ShelfKind::BedHoop, ShelfKind::LongBedHoop, ShelfKind::FlowerShade, ShelfKind::SmallParasol, ShelfKind::Pergola, ShelfKind::SmallBlind,
         ShelfKind::CeilingHook, ShelfKind::WallHook, ShelfKind::Rail, ShelfKind::LongArm, ShelfKind::Twin, ShelfKind::LongRail, ShelfKind::Lattice, ShelfKind::Tree,
+        ShelfKind::CedarStairs, ShelfKind::PottingBench, ShelfKind::GardenIron, ShelfKind::GardenBench, ShelfKind::BlockShelf,
+        ShelfKind::GlassBay, ShelfKind::GlassSide, ShelfKind::GlassOpen, ShelfKind::GlassEnd, ShelfKind::GlassDoor, ShelfKind::GlassBench, ShelfKind::Propagator,
     ];
     /// All of them, and every raised bed after that.
-    pub const ALL: [ShelfKind; 85] = {
-        let mut all = [ShelfKind::SmallWall; 85];
+    pub const ALL: [ShelfKind; 97] = {
+        let mut all = [ShelfKind::SmallWall; 97];
         let mut i = 0;
         while i < all.len() {
             all[i] = if i < Self::PLAIN.len() { Self::PLAIN[i] } else { ShelfKind::Bed(Bed::ALL[i - Self::PLAIN.len()]) };
@@ -206,6 +229,8 @@ impl ShelfKind {
             ShelfKind::Tree => const { &ShelfDef { id: "coatstand", name: "HANGING STAND", about: "STANDS ON THE FLOOR WITH TWO HANGING POTS: NO CEILING NEEDED", size: v(0.86, 1.95, 0.4), family: Family::Hooks, mount: Mount::Floor, price: 26, glow: None, sites: &[], tank: 0.0 } },
             ShelfKind::Bed(bed) => bed.def(),
             ShelfKind::Parasol | ShelfKind::ShadeFrame | ShelfKind::ShadeSail | ShelfKind::Blind | ShelfKind::WideBlind | ShelfKind::BedHoop | ShelfKind::LongBedHoop | ShelfKind::FlowerShade | ShelfKind::SmallParasol | ShelfKind::Pergola | ShelfKind::SmallBlind => self.shade_def(),
+            ShelfKind::CedarStairs | ShelfKind::PottingBench | ShelfKind::GardenIron | ShelfKind::GardenBench | ShelfKind::BlockShelf => self.yard_def(),
+            ShelfKind::GlassBay | ShelfKind::GlassSide | ShelfKind::GlassOpen | ShelfKind::GlassEnd | ShelfKind::GlassDoor | ShelfKind::GlassBench | ShelfKind::Propagator => self.glass_def(),
             ShelfKind::LampBar => const { &ShelfDef { id: "bar", name: "GROW LIGHT BAR", about: "HANGS FROM THE CEILING, OVER A WHOLE TABLE", size: v(1.1, 0.72, 0.18), family: Family::Lights, mount: Mount::Ceiling, price: 42, glow: Some(Glow { at: v(0.0, -0.73, 0.09), reach: 2.4 }), sites: &[], tank: 0.0 } },
             ShelfKind::Ledge => const { &ShelfDef { id: "ledge", name: "FLOATING LEDGE", about: "A WHITE BOARD WITH NOTHING UNDER IT, FOR THREE SMALL POTS", size: v(0.9, 0.05, 0.2), family: Family::Shelves, mount: Mount::Wall, price: 11, glow: None, sites: &[], tank: 0.0 } },
             ShelfKind::Cubes => const { &ShelfDef { id: "cubes", name: "CUBE SHELF", about: "TWO OPEN BOXES ON A WALL: POTS STAND IN THEM AND ON TOP", size: v(0.8, 0.4, 0.26), family: Family::Shelves, mount: Mount::Wall, price: 22, glow: None, sites: &[], tank: 0.0 } },
@@ -478,6 +503,8 @@ impl ShelfKind {
             ShelfKind::CeilingHook | ShelfKind::WallHook | ShelfKind::Rail | ShelfKind::LongArm | ShelfKind::Twin | ShelfKind::LongRail | ShelfKind::Lattice | ShelfKind::Tree => self.hook_boxes(&mut out),
             ShelfKind::Bed(bed) => bed.boxes(&mut out),
             ShelfKind::Parasol | ShelfKind::ShadeFrame | ShelfKind::ShadeSail | ShelfKind::Blind | ShelfKind::WideBlind | ShelfKind::BedHoop | ShelfKind::LongBedHoop | ShelfKind::FlowerShade | ShelfKind::SmallParasol | ShelfKind::Pergola | ShelfKind::SmallBlind => self.poles(&mut out),
+            ShelfKind::CedarStairs | ShelfKind::PottingBench | ShelfKind::GardenIron | ShelfKind::GardenBench | ShelfKind::BlockShelf => self.yard_boxes(&mut out),
+            ShelfKind::GlassBay | ShelfKind::GlassSide | ShelfKind::GlassOpen | ShelfKind::GlassEnd | ShelfKind::GlassDoor | ShelfKind::GlassBench | ShelfKind::Propagator => self.panes(&mut out),
         }
         out
     }
@@ -567,6 +594,8 @@ impl ShelfKind {
             ShelfKind::LongArm => of(Look::Metal, &|s| { s.tube(&crate::shape::curve(&[v(0.0, -0.31, 0.012), v(0.0, -0.18, 0.14), v(0.0, -0.05, 0.22), v(0.0, -0.012, 0.36)], 6), 8, None, |_| 0.006, |_| hex(BRASS)); }),
             ShelfKind::Bed(bed) => bed.adorn(&mut of),
             ShelfKind::Parasol | ShelfKind::ShadeFrame | ShelfKind::ShadeSail | ShelfKind::BedHoop | ShelfKind::LongBedHoop | ShelfKind::FlowerShade | ShelfKind::SmallParasol | ShelfKind::Pergola => self.cloth(&mut of),
+            ShelfKind::CedarStairs | ShelfKind::PottingBench | ShelfKind::GardenIron | ShelfKind::GardenBench | ShelfKind::BlockShelf => self.ironwork(&mut of),
+            ShelfKind::GlassBay | ShelfKind::GlassSide | ShelfKind::GlassOpen | ShelfKind::GlassEnd | ShelfKind::GlassDoor | ShelfKind::GlassBench | ShelfKind::Propagator => self.glazing(&mut of),
             _ => {}
         }
     }

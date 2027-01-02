@@ -372,11 +372,7 @@ impl House {
             }
         }
         y.solids.push((v(-0.8, LOW, 1.9), v(-0.26, LOW + 0.9, 3.95)));
-        // Pines: a few within the fence, and woods around it.
-        for (i, (x, z, tall)) in [(-4.6, -3.6, 9.5), (13.4, -3.2, 10.5), (13.9, 4.2, 7.5), (-3.2, 15.2, 6.5)].into_iter().enumerate() {
-            pine(&mut y.pile, v(x, LOW, z), tall, 40 + i as u32, 13);
-            y.solids.push((v(x - 0.18, LOW, z - 0.18), v(x + 0.18, tall, z + 0.18)));
-        }
+        // (Within the fence there are only the trees that somebody plants.)
         woods(&mut y.pile);
         for at in [Vec2::new(2.45, 9.1), Vec2::new(4.35, 9.1), Vec2::new(4.1, 12.6), Vec2::new(7.6, 12.6)] {
             y.lantern(at);
@@ -502,7 +498,7 @@ fn woods(pile: &mut Pile) {
         let p = middle + Vec2::new(a.cos(), a.sin()) * far;
         let (tall, out) = (6.0 + dice.roll() * 6.5, beyond(p));
         let view = p.y > 14.0 && (p.x - LAKE.x).abs() < 6.0 + (p.y - 14.0) * 0.42;
-        if out < 2.4 || view || p.distance(LAKE) < LAKE_WIDE * 1.2 {
+        if out < 3.2 || view || p.distance(LAKE) < LAKE_WIDE * 1.2 {
             continue;
         }
         pine(pile, v(p.x, height(p), p.y), tall, 100 + i, if out < 9.0 { 11 } else { 7 });

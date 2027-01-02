@@ -489,3 +489,43 @@ fn what_is_carried_is_in_one_place_only() {
     t.wait(20);
     assert!(t.guests.iter().all(|g| g.1.pot(id).is_some_and(|p| p.at.distance(at) < 0.6)));
 }
+
+/// A plant is dug up in the host's house, carried about and planted again: everybody sees the same, and if the guest
+/// goes away with it in their hands it is where it was.
+#[test]
+fn a_guest_moves_a_plant_with_the_shovel() {
+    use crate::{plants::{PotKind, Species}, play::Plant, young::Gear};
+    let mut t = Table::new(2);
+    let at = Vec3::new(10.6, 0.62, 0.5);
+    t.host.pots.clear();
+    for (i, grows) in [true, false].into_iter().enumerate() {
+        let mut pot = t.host.fresh(PotKind::Terracotta, at + Vec3::X * 0.4 * i as f32);
+        (pot.soil, pot.wet) = (if grows { 1.0 } else { 0.0 }, 0.7);
+        pot.plant = grows.then(|| Plant::new(Species::Mint, 1.0, 5));
+        t.host.stand(pot, t.house, t.light);
+    }
+    t.wait(40);
+    let (from, to) = (t.host.pots[0].clone(), t.host.pots[1].clone());
+    let looks = |t: &mut Table, at: Vec3| look_from(&mut t.guests[0].1, at + Vec3::new(0.0, 0.0, 1.0), at + Vec3::Y * 0.05);
+    looks(&mut t, from.at);
+    t.does(0, Wish { pick: Some(Pick { tool: Tool::Gear, kind: Some(crate::young::Gear::ALL.iter().position(|g| *g == Gear::Shovel).expect("one")) }), ..Default::default() }, 2);
+    t.does(0, hold(), 1);
+    assert!(t.guests[0].1.has_dug(), "{}", t.guests[0].1.hint);
+    t.wait(40);
+    assert!(t.guests[0].1.has_dug() && t.host.held_by(1).is_some_and(|p| p.kind == PotKind::Ball));
+    assert!(t.guests[1].1.others.iter().any(|o| o.holds.as_ref().is_some_and(|p| p.kind == PotKind::Ball)), "the other guest sees it");
+    looks(&mut t, to.at);
+    t.does(0, Wish::default(), 2);
+    t.does(0, hold(), 1);
+    t.wait(40);
+    t.same();
+    assert!(t.host.pot(to.id).is_some_and(|p| p.plant.is_some() && p.soil >= 0.6) && t.host.pot(from.id).is_some_and(|p| p.plant.is_none() && p.soil == 0.0));
+    // Once more, and then the guest is gone.
+    looks(&mut t, to.at);
+    t.does(0, Wish::default(), 2);
+    t.does(0, hold(), 1);
+    t.wait(40);
+    assert!(t.host.held_by(1).is_some(), "{} {:?}", t.guests[0].1.hint, t.guests[0].1.aim);
+    t.host.put_back(1, t.house, t.light);
+    assert!(t.host.pot(to.id).is_some_and(|p| p.plant.is_some()));
+}

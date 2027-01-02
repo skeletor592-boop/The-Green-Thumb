@@ -10,6 +10,7 @@ use crate::{
     shelves::ShelfKind,
     soils::Earth,
     stock::{self, Item},
+    young::Gear,
 };
 
 /// How many boxes there are.
@@ -94,6 +95,8 @@ impl Play {
             Tool::Seeds => Item::Seeds(Species::ALL[kind(self.seed_kind, Species::ALL.len())]),
             Tool::Food => Item::Food(Food::ALL[kind(self.food_kind, Food::ALL.len())]),
             Tool::Care => Item::Cure(Cure::ALL[kind(self.cure_kind, Cure::ALL.len())]),
+            Tool::Gear => Item::Gear(Gear::ALL[kind(self.gear_kind, Gear::ALL.len())]),
+            Tool::Cuttings => Item::Cutting(Species::ALL[kind(self.cutting_kind, Species::ALL.len())]),
             Tool::Shelves => Item::Shelf(ShelfKind::ALL[kind(self.shelf_kind, ShelfKind::ALL.len())]),
         })
     }
@@ -128,6 +131,14 @@ impl Play {
             Some(Item::Cure(c)) => {
                 self.cure_kind = at(&Cure::ALL, c);
                 Tool::Care
+            }
+            Some(Item::Gear(g)) => {
+                self.gear_kind = at(&Gear::ALL, g);
+                Tool::Gear
+            }
+            Some(Item::Cutting(s)) => {
+                self.cutting_kind = at(&Species::ALL, s);
+                Tool::Cuttings
             }
             Some(Item::Shelf(k)) => {
                 self.shelf_kind = at(&ShelfKind::ALL, k);

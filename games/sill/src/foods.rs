@@ -13,6 +13,8 @@ pub enum Food {
     Pellets,
     Seaweed,
     Castings,
+    /// For cuttings alone.
+    Rooting,
 }
 
 /// What it comes in.
@@ -49,7 +51,7 @@ pub struct FoodDef {
 
 impl Food {
     /// (Their order goes over the wire. New ones go last.)
-    pub const ALL: [Food; 5] = [Food::Plain, Food::Bloom, Food::Pellets, Food::Seaweed, Food::Castings];
+    pub const ALL: [Food; 6] = [Food::Plain, Food::Bloom, Food::Pellets, Food::Seaweed, Food::Castings, Food::Rooting];
 
     pub fn def(self) -> &'static FoodDef {
         match self {
@@ -57,6 +59,7 @@ impl Food {
             Food::Bloom => &FoodDef { id: "bloom", name: "BLOOM BOOSTER", about: "HARVESTS ARE TWICE AS LARGE, FOR 4 DAYS", more: "FOR FLOWERS AND FRUIT: WHATEVER IS PICKED WHILE IT WORKS IS TWICE AS MUCH.", price: 5, days: 4.0, feeds: 1.0, heals: 0.0, dries: 1.0, picks: 2, package: Package::Bottle, colour: 0xc2477f, label: 0xffe9a8 },
             Food::Pellets => &FoodDef { id: "pellets", name: "SLOW PELLETS", about: "GROWS A FIFTH FASTER, FOR 12 DAYS", more: "MELT INTO THE SOIL BIT BY BIT: A PLANT GROWS A FIFTH FASTER FOR A LONG TIME.", price: 6, days: MOST_DAYS, feeds: 1.2, heals: 0.0, dries: 1.0, picks: 1, package: Package::Carton, colour: 0xe0a13a, label: 0x3d5a80 },
             Food::Seaweed => &FoodDef { id: "seaweed", name: "SEAWEED TONIC", about: "MAKES A SICK PLANT WELL, FOR 3 DAYS", more: "FOR PLANTS THAT HAVE SUFFERED: THEY GET WELL MORE THAN TWICE AS FAST.", price: 4, days: 3.0, feeds: 1.0, heals: 0.6, dries: 1.0, picks: 1, package: Package::Bottle, colour: 0x2b6f78, label: 0xd6ecdf },
+            Food::Rooting => &FoodDef { id: "rooting", name: "ROOTING POWDER", about: "CUTTINGS GET ROOTS TWICE AS FAST", more: "FOR CUTTINGS ONLY: THEY GET THEIR ROOTS IN HALF THE TIME.", price: 4, days: 6.0, feeds: 1.0, heals: 0.0, dries: 1.0, picks: 1, package: Package::Bottle, colour: 0xf2efe6, label: 0xb06a9c },
             Food::Castings => &FoodDef { id: "castings", name: "WORM CASTINGS", about: "GROWS FASTER AND STAYS DAMP, FOR 6 DAYS", more: "GENTLE AND RICH: A PLANT GROWS A SIXTH FASTER, AND ITS SOIL DRIES MORE SLOWLY.", price: 5, days: 6.0, feeds: 1.17, heals: 0.0, dries: 0.7, picks: 1, package: Package::Carton, colour: 0x7a5236, label: 0xe9dcc0 },
         }
     }

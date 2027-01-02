@@ -1,6 +1,7 @@
 //! What is said between the host and the guests, as bytes. Small, and never trusted when read.
 
 use super::{Act, Busy, Hears, Person, Says, World};
+use crate::young::{Stage, Young};
 use crate::{
     ails::{self, Ail, Cure, Guard, Sick},
     foods::{Fed, Food, MOST_DAYS},
@@ -75,7 +76,12 @@ impl Pen {
         match p.guard {
             None => self.u8(NONE),
             Some(g) => self.u8(place(&Cure::ALL, &g.cure)).share(g.left, ails::MOST_DAYS),
-        }
+        };
+        match p.young {
+            None => self.u8(NONE),
+            Some(y) => self.u8(place(&Stage::ALL, &y.stage)).share(y.far, 1.0).u8(y.left),
+        };
+        self.share(p.over, 1.0)
     }
     fn pot(&mut self, p: &Pot) -> &mut Self {
         self.u32(p.id).u8(p.kind.number()).at(p.at).share(p.turn, TAU).share(p.soil, 1.0);
@@ -102,7 +108,7 @@ impl Pen {
         self
     }
     fn item(&mut self, item: Item) -> &mut Self {
-        self.u16(Item::all().position(|i| i == item).unwrap_or(0) as u16)
+        self.u16(Item::known().position(|i| i == item).unwrap_or(0) as u16)
     }
     fn list(&mut self, list: &List) -> &mut Self {
         self.u8(list.len().min(255) as u8);
@@ -123,7 +129,7 @@ impl Pen {
         for x in s.soils {
             self.f32(x);
         }
-        for n in s.seeds.iter().chain(&s.cans).chain(&s.pots).chain(&s.shelves).chain(&s.foods).chain(&s.cures).chain(&s.goods) {
+        for n in s.seeds.iter().chain(&s.cans).chain(&s.pots).chain(&s.shelves).chain(&s.foods).chain(&s.cures).chain(&s.cuttings).chain(&s.goods) {
             self.u16(*n);
         }
         self
@@ -240,6 +246,11 @@ impl Reader<'_> {
         };
         let mut plant = Plant::told_of(species, age, health, leggy, seed, dead);
         (plant.sick, plant.guard) = (sick, guard);
+        plant.young = match self.u8()? {
+            NONE => None,
+            n => Young { stage: Stage::ALL.get(n as usize).copied()?, far: self.share(1.0)?, left: self.u8()? }.sane(),
+        };
+        plant.over = self.share(1.0)?;
         Some(plant)
     }
     fn mix(&mut self) -> Option<Mix> {
@@ -271,7 +282,7 @@ impl Reader<'_> {
         Some(outfit)
     }
     fn item(&mut self) -> Option<Item> {
-        Item::all().nth(self.u16()? as usize)
+        Item::known().nth(self.u16()? as usize)
     }
     fn list(&mut self) -> Option<List> {
         (0..self.u8()?).map(|_| Some((self.item()?, self.u8()?))).collect()
@@ -289,7 +300,7 @@ impl Reader<'_> {
         for x in &mut s.soils {
             *x = self.f32()?;
         }
-        for n in s.seeds.iter_mut().chain(&mut s.cans).chain(&mut s.pots).chain(&mut s.shelves).chain(&mut s.foods).chain(&mut s.cures).chain(&mut s.goods) {
+        for n in s.seeds.iter_mut().chain(&mut s.cans).chain(&mut s.pots).chain(&mut s.shelves).chain(&mut s.foods).chain(&mut s.cures).chain(&mut s.cuttings).chain(&mut s.goods) {
             *n = self.u16()?;
         }
         Some(s.sane())
@@ -354,13 +365,20 @@ impl Reader<'_> {
             15 => Act::Sell { id: self.u32()? },
             16 => Act::SellGoods(self.one(&Species::ALL)?),
             17 => Act::Feed { id: self.u32()?, food: self.one(&Food::ALL)? },
-            18 => Act::Treat { id: self.u32()?, cure: self.one(&Cure::ALL)? },
+            18 => Act::Treat { id: self.u32()?, cure: self.one(&Cure::ALL)?, well: self.share(1.0)? },
             19 => Act::Prune { id: self.u32()? },
             20 => Act::BuyHome(self.one(&Site::ALL)?),
             21 => Act::BuySprinklers(self.one(&Site::ALL)?),
             22 => Act::Sprinklers(self.one(&Site::ALL)?, self.yes()?),
             23 => Act::Root { id: self.u32()?, at: self.at()? },
             26 => Act::Renew { id: self.u32()?, earth: self.one(&Earth::ALL)? },
+            27 => Act::Cut { id: self.u32()? },
+            28 => Act::Stick { id: self.u32()?, species: self.one(&Species::ALL)?, seed: self.u32()? },
+            29 => Act::Trim { id: self.u32()?, clean: self.u8()? },
+            30 => Act::Dig { id: self.u32()?, ball: self.u32()? },
+            31 => Act::PlantIn { id: self.u32()?, to: self.u32()? },
+            32 => Act::PlantOut { id: self.u32()?, at: self.at()? },
+            33 => Act::PutBack { id: self.u32()?, home: self.u32()? },
             24 => Act::Sleep { at: self.at()? },
             _ => return None,
         })
@@ -398,7 +416,14 @@ impl Says {
                         Act::Open { id } => p.u8(14).u32(*id),
                         Act::Sell { id } => p.u8(15).u32(*id),
                         Act::Feed { id, food } => p.u8(17).u32(*id).u8(place(&Food::ALL, food)),
-                        Act::Treat { id, cure } => p.u8(18).u32(*id).u8(place(&Cure::ALL, cure)),
+                        Act::Treat { id, cure, well } => p.u8(18).u32(*id).u8(place(&Cure::ALL, cure)).share(*well, 1.0),
+                        Act::Cut { id } => p.u8(27).u32(*id),
+                        Act::Stick { id, species, seed } => p.u8(28).u32(*id).u8(place(&Species::ALL, species)).u32(*seed),
+                        Act::Trim { id, clean } => p.u8(29).u32(*id).u8(*clean),
+                        Act::Dig { id, ball } => p.u8(30).u32(*id).u32(*ball),
+                        Act::PlantIn { id, to } => p.u8(31).u32(*id).u32(*to),
+                        Act::PlantOut { id, at } => p.u8(32).u32(*id).at(*at),
+                        Act::PutBack { id, home } => p.u8(33).u32(*id).u32(*home),
                         Act::Prune { id } => p.u8(19).u32(*id),
                         Act::BuyHome(site) => p.u8(20).u8(place(&Site::ALL, site)),
                         Act::BuySprinklers(site) => p.u8(21).u8(place(&Site::ALL, site)),

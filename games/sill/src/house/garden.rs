@@ -36,7 +36,7 @@ const LONG: [(Site, Make, &[(f32, f32)], u8); 15] = [
 /// Small ones beside the path to the gate: the middles of their backs.
 const SQUARE: [(f32, f32); 6] = [(12.2, -2.9), (12.2, -4.7), (12.2, -6.5), (16.3, -2.9), (16.3, -4.7), (16.3, -6.5)];
 
-/// Round ones for trees and shrubs, by the old trees: their middles.
+/// Round ones for trees and shrubs: their middles.
 const ROUND: [(Site, &[(f32, f32)]); 3] = [
     (Site::House, &[(-2.9, 18.8), (16.5, 18.8), (-4.9, 5.8), (1.9, -6.0), (23.2, 4.9)]),
     (Site::Cabin, &[(-2.6, -3.6), (11.4, -3.2), (13.4, 6.4), (-1.2, 14.8)]),

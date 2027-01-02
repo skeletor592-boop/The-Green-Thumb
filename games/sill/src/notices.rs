@@ -20,10 +20,14 @@ pub enum Kind {
     Story,
     /// Too much of it, or too little.
     Light,
+    /// A plant has grown out of its shape, and wants the shears.
+    Overgrown,
+    /// A cutting has roots, or plants in a jar are ready for soil.
+    Rooted,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 12] = [Kind::Thirst, Kind::Sick, Kind::Dead, Kind::Grown, Kind::Well, Kind::Money, Kind::Parcel, Kind::People, Kind::House, Kind::Sleep, Kind::Story, Kind::Light];
+    pub const ALL: [Kind; 14] = [Kind::Thirst, Kind::Sick, Kind::Dead, Kind::Grown, Kind::Well, Kind::Money, Kind::Parcel, Kind::People, Kind::House, Kind::Sleep, Kind::Story, Kind::Light, Kind::Overgrown, Kind::Rooted];
 
     /// In a word. A save calls it that too: never change one.
     pub fn name(self) -> &'static str {
@@ -40,6 +44,8 @@ impl Kind {
             Kind::Sleep => "BEDTIME",
             Kind::Story => "STORY",
             Kind::Light => "LIGHT",
+            Kind::Overgrown => "OVERGROWN",
+            Kind::Rooted => "NEW PLANTS",
         }
     }
 
@@ -56,6 +62,8 @@ impl Kind {
             Kind::Sleep => 0x9aa8f0,
             Kind::Story => 0xf2b47a,
             Kind::Light => 0xf4dc5a,
+            Kind::Overgrown => 0xb8d84a,
+            Kind::Rooted => 0x8fe0b4,
         }
     }
 
@@ -66,7 +74,7 @@ impl Kind {
 
     /// Whether the list shows it among the plants.
     pub fn of_plants(self) -> bool {
-        matches!(self, Kind::Thirst | Kind::Light | Kind::Sick | Kind::Dead | Kind::Grown | Kind::Well)
+        matches!(self, Kind::Thirst | Kind::Light | Kind::Sick | Kind::Dead | Kind::Grown | Kind::Well | Kind::Overgrown | Kind::Rooted)
     }
 
     /// What is said of several at once, rather than one line for each.
@@ -77,6 +85,7 @@ impl Kind {
             Kind::Sick => format!("{many} PLANTS ARE SICK"),
             Kind::Dead => format!("{many} PLANTS HAVE DIED"),
             Kind::Grown => format!("{many} PLANTS ARE FULLY GROWN"),
+            Kind::Overgrown => format!("{many} PLANTS ARE OVERGROWN"),
             _ => return None,
         })
     }
@@ -109,6 +118,8 @@ pub struct Notice {
     pub text: String,
     /// The day, and the part of it, when it happened.
     pub time: f32,
+    /// Somebody has looked at it in the list.
+    pub read: bool,
 }
 
 /// One at the side of the screen.
@@ -126,6 +137,9 @@ pub struct Toast {
 /// How many the list keeps, and how many are at the side of the screen at once.
 pub const KEPT: usize = 40;
 pub const AT_ONCE: usize = 4;
+/// What their lines in a save begin with. (Saves from before only know the first: all of theirs were read.)
+const READ: &str = "notice";
+const UNREAD: &str = "news";
 /// Letters of one.
 const LETTERS: usize = 90;
 /// Seconds one stays, and more if something suffers.
@@ -148,15 +162,15 @@ pub struct Notices {
     pub list: Vec<Notice>,
     /// The oldest first.
     pub toasts: Vec<Toast>,
-    /// How many came since the list was read.
-    pub unread: usize,
+    /// How many there ever were, to tell when there is a new one.
+    pub came: u32,
 }
 
 impl Notices {
     pub fn add(&mut self, kind: Kind, text: &str, time: f32) {
-        self.list.insert(0, Notice { kind, text: text.into(), time });
+        self.list.insert(0, Notice { kind, text: text.into(), time, read: false });
         self.list.truncate(KEPT);
-        self.unread = (self.unread + 1).min(KEPT);
+        self.came = self.came.wrapping_add(1);
         let stays = if kind.urgent() { URGENT_STAYS } else { STAYS };
         // One that is still there stands for this one as well.
         if let Some(t) = self.toasts.iter_mut().find(|t| t.kind == kind && t.left > GOES && (t.text == text || kind.together(2).is_some())) {
@@ -181,25 +195,38 @@ impl Notices {
         self.toasts.retain(|t| t.left > 0.0);
     }
 
-    pub fn read(&mut self) {
-        self.unread = 0;
+    /// How many were not read yet.
+    pub fn unread(&self) -> usize {
+        self.list.iter().filter(|n| !n.read).count()
+    }
+
+    /// The list is opened: what is at the side of the screen stands in it as well.
+    pub fn opened(&mut self) {
         self.toasts.clear();
+    }
+
+    pub fn read_all(&mut self) {
+        self.list.iter_mut().for_each(|n| n.read = true);
     }
 
     /// Lines for a save, the oldest first.
     pub fn save(&self) -> String {
-        self.list.iter().rev().map(|n| format!("notice={},{},{}\n", n.kind.name(), n.time, n.text)).collect()
+        self.list.iter().rev().map(|n| format!("{}={},{},{}\n", if n.read { READ } else { UNREAD }, n.kind.name(), n.time, n.text)).collect()
     }
 
-    /// One of those lines again, which nobody has to be told of any more.
-    pub fn load(&mut self, line: &str) {
+    /// One of those lines again. False if it is a line about something else.
+    pub fn load(&mut self, key: &str, line: &str) -> bool {
+        if ![READ, UNREAD].contains(&key) {
+            return false;
+        }
         let mut parts = line.splitn(3, ',');
         let kind = parts.next().and_then(|name| Kind::ALL.into_iter().find(|k| k.name() == name));
         let time = parts.next().and_then(|t| t.parse::<f32>().ok()).filter(|t| t.is_finite());
         if let (Some(kind), Some(time), Some(text)) = (kind, time, parts.next()) {
-            self.list.insert(0, Notice { kind, text: files::tidy(text, LETTERS), time });
+            self.list.insert(0, Notice { kind, text: files::tidy(text, LETTERS), time, read: key == READ });
             self.list.truncate(KEPT);
         }
+        true
     }
 }
 
@@ -215,11 +242,13 @@ mod tests {
         }
         n.add(Kind::Money, "WATER BILL: $2", 2.0);
         assert_eq!(n.toasts.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["3 PLANTS NEED WATER", "WATER BILL: $2"]);
-        assert_eq!((n.list.len(), n.unread, n.list[0].kind), (4, 4, Kind::Money));
+        assert_eq!((n.list.len(), n.unread(), n.list[0].kind), (4, 4, Kind::Money));
         n.pass(STAYS + 0.1);
         assert_eq!(n.toasts.len(), 1, "what suffers stays longer");
-        n.read();
-        assert!(n.toasts.is_empty() && n.unread == 0 && n.list.len() == 4);
+        n.opened();
+        assert!(n.toasts.is_empty() && n.unread() == 4, "opening the list is not reading all of it");
+        n.read_all();
+        assert!(n.unread() == 0 && n.list.len() == 4);
     }
 
     #[test]
@@ -228,7 +257,7 @@ mod tests {
         for i in 0..100 {
             n.add(Kind::House, &format!("{i}"), i as f32);
         }
-        assert_eq!((n.list.len(), n.toasts.len(), n.unread), (KEPT, AT_ONCE, KEPT));
+        assert_eq!((n.list.len(), n.toasts.len(), n.unread()), (KEPT, AT_ONCE, KEPT));
         assert_eq!(n.list[0].text, "99");
     }
 
@@ -237,13 +266,15 @@ mod tests {
         let mut n = Notices::default();
         n.add(Kind::Sick, "APHIDS ON THE ROSE, IN THE YARD", 3.25);
         n.add(Kind::Parcel, "A PARCEL IS AT THE FRONT DOOR", 3.5);
+        n.list[1].read = true;
         let mut again = Notices::default();
-        n.save().lines().for_each(|l| again.load(l.split_once('=').expect("a line").1));
-        assert_eq!((again.list, again.unread), (n.list.clone(), 0));
+        assert!(n.save().lines().all(|l| { let (key, line) = l.split_once('=').expect("a line"); again.load(key, line) }));
+        assert_eq!((again.unread(), again.list), (1, n.list.clone()));
         again = Notices::default();
         for odd in ["", "SICK PLANT", "WHAT,1,X", "MONEY,NAN,X"] {
-            again.load(odd);
+            again.load(READ, odd);
         }
+        assert!(!again.load("pot", "MONEY,1,X"));
         assert!(again.list.is_empty());
     }
 }

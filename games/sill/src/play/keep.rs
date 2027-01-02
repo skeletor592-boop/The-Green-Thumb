@@ -1,6 +1,7 @@
 //! The house as text, for a save file, and back again.
 
 use super::{BRIMFUL, MARGIN, Play, Plant, Pot, Sprinklers, Tally};
+use crate::young::{Stage, Young};
 use crate::{ails::{Ail, Cure, Guard, Sick}, bar::Bar, cans::CanKind, foods::{Fed, Food}, house::{House, Room, Site}, light::Light, plants::{PotKind, Species}, shelves::{Shelf, ShelfKind}, soils::{Earth, Mix}, stock::{self, Item, List, MOST_KEPT, MOST_PARCELS, Parcel, Stock}};
 use glam::{Vec2, Vec3};
 
@@ -34,9 +35,16 @@ impl Play {
             }
         }
         // What is carried goes back to where it was.
-        let carried = self.carried.as_ref().map(|c| Pot { at: c.from, ..c.pot.clone() });
-        let lifted: Vec<Pot> = self.lifted.iter().map(|(_, pot, from)| Pot { at: *from, ..pot.clone() }).collect();
-        for p in self.pots.iter().chain(&carried).chain(&lifted) {
+        let mut pots = self.pots.clone();
+        let own = self.carried.as_ref().map(|c| (&c.pot, c.from));
+        for (pot, from) in own.into_iter().chain(self.lifted.iter().map(|l| (&l.1, l.2))) {
+            if pot.kind == PotKind::Ball {
+                self.put_home(&mut pots, pot.clone(), from);
+            } else {
+                pots.push(Pot { at: from, ..pot.clone() });
+            }
+        }
+        for p in &pots {
             let kind = p.kind.number();
             out += &format!("pot={kind},{},{},{},{},{}", p.at.x, p.at.y, p.at.z, p.soil, p.wet);
             if let Some(x) = &p.plant {
@@ -54,6 +62,12 @@ impl Play {
             }
             if let Some(guard) = p.plant.as_ref().and_then(|x| x.guard) {
                 out += &format!("guard={},{}\n", guard.cure.def().id, guard.left);
+            }
+            if let Some(y) = p.plant.as_ref().and_then(|x| x.young) {
+                out += &format!("young={},{},{}\n", Stage::ALL.iter().position(|s| *s == y.stage).unwrap_or(0), y.far, y.left);
+            }
+            if let Some(over) = p.plant.as_ref().map(|x| x.over).filter(|x| *x > 0.0) {
+                out += &format!("over={over}\n");
             }
             if p.turn != 0.0 {
                 out += &format!("turned={}\n", p.turn);
@@ -86,8 +100,7 @@ impl Play {
                 p.name = crate::files::tidy(value, crate::files::MOST_LETTERS);
                 continue;
             }
-            if key == "notice" {
-                p.notices.load(value);
+            if p.notices.load(key, value) {
                 continue;
             }
             if p.recall_story(key, value) {
@@ -161,6 +174,17 @@ impl Play {
                         pot.mix = mix;
                     }
                 }
+                ("young", [stage, far, left]) => {
+                    if let (Some(x), Some(stage)) = (p.pots.last_mut().and_then(|p| p.plant.as_mut()), Stage::ALL.get(*stage as usize)) {
+                        x.young = Young { stage: *stage, far: *far, left: *left as u8 }.sane();
+                    }
+                }
+                ("over", [much]) => {
+                    if let Some(x) = p.pots.last_mut().and_then(|p| p.plant.as_mut()) {
+                        x.over = much.clamp(0.0, 1.0);
+                        x.told_over = x.over >= 1.0;
+                    }
+                }
                 ("fed", _) => {
                     if let (Some(pot), Some((id, left))) = (p.pots.last_mut(), value.split_once(',')) {
                         let food = Food::ALL.into_iter().find(|f| f.def().id == id);
@@ -230,7 +254,7 @@ impl Play {
         if self.has_hose() {
             out += "hose=1\n";
         }
-        for item in Item::all().filter(|i| !matches!(i, Item::Soil(_) | Item::Can(CanKind::Hose)) && s.count(*i) > 0) {
+        for item in Item::known().filter(|i| !matches!(i, Item::Soil(_) | Item::Gear(_) | Item::Can(CanKind::Hose)) && s.count(*i) > 0) {
             out += &format!("has={},{}\n", stock::word(item), s.count(item));
         }
         for (species, n) in Species::ALL.iter().zip(&s.goods).filter(|x| *x.1 > 0) {

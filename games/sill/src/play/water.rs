@@ -7,7 +7,7 @@ use crate::{
     notices::Kind,
     plants::PotKind,
 };
-use crate::stock::Item;
+use crate::{plants::Medium, stock::Item};
 use glam::{Vec2, Vec3};
 
 /// Whether a house waters itself.
@@ -68,7 +68,9 @@ impl Pot {
     /// Water, as a part of all it can hold. It also washes off some bugs. Gives the litres it took.
     pub(crate) fn pour(&mut self, by: f32) -> f32 {
         let before = self.wet;
-        self.wet = (self.wet + by).min(BRIMFUL);
+        // (A glass holds no more than it holds.)
+        let most = if self.kind.medium() == Medium::Soil { BRIMFUL } else { 1.0 };
+        self.wet = (self.wet + by).min(most.max(self.wet));
         if let Some(p) = &mut self.plant {
             p.sick = p.sick.and_then(|s| s.watered(by));
         }

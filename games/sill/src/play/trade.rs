@@ -105,7 +105,7 @@ impl Play {
 
     /// Orders something, if there is money for it. Says why not.
     pub fn order(&mut self, list: List) -> Result<(), &'static str> {
-        let list: List = list.into_iter().filter(|x| x.1 > 0).map(|(item, n)| (item, n.min(MOST_ORDERED))).collect();
+        let list: List = list.into_iter().filter(|x| x.1 > 0 && x.0.is_sold()).map(|(item, n)| (item, n.min(MOST_ORDERED))).collect();
         if list.is_empty() {
             return Err("THERE IS NOTHING IN THE CART");
         }
@@ -145,7 +145,10 @@ impl Play {
         let p = pot.plant.as_ref().filter(|p| !p.dead && p.age >= 1.0)?;
         // One that has suffered fetches less.
         const LEAST: f32 = 0.5;
-        Some(((p.species.def().sells as f32 * (LEAST + (1.0 - LEAST) * p.health * p.sick.map_or(1.0, |s| 1.0 - s.much * 0.5))).round() as u32).max(1))
+        /// Nor does one that nobody has trimmed.
+        const UNTIDY: f32 = 0.7;
+        let tidy = if p.untidy() { UNTIDY } else { 1.0 };
+        Some(((tidy * p.species.def().sells as f32 * (LEAST + (1.0 - LEAST) * p.health * p.sick.map_or(1.0, |s| 1.0 - s.much * 0.5))).round() as u32).max(1))
     }
 
     /// Sells the plant out of a pot. The pot stays, with its soil.

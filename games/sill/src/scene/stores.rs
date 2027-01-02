@@ -271,7 +271,8 @@ impl Part {
         match item {
             Item::Seeds(_) => Part::Seeds,
             Item::Pot(_) => Part::Pots,
-            Item::Can(_) | Item::Food(_) | Item::Cure(_) => Part::Cans,
+            // (Cuttings and tools are never in there.)
+            Item::Can(_) | Item::Food(_) | Item::Cure(_) | Item::Cutting(_) | Item::Gear(_) => Part::Cans,
             Item::Shelf(_) => Part::Flat,
             Item::Soil(_) => Part::Soil,
         }
@@ -288,6 +289,7 @@ fn seen(s: &Stock, part: Part, site: Site) -> Seen {
         Item::Pot(_) => NESTED,
         Item::Soil(_) => BAGS,
         Item::Can(_) => 1,
+        Item::Cutting(_) | Item::Gear(_) => 0,
         Item::Shelf(_) => FLAT_PACKS,
         Item::Food(_) | Item::Cure(_) => PACKAGES,
     };
@@ -410,7 +412,7 @@ fn cans_laid_out(s: &Stock, side: &(Vec3, Vec3)) -> Pile {
     // Fertilizer between them, one package behind the other.
     for (i, food) in Food::ALL.into_iter().enumerate() {
         for n in 0..s.count(Item::Food(food)).min(PACKAGES) {
-            lay(&mut all, food.pile(), v(side.0.x + 0.07 + n as f32 * 0.09, board(side, 3, 3), side.0.z + 0.425 + i as f32 * 0.37), -std::f32::consts::FRAC_PI_2);
+            lay(&mut all, food.pile(), v(side.0.x + 0.07 + n as f32 * 0.09, board(side, 3, 3), side.0.z + 0.055 + ((i + 1) % Food::ALL.len()) as f32 * 0.37), -std::f32::consts::FRAC_PI_2);
         }
     }
     // Remedies behind it, and one before the first can.
@@ -432,7 +434,7 @@ fn flat_laid_out(s: &Stock, side: &(Vec3, Vec3)) -> Pile {
         let z = side.0.z + 0.17 + col as f32 * 0.277;
         for n in 0..s.count(Item::Shelf(kind)).min(FLAT_PACKS) {
             let y = board(side, 3, 1 + row) + n as f32 * 0.055;
-            let stripe = match kind.def().family { Family::Shelves => 0x6e4a30, Family::Hooks => 0x4a4c4e, Family::Lights => 0xc46aa8, Family::Beds => 0x5f8a44, Family::Hydro => 0x3f8fa8, Family::Shades => 0xc8704a };
+            let stripe = match kind.def().family { Family::Shelves => 0x6e4a30, Family::Hooks => 0x4a4c4e, Family::Lights => 0xc46aa8, Family::Beds => 0x5f8a44, Family::Hydro => 0x3f8fa8, Family::Shades => 0xc8704a, Family::Glass => 0x9cc8bc };
             paint.block(v(side.0.x + 0.04, y, z - 0.115), v(side.1.x - 0.03, y + 0.05, z + 0.115), hex(CARDBOARD), 0.003, false);
             paint.block(v(side.0.x + 0.038, y + 0.012, z - 0.07), v(side.0.x + 0.042, y + 0.038, z + 0.07), hex(stripe), 0.0, false);
         }

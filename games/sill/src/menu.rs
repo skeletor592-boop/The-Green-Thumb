@@ -120,6 +120,8 @@ pub enum Row {
     Tips,
     /// The list of keys at the left side.
     KeysListed,
+    /// Trimming and remedies as small games.
+    Games,
     Units,
     Clock,
     Brightness,
@@ -243,9 +245,10 @@ impl Row {
             Row::Bell => "NOTIFICATION ICON".into(),
             Row::Tips => "TIPS AT THE BOTTOM".into(),
             Row::KeysListed => "CONTROLS ON THE LEFT".into(),
+            Row::Games => "MINI GAMES".into(),
             Row::Units => "UNITS".into(),
             Row::Clock => "CLOCK".into(),
-            Row::Notices if g.play.notices.unread > 0 => format!("NOTIFICATIONS ({})", g.play.notices.unread),
+            Row::Notices if g.play.notices.unread() > 0 => format!("NOTIFICATIONS ({})", g.play.notices.unread()),
             Row::Notices => "NOTIFICATIONS".into(),
             Row::Brightness => "BRIGHTNESS".into(),
             Row::IntroFirst => "INTRO AT START".into(),
@@ -355,7 +358,7 @@ fn turn(x: f32, by: i32, each: f32, least: f32, most: f32) -> f32 {
 impl Game {
     /// Opens the list of notifications.
     pub fn read_notices(&mut self) {
-        self.play.notices.read();
+        self.play.notices.opened();
         (self.book, self.bag) = (Some(Reading::open(Book::Notices)), None);
     }
 
@@ -471,7 +474,7 @@ impl Game {
             },
             Page::Character => [Row::Called].into_iter().chain(Worn::SHOWN.map(Row::Wear)).chain([Row::Surprise, Row::Back]).collect(),
             Page::Graphics => vec![Row::Monitor, Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::Brightness, Row::View, Row::Back],
-            Page::Interface => vec![Row::UiSize, Row::Toasts, Row::Bell, Row::Tips, Row::KeysListed, Row::Units, Row::Clock, Row::IntroFirst, Row::Back],
+            Page::Interface => vec![Row::UiSize, Row::Toasts, Row::Bell, Row::Tips, Row::KeysListed, Row::Games, Row::Units, Row::Clock, Row::IntroFirst, Row::Back],
             Page::Sound => vec![Row::Master, Row::Music, Row::Effects, Row::Nature, Row::Song, Row::Speaker, Row::Back],
             Page::Controls => Do::ALL.iter().map(|d| Row::Bind(*d)).chain([Row::Always(Fixed::Look), Row::Always(Fixed::Menu), Row::LookSpeed, Row::Upside, Row::Defaults, Row::Open(Page::Pad), Row::Back]).collect(),
             Page::Pad => {
@@ -659,6 +662,7 @@ impl Game {
             Row::Bell => (Tips::ALL.map(|t| t.name().into()).into(), self.settings.bell as usize),
             Row::Tips => (Tips::ALL.map(|t| t.name().into()).into(), self.settings.tips as usize),
             Row::KeysListed => on(self.settings.keys_listed),
+            Row::Games => on(self.settings.games),
             Row::Clock => (Clock::ALL.map(|c| c.name().into()).into(), self.settings.clock as usize),
             Row::Units => (Units::ALL.map(|u| u.title().into()).into(), self.settings.units as usize),
             Row::Song => {
@@ -709,6 +713,7 @@ impl Game {
             Row::Bell => self.settings.bell = Tips::ALL.get(i).copied().unwrap_or(self.settings.bell),
             Row::Tips => self.settings.tips = Tips::ALL.get(i).copied().unwrap_or(self.settings.tips),
             Row::KeysListed => self.settings.keys_listed = on,
+            Row::Games => self.settings.games = on,
             Row::Clock => self.settings.clock = Clock::ALL.get(i).copied().unwrap_or(self.settings.clock),
             Row::Units => self.settings.units = Units::ALL.get(i).copied().unwrap_or(self.settings.units),
             Row::Speaker => self.shared.speaker = self.devices().get(i).cloned().unwrap_or_default(),

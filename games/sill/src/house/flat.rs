@@ -243,9 +243,6 @@ impl House {
             }
             y.solids.push((v(x - 0.2, LOW, fire.y - 0.8), v(x + 0.22, LOW + 0.44, fire.y + 0.8)));
         }
-        for (x, z) in [(-4.2, -2.7), (15.2, -2.7), (-4.2, 15.7), (15.2, 15.7)] {
-            y.cypress(Vec2::new(x, z), 2.5);
-        }
         for at in [Vec2::new(6.0, 10.4), Vec2::new(9.1, 10.4), Vec2::new(5.3, 15.4), Vec2::new(9.9, 15.4)] {
             y.lantern(at);
         }

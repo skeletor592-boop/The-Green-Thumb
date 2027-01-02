@@ -60,7 +60,7 @@ fn bell(c: &mut ChildSpawnerCommands) {
 
 /// Lets the bell come and go, as the player has set it.
 pub fn ring(time: Res<Time>, game: Res<Game>, mut last: Local<(usize, f32)>, mut plates: Query<(&Bell, &mut BackgroundColor), Without<Text>>, mut inks: Query<(&Bell, &mut TextColor, &mut TextShadow)>) {
-    let unread = game.play.notices.unread;
+    let unread = game.play.notices.unread();
     last.1 += time.delta_secs();
     if unread > last.0 {
         last.1 = 0.0;
