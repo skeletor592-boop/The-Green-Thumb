@@ -37,6 +37,8 @@ pub use chores::{COOKS, Chore, FIELD, FLOWER, FLOWERS, GRASP, PESTS, PUFF, SEEDL
 pub use night::{Night, Tally};
 pub use trade::PARCEL;
 #[cfg(test)]
+pub(crate) mod stress;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod young_tests;
@@ -1287,7 +1289,10 @@ impl Play {
 
     /// A place on the ground of the yard, as high as that is there: grass, mulch or stone.
     fn level(at: Vec3, house: &House) -> Vec3 {
-        if at.y < -0.01 { at.with_y(house.ground(at)) } else { at }
+        /// Metres from the lawn to the highest stone, and a little. Whatever is higher is a board that stands there.
+        const UNEVEN: f32 = 0.06;
+        let ground = house.ground(at);
+        if at.y < -0.01 && at.y < ground + UNEVEN { at.with_y(ground) } else { at }
     }
 
     /// Something is about to be put down, and can be turned. (Not while something else is looked at that could
@@ -1478,7 +1483,7 @@ impl Play {
         if kind.on_wall() && self.wall_of(kind, at, house).is_none() {
             return Err("THERE IS NO WALL BEHIND ALL OF IT");
         }
-        if !kind.hangs() && !kind.on_wall() && self.cast(house, at + Vec3::Y * 0.05, Vec3::NEG_Y, if at.y < -0.01 { 0.2 } else { 0.09 }).is_none() {
+        if !kind.hangs() && !kind.on_wall() && self.cast(house, at + Vec3::Y * 0.05, Vec3::NEG_Y, if at.y < -0.01 && at.y == house.ground(at) { 0.2 } else { 0.09 }).is_none() {
             return Err("IT WOULD FALL");
         }
         Ok(at)
@@ -1504,6 +1509,15 @@ impl Play {
             }
         }
         at
+    }
+
+    /// Whether hands reach a pot or what grows in it. (With the hose in them one aims much further.)
+    pub(crate) fn at_hand(&self, p: &Pot) -> bool {
+        let d = p.kind.def();
+        let tall = p.plant.as_ref().map_or(0.0, |x| x.species.trunk(p.kind, x.age) + x.species.def().tall * x.age * x.species.spreads(p.kind, x.age));
+        let eye = self.eye();
+        let near = p.at.with_y(eye.y.clamp(p.at.y, p.at.y + d.height + tall));
+        !self.hosing() || eye.distance(near) < REACH + d.radius
     }
 
     /// The pot the player looks at, or its plant.
@@ -1986,10 +2000,12 @@ impl Play {
 
     /// Picking, clearing away, and thinking better of it.
     fn look_after(&mut self, w: &Wish, house: &House, light: &Light) {
-        if w.harvest && self.chore.is_none() && self.aim.is_some_and(|id| self.begin_pollen(id)) {
+        // (Water flies further than hands reach.)
+        let aim = self.aimed().filter(|p| self.at_hand(p)).map(|p| p.id);
+        if w.harvest && self.chore.is_none() && aim.is_some_and(|id| self.begin_pollen(id)) {
             return;
         }
-        if let Some(i) = self.pots.iter().position(|p| Some(p.id) == self.aim) {
+        if let Some(i) = self.pots.iter().position(|p| Some(p.id) == aim) {
             let pot = &mut self.pots[i];
             let picks = pot.picks();
             // Whoever holds what it needs is told of that first.
@@ -2009,7 +2025,7 @@ impl Play {
                             self.acts.push(Act::Harvest { id: pot.id });
                             let (species, at) = (p.species, pot.at);
                             self.harvests += 1;
-                            *self.stock.goods_of(species) += picks;
+                            self.stock.picked(species, picks);
                             self.heard.push(Heard::Harvest);
                             self.does(Deed::Harvest, at);
                             self.tell(format!("{}{what} PICKED. SELL THEM ON THE COMPUTER", if picks > 1 { format!("{picks} X ") } else { String::new() }));
@@ -2055,21 +2071,30 @@ impl Play {
         if !w.undo {
             return;
         }
+        /// Metres from where it stood within which it stands there again.
+        const SAME_PLACE: f32 = 0.05;
         match self.undo.take() {
             None => {}
             Some(Undo::Pot(pot)) => match self.fits(pot.kind, pot.at, house) {
-                Ok(_) if self.stock.take(Item::Pot(pot.kind)) => {
+                Ok(to) if to.distance(pot.at) < SAME_PLACE && self.stock.take(Item::Pot(pot.kind)) => {
                     self.acts.push(Act::RestorePot(pot.clone()));
                     self.stand(pot, house, light);
                 }
-                _ => self.tell("SOMETHING STANDS THERE NOW"),
+                _ => {
+                    // It can be tried again once there is room.
+                    self.undo = Some(Undo::Pot(pot));
+                    self.tell("SOMETHING STANDS THERE NOW");
+                }
             },
             Some(Undo::Plant(id, plant)) => match self.pots.iter_mut().find(|p| p.id == id) {
                 Some(p) if p.plant.is_none() => {
                     self.acts.push(Act::RestorePlant(id, plant.clone()));
                     p.plant = Some(plant);
                 }
-                _ => self.tell("THAT POT IS IN USE"),
+                _ => {
+                    self.undo = Some(Undo::Plant(id, plant));
+                    self.tell("THAT POT IS IN USE");
+                }
             },
         }
     }

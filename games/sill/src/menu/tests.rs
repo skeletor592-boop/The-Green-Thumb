@@ -255,7 +255,7 @@ fn save_files_have_names() {
     g.press(Row::File(1), 0, home);
     assert!(g.asks.as_ref().is_some_and(|a| a.chosen == crate::asks::Button::No), "a slip of the thumb loses nothing");
     g.asks = None;
-    g.delete_file(1, home);
+    g.delete_file(1);
     assert!(g.said.contains("DELETED") && files::load(1, home).is_none() && g.saves.iter().all(|s| s.slot != 1) && g.saves.len() == 2);
     g.back();
     assert_eq!((g.page, g.rows()[g.row]), (Page::Files(Why::Load), Row::Open(Page::Delete(Why::Load))));

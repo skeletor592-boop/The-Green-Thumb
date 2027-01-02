@@ -254,7 +254,7 @@ A guest's own house waits for them untouched.
   then everybody sleeps, reads what was done since the last night, and gets up beside that bed (`play/night.rs`).
 * **Chat** (`chat.rs`, `face/chat.rs`): what friends write stands at the lower left for a while. Ready words need no keyboard.
 
-It saves by itself to `opnix-zone/sill/` in the user's config folder, and whenever asked under **SAVE GAME**.
+It saves by itself, on a thread of its own, to `opnix-zone/sill/` in the user's config folder, and whenever asked under **SAVE GAME**.
 There can be ten save files; a new game asks for a new one or for one to replace.
 A new file is asked for its name, and **NAME YOUR SAVES** under **LOAD GAME** and **SAVE GAME** changes the names. **DELETE A SAVE** under **LOAD GAME** deletes one; it asks first.
 
@@ -299,6 +299,14 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 
 `SILL_SHOTS=folder` takes pictures of the scenes in `shots.rs` and closes the game; pushed to a branch that
 begins with `look`, GitHub does it and prints them into the log.
+
+`SILL_BENCH=crowded` times that scene and closes the game: `SILL_BENCH_PLANTS=400` is how many plants stand in the yard and
+`SILL_BENCH_FRAMES=100` how many frames count. Two tests press everything at random (`play/stress.rs`, `hands.rs`), and one
+does it with three people in a house (`coop/tests.rs`); `SILL_SOAK=10` lets them go on ten times as long:
+
+```bash
+SILL_SOAK=10 cargo test --release -p sill whoever_presses_everything
+```
 
 Nothing lies in anything else: every stone, bed and wall of the yards says what ground it takes up, and `oz_engine::clash` finds what overlaps. A test does it for all
 three houses, and the game writes a warning at its start.

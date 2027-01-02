@@ -62,7 +62,7 @@ impl Pen {
         self
     }
     fn text(&mut self, s: &str) -> &mut Self {
-        let s: String = s.chars().take(80).collect();
+        let s: String = s.chars().take(crate::notices::LETTERS).collect();
         self.u8(s.len().min(255) as u8);
         self.0.extend(s.bytes().take(255));
         self

@@ -1435,3 +1435,193 @@ fn a_fire_dries_what_stands_near_it() {
     assert!(warm[0] > cold[0] * 2.5 && warm[1] > cold[1] * 1.2 && warm[0] > warm[1] && warm[2] < cold[2] * 1.1, "{cold:?} {warm:?}");
     assert!(p.pot(by).is_some_and(|x| p.wrong_with(x).iter().any(|t| t.contains("FIRE"))));
 }
+
+/// Somebody who leans against a shelf while the game is kept finds it standing there again, with all that is in it.
+#[test]
+fn a_shelf_one_stands_against_is_still_there_after_loading() {
+    let (h, l) = world();
+    let mut tried = 0;
+    for kind in ShelfKind::ALL.into_iter().filter(|k| k.hull(Vec3::ZERO, 0).0.y < 0.2) {
+        let mut p = Play::bare();
+        p.stock = Stock::plenty();
+        // Wherever it fits with room before it.
+        let places = (0..40).flat_map(|x| (0..40).map(move |z| Vec3::new(1.0 + x as f32 * 0.35, 0.0, 1.0 + z as f32 * 0.7))).flat_map(|at| [at, at.with_y(LOW)]);
+        p.feet = Vec3::new(0.0, 0.0, -50.0);
+        let Some(at) = places.into_iter().find_map(|at| p.shelf_fits(kind, at, 0, h).ok().filter(|to| to.distance(at) < 0.02)) else { continue };
+        let shelf = Shelf { id: 900, kind, at, turn: 0, tank: 0.7 };
+        assert!(p.stand_shelf(shelf.clone(), h));
+        // As near as walking lets one come.
+        let (lo, hi) = shelf.hull();
+        p.feet = Vec3::new((lo.x + hi.x) * 0.5, at.y, hi.z + BODY + 1e-4);
+        if h.ground(p.feet) != at.y {
+            continue;
+        }
+        for site in shelf.sites() {
+            let mut cup = p.fresh(PotKind::Cup, site);
+            cup.plant = Some(Plant::new(Species::Basil, 0.5, 4));
+            p.pots.push(cup);
+        }
+        tried += 1;
+        let q = Play::load(&p.save(), h, l).expect("a house");
+        assert_eq!((q.shelves.len(), q.pots.len()), (1, p.pots.len()), "{kind:?}");
+        assert!(q.feet.distance(p.feet) < 0.01, "{kind:?}: {} {}", q.feet, p.feet);
+    }
+    assert!(tried > 3, "{tried}");
+}
+
+/// What is said of a cup whose water system is gone is not said of the pot before it.
+#[test]
+fn what_belonged_to_something_lost_goes_with_it() {
+    let (h, l) = world();
+    let mut p = Play::garden_house(h, l);
+    p.pots.truncate(1);
+    p.pots[0].plant = Some(Plant::new(Species::Mint, 0.5, 4));
+    let mut cup = p.fresh(PotKind::Cup, Vec3::new(5.0, 0.5, 5.0));
+    cup.plant = Some(Plant { sick: Some(Sick::new(Ail::Mealybugs)), ..Plant::new(Species::Basil, 0.5, 4) });
+    cup.turn = 2.0;
+    let turn = p.pots[0].turn;
+    p.pots.push(cup);
+    let q = Play::load(&p.save(), h, l).expect("a house");
+    assert_eq!(q.pots.len(), 1);
+    assert!(q.pots[0].plant.as_ref().is_some_and(|x| x.sick.is_none()) && (q.pots[0].turn - turn).abs() < 0.01, "{:?}", q.pots[0]);
+}
+
+/// In Creative one sleeps at any hour, and so do guests.
+#[test]
+fn a_guest_sleeps_by_day_in_creative_too() {
+    let (h, l) = world();
+    let (lo, hi) = h.beds[0];
+    let at = ((lo + hi) * 0.5).with_y(h.ground((lo + hi) * 0.5));
+    for (mode, sleeps) in [(Mode::Creative, true), (Mode::Story, false)] {
+        let mut p = Play::garden_house(h, l).in_mode(mode);
+        p.time = 2.5;
+        p.done_by(1, crate::coop::Act::Sleep { at }, h, l);
+        assert_eq!(p.night.is_some(), sleeps, "{mode:?}");
+    }
+}
+
+/// Also one in the very middle of a round bed, where its slices meet.
+#[test]
+fn a_round_bed_stays_while_something_grows_in_it() {
+    let (h, l) = world();
+    for (turn, kind) in [(0, PotKind::Tree), (1, PotKind::Tree), (0, PotKind::Ground)] {
+        let mut p = Play::bare();
+        let bed = ShelfKind::by_id("bed-stone-wide-low").expect("it");
+        p.shelves.push(Shelf { id: 9, kind: bed, at: Vec3::new(12.0, LOW, 17.0), turn, tank: 0.0 });
+        p.rebuild();
+        let soil = p.shelves[0].soil().expect("soil");
+        let at = ((soil.lo + soil.hi) * 0.5).with_y(soil.hi.y);
+        let tree = Pot { soil: 1.0, plant: Some(Plant::new(if kind == PotKind::Tree { Species::ALL.into_iter().find(|s| s.is_tree()).expect("a tree") } else { Species::Mint }, 0.6, 1)), ..p.fresh(kind, at) };
+        p.stand(tree, h, l);
+        assert!(p.in_use(&p.shelves[0]) && p.take_down_one(9, h).is_none(), "{kind:?} {turn}");
+    }
+}
+
+/// Undoing puts a pot back where it was or not at all, and it can be tried again.
+#[test]
+fn undoing_waits_until_there_is_room_again() {
+    let (h, l) = world();
+    let mut p = Play::bare();
+    let at = Vec3::new(8.0, LOW, 17.0);
+    let pot = p.fresh(PotKind::Terracotta, at);
+    p.stand(pot, h, l);
+    look_from(&mut p, at + Vec3::Z * 1.3, at + Vec3::Y * 0.05);
+    go(&mut p, with(Tool::Hands), 1);
+    go(&mut p, Wish { remove: true, ..Default::default() }, 1);
+    assert!(p.pots.is_empty());
+    // A bed is put up whose edge comes over the place.
+    let bed = ShelfKind::by_id("bed-stone-wide-low").expect("it");
+    let size = bed.def().size;
+    p.feet = at + Vec3::Z * 3.0;
+    let shelf = Shelf { id: 900, kind: bed, at: at + Vec3::new(size.x * 0.5 - 0.3, 0.0, -size.z * 0.5), turn: 0, tank: 0.0 };
+    assert!(p.stand_shelf(shelf, h));
+    go(&mut p, Wish { undo: true, ..Default::default() }, 1);
+    let inside = p.pots.iter().any(|x| p.solids(h).any(|s| !s.flat && push_out(Vec2::new(x.at.x, x.at.z), 0.05, s.lo, s.hi).is_some() && s.lo.y < x.at.y + 0.05 && s.hi.y > x.at.y + 0.02));
+    assert!(!inside, "a pot in the wall of a bed");
+    // It is taken away again, and now it can be.
+    assert!(p.take_down_one(900, h).is_some());
+    go(&mut p, Wish { undo: true, ..Default::default() }, 1);
+    assert!(p.pots.iter().any(|x| x.at.distance(at) < 0.05), "it is not lost");
+}
+
+/// A plant that was cleared away is not lost because its pot was in the hand when it was asked for.
+#[test]
+fn a_plant_comes_back_once_its_pot_stands_again() {
+    let (h, l) = world();
+    let mut p = Play::bare();
+    let at = Vec3::new(8.0, LOW, 17.0);
+    let grown = Pot { soil: 1.0, plant: Some(Plant::new(Species::Mint, 1.0, 1)), ..p.fresh(PotKind::Terracotta, at) };
+    p.stand(grown, h, l);
+    look_from(&mut p, at + Vec3::Z * 1.3, at + Vec3::Y * 0.05);
+    go(&mut p, with(Tool::Hands), 1);
+    go(&mut p, Wish { remove: true, ..Default::default() }, 1);
+    go(&mut p, HOLD, 1);
+    assert!(p.carried.is_some(), "{}", p.hint);
+    go(&mut p, Wish { undo: true, ..Default::default() }, 1);
+    go(&mut p, HOLD, 1);
+    assert!(p.carried.is_none(), "{}", p.hint);
+    go(&mut p, Wish { undo: true, ..Default::default() }, 1);
+    assert!(p.pots[0].plant.is_some());
+}
+
+/// The lowest board of the iron shelf is nearly as low as the lawn, and pots stand on it all the same.
+#[test]
+fn pots_stand_on_the_lowest_board_in_the_yard() {
+    let (h, _) = world();
+    let mut p = Play::bare();
+    p.feet = Vec3::new(8.0, LOW, 20.0);
+    let shelf = Shelf { id: 900, kind: ShelfKind::GardenIron, at: Vec3::new(8.0, LOW, 17.0), turn: 0, tank: 0.0 };
+    assert!(p.stand_shelf(shelf.clone(), h));
+    let board = shelf.solids().filter(|s| s.hi.y < 0.1).max_by(|a, b| a.hi.y.total_cmp(&b.hi.y)).expect("a low board");
+    let middle = ((board.lo + board.hi) * 0.5).with_y(board.hi.y);
+    let to = p.fits(PotKind::Terracotta, middle, h);
+    assert!(to.is_ok_and(|to| to.distance(middle) < 0.05), "{middle} {to:?}");
+    look_from(&mut p, Vec3::new(8.0, LOW, 18.4), middle);
+    for snap in [false, true] {
+        go(&mut p, Wish { snap, ..with(Tool::Pots) }, 1);
+        assert!(p.ghost.is_some_and(|g| g.fits && (g.at.y - board.hi.y).abs() < 0.01), "{snap} {:?} {}", p.ghost, p.hint);
+    }
+}
+
+/// Time goes on while flowers are pollinated, and they may be over when it is done. It counts all the same.
+#[test]
+fn pollen_counts_if_the_plant_ripened_meanwhile() {
+    let (h, l) = world();
+    let mut p = Play::bare();
+    let species = Species::Tomato;
+    p.games = true;
+    let pot = Pot { soil: 1.0, plant: Some(Plant::new(species, 0.9, 1)), ..p.fresh(PotKind::Terracotta, Vec3::new(8.0, LOW, 17.0)) };
+    let id = pot.id;
+    p.stand(pot, h, l);
+    assert!(p.begin_pollen(id));
+    p.pots[0].plant.as_mut().expect("it").age = 1.0;
+    p.pollinate(id, 3);
+    assert_eq!(p.pots[0].plant.as_ref().expect("it").pollen, 3);
+}
+
+/// Water flies far. Hands do not reach as far as it.
+#[test]
+fn only_water_reaches_across_the_yard() {
+    let mut p = in_the_yard();
+    p.feet.z += 3.0;
+    look_at(&mut p, Vec3::new(3.6, LOW + 0.1, 17.0));
+    go(&mut p, Wish::default(), 1);
+    assert!(p.aim.is_some(), "it can be watered");
+    go(&mut p, Wish { remove: true, ..Default::default() }, 1);
+    assert!(p.pots.iter().all(|x| x.plant.is_some()) && p.removal().is_none());
+}
+
+/// There is never more picked than can be kept.
+#[test]
+fn what_is_picked_is_kept_as_it_is_counted() {
+    let (h, l) = world();
+    let mut p = Play::bare();
+    *p.stock.goods_of(Species::Tomato) = crate::stock::MOST_KEPT;
+    let at = Vec3::new(8.0, LOW, 17.0);
+    let ripe = Pot { soil: 1.0, plant: Some(Plant::new(Species::Tomato, 1.0, 1)), ..p.fresh(PotKind::Terracotta, at) };
+    p.stand(ripe, h, l);
+    look_from(&mut p, at + Vec3::Z * 1.3, at + Vec3::Y * 0.05);
+    go(&mut p, Wish { harvest: true, ..with(Tool::Hands) }, 1);
+    let q = Play::load(&p.save(), h, l).expect("a house");
+    assert_eq!(q.stock.goods, p.stock.goods);
+}

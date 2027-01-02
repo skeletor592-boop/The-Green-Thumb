@@ -131,7 +131,7 @@ impl Lesson {
             Step::Harvest => {
                 // Not everything that can be sown bears something: then it is a tomato.
                 play.speed = 0;
-                if let Some(pot) = play.pots.iter_mut().find(|p| p.plant.is_some()) {
+                if let Some(pot) = play.pots.iter_mut().chain(play.carried.as_mut().map(|c| &mut c.pot)).find(|p| p.plant.is_some()) {
                     let was = pot.plant.as_ref().map_or(Species::Tomato, |p| p.species);
                     pot.plant = Some(Plant::new(if was.def().harvest.is_some() { was } else { Species::Tomato }, 1.0, 5));
                     pot.wet = pot.wet.max(DAMP);
@@ -277,5 +277,23 @@ mod tests {
                 assert!(!says.is_empty() && says.len() < 215 && !step.title().is_empty(), "{step:?} {}", says.len());
             }
         }
+    }
+
+    /// Also if the pot is in the hand as the last step begins.
+    #[test]
+    fn a_carried_plant_ripens_for_the_harvest_too() {
+        let Home { house, light } = home();
+        let (mut lesson, mut p) = Lesson::begin();
+        let mut pot = p.fresh(crate::plants::PotKind::Terracotta, CABIN + Vec3::new(1.45, 0.8, 5.5));
+        pot.soil = 1.0;
+        pot.plant = Some(Plant::new(Species::SnakePlant, 0.1, 5));
+        p.stand(pot, house, light);
+        look_from(&mut p, CABIN + Vec3::new(1.4, 0.0, 4.6), CABIN + Vec3::new(1.45, 0.88, 5.5));
+        p.step(&Wish { using: true, used: true, ..Wish::default() }, house, light, FRAME);
+        assert!(p.carried.is_some(), "{}", p.hint);
+        lesson.go(11, &mut p);
+        assert_eq!(lesson.step(), Step::Harvest);
+        let held = p.carried.as_ref().and_then(|c| c.pot.plant.as_ref()).expect("a plant");
+        assert!(held.age >= 1.0 && held.species.def().harvest.is_some());
     }
 }

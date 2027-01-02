@@ -18,6 +18,13 @@ impl Play {
         (self.guest, self.seat, self.next_id) = (true, seat, (seat as u32) << SEAT_SHIFT);
     }
 
+    /// Goes on counting after whatever this seat has made before: on an earlier visit, or whoever sat there then.
+    pub fn count_on(&mut self) {
+        let held = self.others.iter().filter_map(|o| o.holds.as_ref()).chain(self.carried.as_ref().map(|c| &c.pot));
+        let made = self.pots.iter().chain(held).map(|p| p.id).chain(self.shelves.iter().map(|s| s.id));
+        self.next_id = made.filter(|id| id >> SEAT_SHIFT == self.seat as u32).fold(self.next_id, u32::max);
+    }
+
     pub fn body(&self) -> Body {
         Body { feet: self.feet, yaw: self.yaw, pitch: self.pitch, crouched: self.crouched > 0.5, tool: if self.carried.is_some() { Tool::Hands } else { self.tool }, kind: self.kind_in_hand() as u8, pours: self.pours, can: self.can, typing: self.typing, sits: self.sitting.is_some(), deed: self.deed, deeds: self.deeds, onto: self.onto, turn: self.carried.as_ref().map_or(0.0, |c| c.pot.turn), outfit: self.outfit }
     }
@@ -145,13 +152,13 @@ impl Play {
                     }
                 }
             }
-            Act::Sleep { at } => if self.sleepy() && !self.still && Self::by_a_bed(at, house) {
+            Act::Sleep { at } => if (self.sleepy() || self.creative()) && !self.still && Self::by_a_bed(at, house) {
                 self.go_to_bed(seat, at);
             },
             Act::Harvest { id } => {
                 if let Some((p, picks)) = self.pots.iter_mut().find(|p| p.id == id).and_then(|p| { let picks = p.picks(); Some((p.plant.as_mut()?, picks)) }) && let Some((_, back)) = p.ripe() {
                     p.picked(back);
-                    *self.stock.goods_of(p.species) += picks;
+                    self.stock.picked(p.species, picks);
                     self.harvests += 1;
                 }
             }

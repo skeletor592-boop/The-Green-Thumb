@@ -197,7 +197,7 @@ impl Coop {
 impl Game {
     pub fn open(home: &Home) -> Self {
         let mut settings = Settings::load();
-        let saves = files::saves(home);
+        let saves = files::saves();
         // The one played last, or else any that can be.
         let good = |s: &&Save| s.holds.is_some();
         if let Some(save) = saves.iter().filter(good).find(|s| s.slot == settings.slot).or(saves.iter().find(good)) {
@@ -405,6 +405,14 @@ impl Game {
         !self.begun || files::write(&files::file_of(self.settings.slot), &self.own().save())
     }
 
+    /// The same while playing, without waiting for the disk.
+    fn save_beside(&mut self) {
+        self.since_save = 0.0;
+        if self.begun {
+            files::write_beside(files::file_of(self.settings.slot), self.own().save());
+        }
+    }
+
     /// What a save file is called.
     pub fn file_name(&self, slot: usize) -> String {
         self.saves.iter().find(|s| s.slot == slot).map(|s| s.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("SAVE {slot}"))
@@ -422,7 +430,7 @@ impl Game {
         } else {
             false
         };
-        self.saves = files::saves(home);
+        self.saves = files::saves();
         done
     }
 
@@ -444,7 +452,7 @@ impl Game {
         self.use_slot(slot);
         (self.play, self.fresh, self.begun) = (self.new_house(home), true, true);
         self.save();
-        self.saves = files::saves(home);
+        self.saves = files::saves();
     }
 
     /// A house as it is found by whoever begins to play in the way that was chosen.
@@ -653,8 +661,14 @@ fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Optio
     }
     game.since_save += dt;
     if game.since_save > SAVE_EVERY {
-        game.save();
+        game.save_beside();
     }
+}
+
+/// The same, for tests that press keys.
+#[cfg(test)]
+pub fn step_for_test(time: Res<Time>, home: Res<Home>, game: ResMut<Game>) {
+    step(time, home, game, None);
 }
 
 /// Closing the window keeps what there is.

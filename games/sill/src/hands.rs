@@ -480,7 +480,7 @@ pub fn menu(
     if game.asks.is_some() {
         match game.answer(&UiNav { back, ..nav }) {
             Some(Target::Save(slot, why)) => game.take_file(slot, why, &home),
-            Some(Target::Delete(slot)) => game.delete_file(slot, &home),
+            Some(Target::Delete(slot)) => game.delete_file(slot),
             Some(Target::Title) => game.go_to_title(&home),
             Some(Target::Leave) if game.may_leave() => drop(leave.write(Leave::Home)),
             _ => {}
@@ -527,7 +527,7 @@ pub fn menu(
     } else if let Some(row) = chosen.filter(|_| nav.accept) {
         leaves = game.press(row, 0, &home);
     } else if game.page.pictured() && (nav.tab_prev || nav.tab_next) {
-        game.turn_page(&home);
+        game.turn_page();
     } else if down != 0 {
         game.choose(down, 0);
     } else if more != 0 {
@@ -666,5 +666,103 @@ mod tests {
         assert_eq!(window_size(Some((1920, 1080)), Some((2560, 1440))), (1920, 1080));
         let (w, h) = window_size(None, Some((2560, 1440)));
         assert!(w < 2560 && h < 1440 && w > 2000);
+    }
+
+    /// Presses everything there is, on a keyboard, with the mouse or on a controller, for a long time. Nothing breaks,
+    /// whatever is open, and from wherever that leads the same few keys lead back into the house.
+    #[test]
+    fn whoever_presses_everything_finds_the_way_back() {
+        const KEYS_THERE: [KeyCode; 34] = [KeyCode::ArrowUp, KeyCode::ArrowDown, KeyCode::ArrowLeft, KeyCode::ArrowRight, KeyCode::Enter, KeyCode::Space, KeyCode::Backspace, KeyCode::Tab, KeyCode::KeyQ, KeyCode::KeyE, KeyCode::KeyR, KeyCode::KeyF, KeyCode::KeyG, KeyCode::KeyN, KeyCode::KeyH, KeyCode::KeyX, KeyCode::KeyZ, KeyCode::KeyV, KeyCode::KeyT, KeyCode::KeyC, KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD, KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::Digit5, KeyCode::Digit0, KeyCode::BracketLeft, KeyCode::BracketRight, KeyCode::ShiftLeft, KeyCode::Escape];
+        let typed = |key_code, logical_key| KeyboardInput { key_code, logical_key, state: bevy::input::ButtonState::Pressed, text: None, repeat: false, window: Entity::PLACEHOLDER };
+        let home = crate::testing::home();
+        let long: u64 = std::env::var("SILL_SOAK").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
+        for seed in 0..8 * long {
+            let mut d = crate::shape::Dice::new(seed as u32 + 77);
+            let mut game = crate::testing::game();
+            game.paused = false;
+            game.begun = false;
+            game.play = crate::play::Play::garden_house(&home.house, &home.light);
+            game.play.stock = crate::stock::Stock::plenty();
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins).insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(16)));
+            app.add_message::<KeyboardInput>().add_message::<Leave>();
+            app.init_resource::<ButtonInput<KeyCode>>().init_resource::<ButtonInput<MouseButton>>().init_resource::<AccumulatedMouseMotion>().init_resource::<AccumulatedMouseScroll>().init_resource::<Pressed>();
+            app.insert_resource(game).insert_resource(Home::clone(home));
+            app.add_systems(Update, (read, menu, crate::game::step_for_test).chain());
+            let pad = (seed % 2 == 1).then(|| app.world_mut().spawn(Gamepad::default()).id());
+            for frame in 0..60 * 60 * 2 {
+                let w = app.world_mut();
+                w.resource_mut::<ButtonInput<KeyCode>>().clear();
+                w.resource_mut::<ButtonInput<MouseButton>>().clear();
+                if d.roll() > 0.7 {
+                    let key = KEYS_THERE[(d.roll() * KEYS_THERE.len() as f32) as usize % KEYS_THERE.len()];
+                    let mut keys = w.resource_mut::<ButtonInput<KeyCode>>();
+                    let down = !keys.pressed(key);
+                    if down { keys.press(key) } else { keys.release(key) }
+                    let means = match key {
+                        KeyCode::Enter => Key::Enter,
+                        KeyCode::Escape => Key::Escape,
+                        KeyCode::Backspace => Key::Backspace,
+                        KeyCode::Space => Key::Space,
+                        _ => Key::Character(format!("{key:?}").chars().last().unwrap_or('A').to_string().into()),
+                    };
+                    if down {
+                        w.write_message(typed(key, means));
+                    }
+                }
+                if d.roll() > 0.8 {
+                    let button = [MouseButton::Left, MouseButton::Right][(d.roll() > 0.7) as usize];
+                    let mut mouse = w.resource_mut::<ButtonInput<MouseButton>>();
+                    if mouse.pressed(button) { mouse.release(button) } else { mouse.press(button) }
+                }
+                w.resource_mut::<AccumulatedMouseMotion>().delta = Vec2::new(d.roll() * 90.0 - 45.0, d.roll() * 40.0 - 20.0);
+                w.resource_mut::<AccumulatedMouseScroll>().delta = if d.roll() > 0.95 { Vec2::new(0.0, (d.roll() * 3.0).floor() - 1.0) } else { Vec2::ZERO };
+                if let Some(pad) = pad {
+                    let mut pad = w.get_mut::<Gamepad>(pad).unwrap();
+                    let button = BUTTONS[(d.roll() * BUTTONS.len() as f32) as usize % BUTTONS.len()].0;
+                    pad.digital_mut().clear();
+                    if d.roll() > 0.6 {
+                        if pad.pressed(button) { pad.digital_mut().release(button) } else { pad.digital_mut().press(button) }
+                    }
+                }
+                // The pointer presses whatever could be there, also what has just gone.
+                {
+                    let mut g = w.resource_mut::<Game>();
+                    let any = (d.roll() * 30.0) as usize;
+                    if d.roll() > 0.97 {
+                        g.click = Some([Click::Tab(any), Click::Line(any), Click::Does, Click::SellAll, Click::Fewer(any), Click::More(any), Click::Search, Click::Sort(None)][any % 8]);
+                        g.pressed = Some([Press::Tab(any), Press::Thing(any), Press::Search, Press::Filter, Press::Clear, Press::Sort(crate::books::By::Price)][any % 6]);
+                    }
+                    if d.roll() > 0.995 {
+                        g.book = Some(Reading::open([Book::Computer, Book::Storage, Book::Guide, Book::Notices][any % 4]));
+                    }
+                }
+                app.update();
+                let g = app.world().resource::<Game>();
+                assert!(!g.paused || g.row < g.rows().len().max(1), "seed {seed}, frame {frame}: row {} of {:?}", g.row, g.page);
+            }
+            let mut seen = Vec::new();
+            // Escape, often enough, always ends at the main page or in the house.
+            for _ in 0..8 {
+                let w = app.world_mut();
+                w.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+                w.resource_mut::<ButtonInput<MouseButton>>().reset_all();
+                if let Some(pad) = pad {
+                    w.get_mut::<Gamepad>(pad).expect("it").digital_mut().reset_all();
+                }
+                app.update();
+                let g = app.world().resource::<Game>();
+                let (page, title, typing) = (g.page, g.title.is_some(), g.typing);
+                seen.push((page, title, typing));
+                if g.hands_free() || g.paused && g.page == crate::menu::Page::Main && g.asks.is_none() {
+                    break;
+                }
+                app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Escape);
+                app.world_mut().write_message(typed(KeyCode::Escape, Key::Escape));
+                app.update();
+            }
+            let g = app.world().resource::<Game>();
+            assert!(g.hands_free() || g.play.asleep() || g.paused && g.page == crate::menu::Page::Main, "seed {seed}: no way back: {seen:?}");
+        }
     }
 }

@@ -45,7 +45,12 @@ impl Plant {
 
     /// Whether it is in bloom, and nobody has pollinated it yet.
     pub fn blooms(&self) -> bool {
-        !self.dead && self.young.is_none() && self.species.sets_fruit() && self.pollen == 0 && (BLOOMS..1.0).contains(&self.age)
+        self.takes_pollen() && self.age < 1.0
+    }
+
+    /// Also if it ripened while somebody was at it.
+    fn takes_pollen(&self) -> bool {
+        !self.dead && self.young.is_none() && self.species.sets_fruit() && self.pollen == 0 && self.age >= BLOOMS
     }
 
     /// How many more harvests come of that.
@@ -219,7 +224,7 @@ impl Play {
 
     /// Gives how much more there will be to pick.
     pub(super) fn pollinate(&mut self, id: u32, well: u8) -> u16 {
-        let Some(p) = self.pots.iter_mut().find(|p| p.id == id).and_then(|p| p.plant.as_mut()).filter(|p| p.blooms()) else { return 0 };
+        let Some(p) = self.pots.iter_mut().find(|p| p.id == id).and_then(|p| p.plant.as_mut()).filter(|p| p.takes_pollen()) else { return 0 };
         p.pollen = well.min(ROUNDS as u8);
         p.more_fruit()
     }

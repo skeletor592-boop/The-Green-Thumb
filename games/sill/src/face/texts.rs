@@ -59,7 +59,7 @@ pub fn say(says: Says, g: &Game) -> String {
             format!("{}: {}{picking}", sick.ail.def().name, sick.ail.def().fix)
         }
         Says::Likes if p.can_cook(p.thing) => format!("[{}]  COOK WHAT YOU HAVE PICKED", g.prompt(Do::Harvest)),
-        Says::Likes if p.carried.is_none() && pot.and_then(|x| x.plant.as_ref()).is_some_and(|x| x.blooms()) => format!("[{}]  IN BLOOM: POLLINATE THE FLOWERS", g.prompt(Do::Harvest)),
+        Says::Likes if p.carried.is_none() && pot.filter(|x| p.at_hand(x)).and_then(|x| x.plant.as_ref()).is_some_and(|x| x.blooms()) => format!("[{}]  IN BLOOM: POLLINATE THE FLOWERS", g.prompt(Do::Harvest)),
         Says::Likes if p.has_dug() => format!("[{}]  PUT IT BACK", g.prompt(Do::Remove)),
         Says::Likes if p.tool == Tool::Gear && pot.is_none() => Gear::ALL[p.gear_kind].about().into(),
         Says::Likes if p.tool == Tool::Cuttings && p.carried.is_none() => if Species::ALL[p.cutting_kind].roots_in_water() { "ROOTS IN WATER OR IN DAMP SOIL" } else { "ROOTS IN DAMP SOIL ONLY" }.into(),
