@@ -1,5 +1,7 @@
 # The Green Thumb
 
+> This copy is an archive. The game is now kept in [Opnix Zone](https://github.com/pyrotek45/opnix-zone/tree/main/games/sill).
+
 A quiet house with good light, seen in first person. Stand pots on any surface, hang them from the ceiling, fill them with soil, sow one of eight kinds of seed, water them, and watch them grow.
 
 ```bash
