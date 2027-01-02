@@ -217,6 +217,12 @@ impl Room {
             _ => {}
         }
     }
+    /// The last that each of the others sent with [`Room::pose`], as it came.
+    pub fn newest<T: DeserializeOwned>(&self) -> Vec<(u8, T)> {
+        let mut out: Vec<(u8, T)> = self.here().filter(|id| *id != self.me).filter_map(|id| Some((id, bincode::deserialize(&self.poses.get(&id)?.last()?.1).ok()?))).collect();
+        out.sort_by_key(|(id, _)| *id);
+        out
+    }
     /// Everyone else, smoothed.
     pub fn others<T: Blend + DeserializeOwned>(&self) -> Vec<(u8, T)> {
         let at = self.clock - BEHIND;

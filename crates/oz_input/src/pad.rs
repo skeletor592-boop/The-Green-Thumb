@@ -76,7 +76,14 @@ fn index(button: GamepadButton) -> Option<usize> {
     BUTTONS.iter().position(|(b, _)| *b == button)
 }
 
+/// Longer names for some of them, as people write them who make games, and those from above.
+const ALSO: [(&str, &str); 10] = [
+    ("left_shoulder", "l1"), ("right_shoulder", "r1"), ("left_trigger", "l2"), ("right_trigger", "r2"), ("left_stick", "l3"), ("right_stick", "r3"), ("dpad_up", "up"), ("dpad_down", "down"), ("dpad_left", "left"), ("dpad_right", "right"),
+];
+
+/// The button of that name, or of one of the longer names (`right_trigger`).
 pub fn button_named(name: &str) -> Option<GamepadButton> {
+    let name = ALSO.iter().find(|(also, _)| *also == name).map_or(name, |(_, short)| short);
     BUTTONS.iter().find(|(_, n)| *n == name).map(|(b, _)| *b)
 }
 

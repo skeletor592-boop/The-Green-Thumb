@@ -20,6 +20,7 @@
 #![allow(deprecated)]
 
 pub mod app;
+pub mod bricks;
 pub mod clipboard;
 pub mod controls;
 pub mod easel;

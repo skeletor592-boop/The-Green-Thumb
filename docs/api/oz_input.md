@@ -82,13 +82,44 @@ A physical key or mouse button.
 * `pub fn pressed(self, keys: &ButtonInput<KeyCode>, mouse: &ButtonInput<MouseButton>) -> bool`
 * `pub fn just_pressed(self, keys: &ButtonInput<KeyCode>, mouse: &ButtonInput<MouseButton>) -> bool`
 * `pub fn name(self) -> String` - Short name for prompts and the settings file.
-* `pub fn parse(text: &str) -> Option<Bind>`
+* `pub fn parse(text: &str) -> Option<Bind>` - From its name in the settings, or from a longer one that says the same (`MOUSE_LEFT`).
 
 ```rust
 pub const KEYS: &[(KeyCode, &str)];
 ```
 
 Keys that can be bound, with their names.
+
+
+## `oz_input::chord`
+
+A key or mouse button together with Ctrl, Shift or Alt: "CTRL+SHIFT+Z". For editors, which
+have more shortcuts than there are keys.
+
+```rust
+pub struct Held {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+```
+
+Which of the holding keys are down. Either side counts, and so does the Mac's command key as Ctrl.
+
+* `pub fn now(keys: &ButtonInput<KeyCode>) -> Self` - What is held right now.
+
+```rust
+pub struct Chord {
+    pub bind: Bind,
+    pub held: Held,
+}
+```
+
+One key or button, and what has to be held with it.
+
+* `pub fn name(self) -> String` - As saved and shown: "CTRL+Z".
+* `pub fn parse(text: &str) -> Option<Self>` - The other way round. None for what is no key.
+* `pub fn listen(keys: &ButtonInput<KeyCode>, mouse: &ButtonInput<MouseButton>) -> Option<Self>` - What the player has just pressed, for a screen that asks for a new shortcut. Ctrl, Shift and Alt wait for a key to go with them, and count by themselves when let go alone.
 
 
 ## `oz_input::device`
@@ -186,6 +217,7 @@ Everything every device is doing this frame.
 * `pub fn anything_down(&self) -> bool`
 * `pub fn label(&self, bind: Bind) -> String` - What to call a binding on screen: pad buttons by the name on the pad in hand.
 * `pub fn press(&mut self, bind: Bind)` - Fakes a press, for tests and demo runs.
+* `pub fn hold(&mut self, bind: Bind)` - Goes on holding what was pressed in an earlier frame.
 * `pub fn release(&mut self, bind: Bind)`
 * `pub fn let_go(&mut self)` - Lets go of everything at once.
 
@@ -497,6 +529,8 @@ Every button a player can move, with its name in settings files.
 ```rust
 pub fn button_named(name: &str) -> Option<GamepadButton>
 ```
+
+The button of that name, or of one of the longer names (`right_trigger`).
 
 ```rust
 pub fn button_id(button: GamepadButton) -> &'static str

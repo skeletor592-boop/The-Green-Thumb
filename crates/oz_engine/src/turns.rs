@@ -32,6 +32,9 @@ impl Default for Turns {
 /// After so many frames shadows are drawn even if nothing moved: what was still being loaded the
 /// last time is there by now.
 const AT_LAST: u32 = 60;
+/// Until then what is new in a lamp's light is drawn again after so many frames: the first time its
+/// shaders may still have been in the making, and then nothing was drawn at all.
+const AT_FIRST: u32 = 8;
 
 /// The lamps whose turn it is.
 #[derive(Resource, Clone, Default, ExtractResource)]
@@ -43,6 +46,8 @@ struct Due(Vec<Entity>);
 struct Drawn {
     /// Frames since then.
     waited: u32,
+    /// Frames since something new came into its light.
+    known: u32,
     /// Something has moved since.
     stale: bool,
     /// Which things were in its light.
@@ -61,13 +66,14 @@ fn sum(things: impl Iterator<Item = Entity>) -> u64 {
     things.fold(0, |sum, e| sum.wrapping_add(e.to_bits().wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29)))
 }
 
-type Lamps<'w, 's> = Query<'w, 's, (Entity, Option<&'static PointLight>, Option<&'static SpotLight>, Option<&'static CubemapVisibleEntities>, Option<&'static VisibleMeshEntities>), Or<(With<PointLight>, With<SpotLight>)>>;
+type Lamps<'w, 's> = Query<'w, 's, (Entity, &'static ViewVisibility, Option<&'static PointLight>, Option<&'static SpotLight>, Option<&'static CubemapVisibleEntities>, Option<&'static VisibleMeshEntities>), Or<(With<PointLight>, With<SpotLight>)>>;
 
 fn take_turns(turns: Res<Turns>, lamps: Lamps, moved: Query<(), Or<(Changed<GlobalTransform>, Changed<Mesh3d>)>>, mut due: ResMut<Due>, mut drawn: Local<EntityHashMap<Drawn>>) {
     let mut now = EntityHashMap::<Drawn>::default();
     let mut all = Vec::new();
-    for (lamp, round, spot, cube, seen) in &lamps {
-        if !(round.is_some_and(|l| l.shadow_maps_enabled) || spot.is_some_and(|l| l.shadow_maps_enabled)) {
+    for (lamp, lit, round, spot, cube, seen) in &lamps {
+        // (One that is off has no place among the shadows. When it goes on all are laid out anew.)
+        if !lit.get() || !(round.is_some_and(|l| l.shadow_maps_enabled) || spot.is_some_and(|l| l.shadow_maps_enabled)) {
             continue;
         }
         all.clear();
@@ -76,9 +82,11 @@ fn take_turns(turns: Res<Turns>, lamps: Lamps, moved: Query<(), Or<(Changed<Glob
             None => all.extend(seen.into_iter().flat_map(|seen| seen.entities.iter().copied())),
         }
         let of = sum(all.iter().copied());
-        let before = drawn.get(&lamp).copied().unwrap_or(Drawn { waited: AT_LAST, stale: true, of });
-        let stale = before.stale || before.of != of || before.waited >= AT_LAST || moved.contains(lamp) || all.iter().any(|e| moved.contains(*e));
-        now.insert(lamp, Drawn { waited: before.waited.saturating_add(1), stale, of });
+        let before = drawn.get(&lamp).copied().unwrap_or(Drawn { waited: AT_LAST, known: 0, stale: true, of });
+        let known = if before.of == of { before.known.saturating_add(1) } else { 0 };
+        let longest = if known < AT_LAST { AT_FIRST } else { AT_LAST };
+        let stale = before.stale || before.of != of || before.waited >= longest || moved.contains(lamp) || all.iter().any(|e| moved.contains(*e));
+        now.insert(lamp, Drawn { waited: before.waited.saturating_add(1), known, stale, of });
     }
     // Another lamp on or off: they stand elsewhere in the picture they share, and all are drawn.
     let same = now.len() == drawn.len() && now.keys().all(|lamp| drawn.contains_key(lamp));
@@ -133,6 +141,27 @@ impl Plugin for TurnsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::{camera::visibility::SetViewVisibility, ecs::system::RunSystemOnce};
+
+    #[test]
+    fn a_lamp_that_goes_on_has_everyones_shadows_drawn() {
+        let mut app = App::new();
+        app.init_resource::<Turns>().init_resource::<Due>().add_systems(Update, take_turns);
+        let light = PointLight { shadow_maps_enabled: true, ..default() };
+        let lamps: Vec<_> = (0..4).map(|_| app.world_mut().spawn(light).id()).collect();
+        let light_up = |app: &mut App, which: Vec<Entity>| {
+            app.world_mut().run_system_once(move |mut all: Query<&mut ViewVisibility>| which.iter().for_each(|e| all.get_mut(*e).expect("a lamp").set_visible())).expect("runs");
+        };
+        light_up(&mut app, lamps[..3].to_vec());
+        app.update();
+        assert_eq!(app.world().resource::<Due>().0.len(), 3, "the fourth is off");
+        app.update();
+        app.update();
+        assert!(app.world().resource::<Due>().0.is_empty(), "nothing moves");
+        light_up(&mut app, lamps[3..].to_vec());
+        app.update();
+        assert_eq!(app.world().resource::<Due>().0.len(), 4);
+    }
 
     #[test]
     fn who_waited_longest_goes_first_and_nobody_waits_for_good() {

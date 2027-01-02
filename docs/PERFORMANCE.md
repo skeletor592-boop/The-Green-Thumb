@@ -88,6 +88,23 @@ behind (`nightpatch::app::edges`). There is no two-sample MSAA everywhere: askin
 draws them only when due. For the sun it is cascades times triangles; three were as good as four.
 Things that throw no useful shadow should carry `NotShadowCaster`.
 
+The Green Thumb has nine lamps that throw shadows. With all of them lit at night, seen from the garden,
+a frame took 2150 ms in lavapipe, and 725 ms with `TurnsPlugin`, just after they were lit; with one, 645 and 515
+(4 threads, 1280x720, the same picture). A lamp that was hidden and is
+shown again takes a new place in the picture all shadows share: `turns` has to draw them all then,
+and again a little later, for the first time the shaders may not have been ready. Its grow lights throw none: six spots without a shadow are cheap.
+Its fires flicker only in brightness: a light that moves, however little, has all its shadows drawn in every frame.
+
+**A sun that moves has to move with every frame.** Turning it only every so often saves nothing, for its shadows are drawn
+anew in each frame anyway, and one sees them twitch. What does cost is changing a material: the sky's colours
+may well follow in steps (`day` in `games/sill/src/scene.rs`).
+
+**Shaders are made the first time something needs them**, and the picture stops meanwhile. A game started by
+itself inserts `oz_shell::LoadsFirst`: its loading screen stays until all are made. While `Curtain::closed`,
+have a crumb of every material before the eye, each with and without a shadow, and a lamp that throws one
+(`games/sill/src/scene/ready.rs`). `RUST_LOG=oz_shell=debug` lists every shader and says when loading was over:
+none but those of a changed setting should come after that line.
+
 **Bloom** is mostly its two largest steps. `swift::glow` makes it from 360 lines instead of 512: a
 third off, and no difference to be seen.
 
@@ -109,6 +126,25 @@ It also has to count frames, not only seconds, before it believes a change: at t
 the next ones were asked for before it. And a step has to be large enough to be measured.
 
 **Low settings must be cheaper.** Gapworks' LOW put MSAA on. Look at what each step really does.
+
+**What there can be any number of has to be small.** A grown plant of The Green Thumb weighed about 3 MB, and a thousand of
+them ran a machine with 16 GB out of memory. Its meshes now live on the graphics card alone (`RenderAssetUsages::RENDER_WORLD`)
+and are packed (`scene.rs`, `packed`). Do not pack the places of such a mesh with Bevy 0.20.1: it forgets their size on the way
+to the card and draws nothing, without a word in the log. Memory that fell by a lot is a reason to look at the picture.
+
+**What is hidden still weighs.** The Green Thumb had its three houses in one world and hid two of them, with every plant in
+them. Now only the map one is in exists (`scene.rs`, `maps`): all of it hangs from one root, which goes when one leaves, and
+the next is built in the dark of the way there, which lasts until the plants are drawn. The rules still know every house, for
+numbers are light, and what was planted goes on growing.
+
+**Do not draw a whole room again because one number in it changed.** The Green Thumb drew three storage rooms anew at
+every harvest, up to 430,000 points in one frame, and it was felt as a stutter. Now what lies together is a part of its own
+(`sill/src/scene/stores.rs`, `Part`), one is drawn in a frame, and the slow ones only when somebody is near.
+
+**What changes little by little is shaped beside the game.** A dry plant that is watered gets up again in a second, and The Green Thumb shaped it two dozen times
+on the way, up to 21 ms each (hydrangea; 4 ms for most), which was felt as a stutter. Now points, light and packing are made on a thread of the
+`AsyncComputeTaskPool`, and the old plant stays until the new one is ready (`sill/src/scene.rs`, `shaped`, `Drawn::next`).
+`how_long_a_plant_takes` there measures it.
 
 **Meshes** are mostly given to the graphics card and gone from memory: asking one for its
 vertices then panics. Count on `RenderAssetUsages`.

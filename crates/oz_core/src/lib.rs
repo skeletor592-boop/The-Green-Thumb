@@ -13,12 +13,14 @@
 //!   archipelagos, themed random towns, and fixed maps indoors and out.
 //! * [`arsenal`] - weapons, attachments, mods and the stat pipeline.
 //! * [`content`] - enemy / structure / upgrade definitions and the [`content::Catalog`].
+//! * [`cost`] - what each part of a program costs.
+//! * [`history`] - undo with branches.
 //! * [`kit`] - a ready-made arsenal games can reuse.
 //! * [`economy`] - shared stock and costs.
 //! * [`forge`] - maps players build: the prop catalogue and the map format.
 //! * [`synth`] - procedural sound effects.
+//! * [`letters`] - letters to read, as fonts; [`strokes`] - letters for show; [`ttf`] - font files.
 //! * [`named`] - names for what was a bare number, still one byte in saves.
-//! * [`ttf`] - fonts drawn in code.
 //! * [`launcher`] - how a game knows the launcher started it.
 //! * [`legible`] - whether writing can be read on what is behind it.
 //! * [`lighting`] - light behaviours, sky rigs, flares and the light budget.
@@ -29,10 +31,15 @@ pub mod arsenal;
 pub mod body;
 pub mod collide;
 pub mod content;
+pub mod cost;
 pub mod economy;
 pub mod flush;
 pub mod forge;
+pub mod handling;
+pub mod history;
+pub mod inside;
 pub mod kit;
+pub mod letters;
 pub mod legible;
 pub mod lighting;
 pub mod material;
@@ -43,7 +50,9 @@ pub mod rng;
 pub mod robot;
 pub mod sights;
 pub mod spread;
+pub mod spring;
 pub mod strokes;
+pub mod swing;
 pub mod synth;
 pub mod particles;
 pub mod texture;

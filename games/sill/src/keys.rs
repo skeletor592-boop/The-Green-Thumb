@@ -1,5 +1,6 @@
 //! Everything a player can do, and the keys and buttons for it. All of them can be changed.
 
+use crate::bar::BOXES;
 use bevy::prelude::*;
 use oz_input::{actions::Action, bind::Bind};
 
@@ -11,21 +12,26 @@ pub enum Do {
     Right,
     Hurry,
     Crouch,
+    Jump,
     Use,
     Harvest,
     Remove,
     Undo,
-    Pots,
-    Soil,
-    Seeds,
-    Water,
-    Hands,
+    /// One of the boxes at the bottom, from 0.
+    Box(u8),
+    Guide,
+    /// The list of all notifications.
+    Notices,
+    /// Writes to friends.
+    Chat,
     Choose,
     NextKind,
     LastKind,
+    Snap,
+    /// Turns what is about to be put down.
+    Rotate,
     Lamp,
     Faster,
-    Sleep,
 }
 
 /// All about one action: its name in the file and on the screen, two keys, and a button.
@@ -34,6 +40,23 @@ type About = (&'static str, &'static str, [Option<Bind>; 2], Option<GamepadButto
 const fn key(k: KeyCode) -> Option<Bind> {
     Some(Bind::Key(k))
 }
+
+/// The boxes at the bottom of the screen, along the row of numbers.
+const BOXED: [About; BOXES] = {
+    use KeyCode as K;
+    [
+        ("box1", "BOX 1", [key(K::Digit1), None], None),
+        ("box2", "BOX 2", [key(K::Digit2), None], None),
+        ("box3", "BOX 3", [key(K::Digit3), None], None),
+        ("box4", "BOX 4", [key(K::Digit4), None], None),
+        ("box5", "BOX 5", [key(K::Digit5), None], None),
+        ("box6", "BOX 6", [key(K::Digit6), None], None),
+        ("box7", "BOX 7", [key(K::Digit7), None], None),
+        ("box8", "BOX 8", [key(K::Digit8), None], None),
+        ("box9", "BOX 9", [key(K::Digit9), None], None),
+        ("box10", "BOX 10", [key(K::Digit0), None], None),
+    ]
+};
 
 impl Do {
     fn about(self) -> About {
@@ -46,29 +69,34 @@ impl Do {
             Do::Right => ("right", "WALK RIGHT", [key(K::KeyD), key(K::ArrowRight)], None),
             Do::Hurry => ("hurry", "HURRY", [key(K::ShiftLeft), None], Some(B::LeftThumb)),
             Do::Crouch => ("crouch", "CROUCH", [key(K::KeyC), key(K::ControlLeft)], Some(B::RightThumb)),
+            Do::Jump => ("jump", "JUMP", [key(K::Space), None], Some(B::LeftTrigger2)),
             Do::Use => ("use", "USE TOOL", [Some(Bind::Mouse(MouseButton::Left)), key(K::KeyE)], Some(B::RightTrigger2)),
             Do::Harvest => ("harvest", "HARVEST", [key(K::KeyH), None], Some(B::West)),
             Do::Remove => ("remove", "REMOVE", [key(K::KeyX), None], Some(B::North)),
             Do::Undo => ("undo", "UNDO", [key(K::KeyZ), None], Some(B::East)),
-            Do::Pots => ("pots", "STRAIGHT TO POTS", [key(K::Digit1), None], None),
-            Do::Soil => ("soil", "STRAIGHT TO SOIL", [key(K::Digit2), None], None),
-            Do::Seeds => ("seeds", "STRAIGHT TO SEEDS", [key(K::Digit3), None], None),
-            Do::Water => ("water", "STRAIGHT TO CAN", [key(K::Digit4), None], None),
-            Do::Hands => ("hands", "STRAIGHT TO HANDS", [key(K::Digit5), None], None),
-            Do::Choose => ("choose", "CHOOSE WHAT TO USE", [key(K::KeyQ), key(K::Tab)], Some(B::LeftTrigger)),
-            Do::NextKind => ("next_kind", "NEXT POT OR SEED", [key(K::BracketRight), None], Some(B::DPadRight)),
-            Do::LastKind => ("last_kind", "LAST POT OR SEED", [key(K::BracketLeft), None], Some(B::DPadLeft)),
+            Do::Box(i) => BOXED[i as usize % BOXES],
+            Do::Guide => ("guide", "PLANT ENCYCLOPEDIA", [key(K::KeyG), None], Some(B::RightTrigger)),
+            // (On a controller it is in the menu: all of its buttons do something already.)
+            Do::Notices => ("notices", "NOTIFICATIONS", [key(K::KeyN), None], None),
+            // (So is this.)
+            Do::Chat => ("chat", "CHAT WITH FRIENDS", [key(K::Enter), key(K::KeyY)], None),
+            Do::Choose => ("choose", "BAG", [Some(Bind::Mouse(MouseButton::Right)), key(K::Tab)], Some(B::LeftTrigger)),
+            Do::NextKind => ("next_kind", "NEXT BOX, OR TURN POT", [key(K::BracketRight), None], Some(B::DPadRight)),
+            Do::LastKind => ("last_kind", "LAST BOX, OR TURN POT", [key(K::BracketLeft), None], Some(B::DPadLeft)),
+            Do::Snap => ("snap", "SNAP INTO ROWS", [key(K::KeyV), None], Some(B::South)),
+            // (It shares its button with removing: that is not done while something is being put down.)
+            Do::Rotate => ("rotate", "ROTATE WHAT YOU PLACE", [key(K::KeyR), None], Some(B::North)),
             Do::Lamp => ("lamp", "ROOM LAMP", [key(K::KeyF), None], Some(B::DPadUp)),
             Do::Faster => ("faster", "SPEED UP TIME", [key(K::KeyT), None], Some(B::DPadDown)),
-            Do::Sleep => ("sleep", "SLEEP", [key(K::KeyN), None], Some(B::Select)),
         }
     }
 }
 
 impl Action for Do {
     const ALL: &'static [Self] = &[
-        Do::Forward, Do::Back, Do::Left, Do::Right, Do::Hurry, Do::Crouch, Do::Use, Do::Harvest, Do::Remove, Do::Undo, Do::Pots,
-        Do::Soil, Do::Seeds, Do::Water, Do::Hands, Do::Choose, Do::NextKind, Do::LastKind, Do::Lamp, Do::Faster, Do::Sleep,
+        Do::Forward, Do::Back, Do::Left, Do::Right, Do::Hurry, Do::Crouch, Do::Jump, Do::Use, Do::Harvest, Do::Remove, Do::Undo,
+        Do::Box(0), Do::Box(1), Do::Box(2), Do::Box(3), Do::Box(4), Do::Box(5), Do::Box(6), Do::Box(7), Do::Box(8), Do::Box(9),
+        Do::Guide, Do::Notices, Do::Chat, Do::Choose, Do::NextKind, Do::LastKind, Do::Snap, Do::Rotate, Do::Lamp, Do::Faster,
     ];
     fn id(self) -> &'static str {
         self.about().0

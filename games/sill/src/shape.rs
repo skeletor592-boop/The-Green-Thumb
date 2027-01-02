@@ -24,12 +24,14 @@ pub enum Look {
     Grass,
     Stone,
     Fruit,
+    /// Panes that are seen through.
+    Glass,
 }
 
 impl Look {
-    pub const ALL: [Look; 17] = [
+    pub const ALL: [Look; 18] = [
         Look::Paint, Look::Boards, Look::Wood, Look::Plaster, Look::Terracotta, Look::Glaze, Look::Soil, Look::Leaf, Look::Stem,
-        Look::Petal, Look::Cloth, Look::Rug, Look::Metal, Look::Tiles, Look::Grass, Look::Stone, Look::Fruit,
+        Look::Petal, Look::Cloth, Look::Rug, Look::Metal, Look::Tiles, Look::Grass, Look::Stone, Look::Fruit, Look::Glass,
     ];
 }
 
@@ -67,6 +69,11 @@ impl Stand {
 
     pub fn point(&self, v: Vec3) -> Vec3 {
         self.at + self.way(v)
+    }
+
+    /// Where something stands that stands so in this.
+    pub fn and(&self, inner: &Stand) -> Stand {
+        Stand { x: self.way(inner.x), y: self.way(inner.y), z: self.way(inner.z), at: self.point(inner.at) }
     }
 }
 
@@ -147,6 +154,17 @@ const ACROSS: usize = 5;
 const PATCH: f32 = 0.45;
 
 impl Shape {
+    /// Adds another shape to it.
+    pub fn join(&mut self, other: Shape) {
+        let first = self.pos.len() as u32;
+        self.pos.extend(other.pos);
+        self.nor.extend(other.nor);
+        self.uv.extend(other.uv);
+        self.tan.extend(other.tan);
+        self.col.extend(other.col);
+        self.idx.extend(other.idx.iter().map(|i| i + first));
+    }
+
     pub fn is_empty(&self) -> bool {
         self.idx.is_empty()
     }
@@ -175,6 +193,23 @@ impl Shape {
         self.tri(a, c, d);
     }
 
+    /// A board that may lie aslant: from one point to another along its edge, so far down and so thick. All its
+    /// sides are there to be seen.
+    pub fn plank(&mut self, [a, b]: [Vec3; 2], down: Vec3, thick: Vec3, colour: Vec3) {
+        let long = b - a;
+        let middle = a + (long + down + thick) * 0.5;
+        for (to, by, off) in [(long, down, thick), (long, thick, down), (down, thick, long)] {
+            for from in [a, a + off] {
+                let face = from + (to + by) * 0.5;
+                let n = to.cross(by).normalize_or(Vec3::Y);
+                let n = if n.dot(face - middle) < 0.0 { -n } else { n };
+                let size = Vec2::new(to.length(), by.length());
+                let at = [(from, Vec2::ZERO), (from + to, Vec2::new(size.x, 0.0)), (from + to + by, size), (from + by, Vec2::new(0.0, size.y))].map(|(p, uv)| self.point(p, n, uv, to, colour));
+                self.quad(at[0], at[1], at[2], at[3]);
+            }
+        }
+    }
+
     /// A box from corner to corner. `round` is how far its edges are rounded off; soft things
     /// have a `soft` rounding of several steps. Wood grain runs along its longest side.
     pub fn block(&mut self, lo: Vec3, hi: Vec3, colour: Vec3, round: f32, soft: bool) -> &mut Self {
@@ -183,18 +218,11 @@ impl Shape {
         let long = if half.x >= half.y && half.x >= half.z { 0 } else if half.y >= half.z { 1 } else { 2 };
         // Where the grid lines of a side lie, from edge to edge.
         let lines = |h: f32| -> Vec<f32> {
-            if r <= 0.0 || soft {
-                let steps: &[f32] = if soft { &[0.0, 0.25, 0.58, 1.0] } else { &[0.0] };
-                let mut l: Vec<f32> = steps.iter().map(|s| -h + r * s).collect();
-                let n = ((h * 2.0 / PATCH).ceil() as usize).max(1);
-                l.extend((1..n).map(|i| -h + 2.0 * h * i as f32 / n as f32).filter(|x| x.abs() < h - r - 0.001));
-                l.extend(steps.iter().rev().map(|s| h - r * s));
-                return l;
-            }
+            let steps: &[f32] = if soft { &[0.0, 0.25, 0.58, 1.0] } else if r > 0.0 { &[0.0, 1.0] } else { &[0.0] };
+            let mut l: Vec<f32> = steps.iter().map(|s| -h + r * s).collect();
             let n = ((h * 2.0 / PATCH).ceil() as usize).max(1);
-            let mut l = vec![-h, -h + r];
             l.extend((1..n).map(|i| -h + 2.0 * h * i as f32 / n as f32).filter(|x| x.abs() < h - r - 0.001));
-            l.extend([h - r, h]);
+            l.extend(steps.iter().rev().map(|s| h - r * s));
             l
         };
         let axis = [Vec3::X, Vec3::Y, Vec3::Z];

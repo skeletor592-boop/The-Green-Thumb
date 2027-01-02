@@ -7,11 +7,16 @@
 pub mod curtain;
 pub mod fit;
 pub mod frame;
+#[cfg(windows)]
+mod icon;
 #[cfg(feature = "profile")]
 pub mod profile;
 pub mod shared;
+pub mod outside;
+#[cfg(feature = "audio")]
+pub mod speaker;
 pub mod typeface;
 
-pub use curtain::{Deaf, Leave, ShellPlugin};
+pub use curtain::{Deaf, Leave, LoadsFirst, ShellPlugin};
 pub use frame::{Place, launched, quit_label, window};
 pub use shared::Shared;

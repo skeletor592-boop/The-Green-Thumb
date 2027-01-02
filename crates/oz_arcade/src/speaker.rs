@@ -2,13 +2,15 @@
 //! each other with drums that come in as it gets hot.
 
 #[cfg(feature = "audio")]
-use crate::{game::{Noise, game}, sfx::{Mix, space}, song::{render, wav}};
+use crate::{game::game, song::render};
+use crate::{game::Noise, sfx::{Mix, space}, song::{Song, wav}};
+use std::collections::HashMap;
 #[cfg(feature = "audio")]
 use bevy::audio::{AudioSinkPlayback, PlaybackMode, Volume};
 use crate::{easel::Easel, save::Settings};
 use bevy::prelude::*;
 #[cfg(feature = "audio")]
-use std::{collections::HashMap, sync::{Arc, Mutex}};
+use std::sync::{Arc, Mutex};
 
 struct Ask {
     sound: usize,
@@ -17,8 +19,25 @@ struct Ask {
     at: Option<Vec3>,
 }
 
+/// Something tried out in an editor: a file as [`wav`] makes it.
+pub struct Trial {
+    pub wav: Vec<u8>,
+    /// Goes round until something else is tried out in its place.
+    pub round: bool,
+    /// How loud, of what the player's own volume allows.
+    pub volume: f32,
+}
+
+/// So many things can be tried out beside each other: a song, and the note one adds to it.
+pub const TRIALS: usize = 2;
+
 #[derive(Resource, Default)]
 pub struct Speaker {
+    /// What is to be tried out next in each place; `Some(None)` ends what is there.
+    trials: [Option<Option<Trial>>; TRIALS],
+    /// Where what is tried out has got to, in seconds since it began.
+    heard: [Option<f32>; TRIALS],
+    lost: bool,
     queue: Vec<Ask>,
     hums: Vec<(f32, f32)>,
     /// Which of the game's songs, and how much of its drums (0..1).
@@ -28,9 +47,38 @@ pub struct Speaker {
     pub hush: bool,
     /// How far a sound carries, in metres, at half its loudness.
     pub carry: f32,
+    learnt: Vec<(usize, Vec<u8>)>,
+    songs: HashMap<usize, Song>,
 }
 
 impl Speaker {
+    /// A sound made while the game runs, as the file [`wav`] makes. Numbers from the end of the
+    /// game's own list on; one learnt again is another from now on.
+    pub fn learn(&mut self, sound: usize, wav: Vec<u8>) {
+        self.learnt.retain(|l| l.0 != sound);
+        self.learnt.push((sound, wav));
+    }
+    /// A song made while the game runs, or changed.
+    pub fn learn_song(&mut self, song: usize, what: Song) {
+        self.songs.insert(song, what);
+    }
+    /// Tries something out, in place of what is tried out there now. Only the player's volume has
+    /// a say in how loud it is, and not how loud they want music or sounds in a game.
+    pub fn audition(&mut self, place: usize, what: Trial) {
+        self.trials[place % TRIALS] = Some(Some(what));
+    }
+    /// Ends what is tried out there.
+    pub fn hold(&mut self, place: usize) {
+        self.trials[place % TRIALS] = Some(None);
+    }
+    /// Where what is tried out there has got to, in seconds since it began; none when nothing is.
+    pub fn heard(&self, place: usize) -> Option<f32> {
+        self.heard[place % TRIALS]
+    }
+    /// Nothing can be heard at all: there is nothing in this computer to play it.
+    pub fn lost(&self) -> bool {
+        self.lost
+    }
     pub fn play(&mut self, sound: usize) {
         self.ask(sound, 1.0, 1.0, None);
     }
@@ -82,7 +130,7 @@ fn made(noise: &Noise, looped: bool) -> Vec<u8> {
 
 #[cfg(feature = "audio")]
 #[derive(Resource)]
-struct Bank(Vec<Handle<AudioSource>>);
+struct Bank(HashMap<usize, Handle<AudioSource>>);
 #[cfg(feature = "audio")]
 #[derive(Component)]
 struct Hum(usize, f32);
@@ -98,6 +146,8 @@ type Desk = Arc<Mutex<Option<[Vec<u8>; 2]>>>;
 #[cfg(feature = "audio")]
 #[derive(Resource, Default)]
 struct Jukebox {
+    /// Songs that came while it ran.
+    learnt: HashMap<usize, Song>,
     songs: HashMap<usize, [Handle<AudioSource>; 2]>,
     making: Option<(usize, Desk)>,
 }
@@ -109,7 +159,7 @@ fn load(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
         let hands: Vec<_> = sounds.chunks(sounds.len().div_ceil(4).max(1)).map(|set| scope.spawn(move || set.iter().map(|n| made(n, false)).collect::<Vec<_>>())).collect();
         hands.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
     });
-    commands.insert_resource(Bank(bytes.into_iter().map(|b| sources.add(AudioSource { bytes: b.into() })).collect()));
+    commands.insert_resource(Bank(bytes.into_iter().map(|b| sources.add(AudioSource { bytes: b.into() })).enumerate().collect()));
     for (i, n) in game().hums.iter().enumerate() {
         commands.spawn((Hum(i, 0.0), AudioPlayer::new(sources.add(AudioSource { bytes: made(n, true).into() })), PlaybackSettings::LOOP.with_volume(Volume::Linear(0.0))));
     }
@@ -136,13 +186,16 @@ fn awake(settings: &Settings, windows: &Query<&Window>) -> f32 {
 }
 
 #[cfg(feature = "audio")]
-fn play(mut commands: Commands, bank: Res<Bank>, mut speaker: ResMut<Speaker>, settings: Res<Settings>, easel: Res<Easel>, windows: Query<&Window>) {
+fn play(mut commands: Commands, mut bank: ResMut<Bank>, mut sources: ResMut<Assets<AudioSource>>, mut speaker: ResMut<Speaker>, settings: Res<Settings>, easel: Res<Easel>, windows: Query<&Window>) {
     let carry = speaker.carry.max(4.0);
     let level = settings.get("sound") * awake(&settings, &windows);
+    for (n, bytes) in std::mem::take(&mut speaker.learnt) {
+        bank.0.insert(n, sources.add(AudioSource { bytes: bytes.into() }));
+    }
     for ask in std::mem::take(&mut speaker.queue) {
         let far = ask.at.map_or(0.0, |p| p.distance(easel.eye.translation));
         let volume = ask.volume * level / (1.0 + (far / carry).powi(2));
-        let Some(clip) = bank.0.get(ask.sound) else { continue };
+        let Some(clip) = bank.0.get(&ask.sound) else { continue };
         if volume < 0.01 {
             continue;
         }
@@ -150,6 +203,66 @@ fn play(mut commands: Commands, bank: Res<Bank>, mut speaker: ResMut<Speaker>, s
         // How loud is worked out above; the place only says from which side.
         let way = ask.at.map_or(Vec3::ZERO, |p| (p - easel.eye.translation).normalize_or_zero());
         commands.spawn((AudioPlayer::new(clip.clone()), how, Transform::from_translation(easel.eye.translation + way)));
+    }
+}
+
+/// What is tried out: comes in at once and goes without a click.
+#[cfg(feature = "audio")]
+#[derive(Component)]
+struct Tried {
+    place: usize,
+    volume: f32,
+    level: f32,
+    going: bool,
+}
+
+#[cfg(feature = "audio")]
+fn audition(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>, mut speaker: ResMut<Speaker>, settings: Res<Settings>, windows: Query<&Window>, time: Res<Time<Real>>, mut tried: Query<(Entity, &mut Tried, Option<&mut AudioSink>)>) {
+    /// How long it takes to come and to go, in seconds.
+    const EDGE: f32 = 0.03;
+    let new: Vec<_> = speaker.trials.iter_mut().map(Option::take).collect();
+    let loud = awake(&settings, &windows);
+    speaker.heard = Default::default();
+    for (e, mut t, sink) in &mut tried {
+        t.going |= new[t.place].is_some();
+        if let Some(mut sink) = sink {
+            let step = time.delta_secs() / EDGE;
+            t.level = if t.going { t.level - step } else { (t.level + step).min(1.0) };
+            sink.set_volume(Volume::Linear(t.level.max(0.0) * t.volume * loud));
+            if t.going && t.level <= 0.0 || sink.empty() {
+                commands.entity(e).despawn();
+            } else if !t.going {
+                speaker.heard[t.place] = Some(sink.position().as_secs_f32());
+            }
+        } else if t.going {
+            commands.entity(e).despawn();
+        }
+    }
+    for (place, trial) in new.into_iter().enumerate() {
+        let Some(Some(t)) = trial else { continue };
+        let mode = if t.round { PlaybackMode::Loop } else { PlaybackMode::Once };
+        // (A short sound begins with its loudest part: it is there from the first moment.)
+        let level = if t.round { 0.0 } else { 1.0 };
+        commands.spawn((Tried { place, volume: t.volume, level, going: false }, AudioPlayer::new(sources.add(AudioSource { bytes: t.wav.into() })), PlaybackSettings { mode, volume: Volume::Linear(level * t.volume * loud), ..default() }));
+        speaker.heard[place] = Some(0.0);
+    }
+}
+
+/// Notices when nothing of what is to be played ever begins: then there is no device for it. What
+/// waits is thrown away, or it would pile up for as long as the game runs.
+#[cfg(feature = "audio")]
+fn listen(mut commands: Commands, mut speaker: ResMut<Speaker>, time: Res<Time<Real>>, mut waited: Local<f32>, dumb: Query<Entity, (With<AudioPlayer>, Without<AudioSink>, Without<SpatialAudioSink>)>, sounding: Query<(), Or<(With<AudioSink>, With<SpatialAudioSink>)>>) {
+    /// How long a sound may take to begin, in seconds.
+    const PATIENCE: f32 = 3.0;
+    if !sounding.is_empty() {
+        (*waited, speaker.lost) = (0.0, false);
+    } else if !dumb.is_empty() {
+        *waited += time.delta_secs().min(0.1);
+        if *waited > PATIENCE {
+            speaker.lost = true;
+            // (Some of them may be going already, in this very frame.)
+            dumb.iter().for_each(|e| commands.entity(e).try_despawn());
+        }
     }
 }
 
@@ -169,7 +282,7 @@ fn jukebox(
     mut commands: Commands,
     mut box_: ResMut<Jukebox>,
     mut sources: ResMut<Assets<AudioSource>>,
-    speaker: Res<Speaker>,
+    mut speaker: ResMut<Speaker>,
     settings: Res<Settings>,
     windows: Query<&Window>,
     time: Res<Time<Real>>,
@@ -180,11 +293,18 @@ fn jukebox(
         box_.songs.insert(song, layers.map(|bytes| sources.add(AudioSource { bytes: bytes.into() })));
         box_.making = None;
     }
+    for (n, song) in std::mem::take(&mut speaker.songs) {
+        // What plays of the old one goes; the new one is made and comes in.
+        box_.songs.remove(&n);
+        box_.making = None;
+        box_.learnt.insert(n, song);
+        playing.iter().filter(|(_, p, _)| p.song == n).for_each(|(e, ..)| commands.entity(e).despawn());
+    }
     let (want, on) = (speaker.song, settings.get("music") > 0.0);
     if box_.songs.len() > 2 {
         box_.songs.retain(|s, _| *s == want || playing.iter().any(|(_, p, _)| p.song == *s));
     }
-    if on && !box_.songs.contains_key(&want) && box_.making.is_none() && let Some(song) = game().songs.get(want).copied() {
+    if on && !box_.songs.contains_key(&want) && box_.making.is_none() && let Some(song) = box_.learnt.get(&want).or_else(|| game().songs.get(want)).copied() {
         let desk = Desk::default();
         box_.making = Some((want, desk.clone()));
         std::thread::spawn(move || {
@@ -223,9 +343,14 @@ impl Plugin for SpeakerPlugin {
         app.init_resource::<Speaker>().add_systems(PostUpdate, note.before(Emptied));
         app.configure_sets(PostUpdate, Emptied);
         #[cfg(feature = "audio")]
-        app.init_resource::<Jukebox>().add_systems(Startup, load).add_systems(PostUpdate, (play.in_set(Emptied), hum, jukebox));
+        app.init_resource::<Jukebox>().add_systems(Startup, load).add_systems(PostUpdate, (play.in_set(Emptied), hum, jukebox, audition, listen));
         #[cfg(not(feature = "audio"))]
-        app.add_systems(PostUpdate, (|mut speaker: ResMut<Speaker>| speaker.queue.clear()).in_set(Emptied));
+        app.add_systems(PostUpdate, (|mut speaker: ResMut<Speaker>| {
+            speaker.queue.clear();
+            speaker.learnt.clear();
+            speaker.songs.clear();
+            speaker.trials = Default::default();
+        }).in_set(Emptied));
     }
 }
 

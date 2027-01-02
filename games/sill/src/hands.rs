@@ -1,13 +1,13 @@
 //! Keyboard, mouse and controller, made into wishes. Everything can be done with either.
 
-use crate::{chooser::Chooser, face::Pressed, game::{Game, Home}, keys::Do, menu::Row, play::{Pick, Tool, Wish}, settings::sizes_for};
+use crate::{asks::Target, bar::BOXES, books::{Book, Reading, SHOWN}, bag::{Bag, Outcome, Press}, chat::{self, Chat}, face::Pressed, game::{Click, Game, Home}, keys::Do, menu::Row, plants::Species, play::{Heard, Tool, Wish}, search::{MOST_LETTERS, Search}, settings::{Screen, sizes_for}, stock::Item};
 use bevy::{
     input::{keyboard::{Key, KeyboardInput}, mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll}},
     prelude::*,
-    window::{CursorGrabMode, CursorOptions, Monitor, PresentMode, PrimaryWindow},
+    window::{CursorGrabMode, CursorOptions, Monitor, PresentMode, PrimaryMonitor, PrimaryWindow, WindowMode},
 };
 use oz_engine::clipboard;
-use oz_input::{actions::Hands, bind::{Bind, KEYS}, device::{keyboard_touched, pad_touched}, pad::{BUTTONS, Family}};
+use oz_input::{actions::Hands, bind::{Bind, KEYS}, device::{keyboard_touched, pad_touched}, nav::{Repeater, UiNav}, pad::{BUTTONS, Family}, stick::deadzone};
 use oz_shell::Leave;
 
 /// Radians for each point the mouse moves.
@@ -16,12 +16,45 @@ const MOUSE: f32 = 0.0021;
 const STICK: Vec2 = Vec2::new(2.9, 2.0);
 const DEAD: f32 = 0.14;
 
-/// What picks a tool at once, in the order of the tools.
-pub const TOOLS: [Do; 5] = [Do::Pots, Do::Soil, Do::Seeds, Do::Water, Do::Hands];
+/// The directions that are held in a menu.
+#[derive(Default)]
+pub struct Ways {
+    again: Repeater,
+    /// Somebody was still walking as it opened. What they hold for that does not count until they let go.
+    walked: bool,
+    /// Letters go into a field.
+    types: bool,
+}
 
-fn round(v: Vec2) -> Vec2 {
-    let l = v.length();
-    if l <= DEAD { Vec2::ZERO } else { v / l * ((l - DEAD) / (1.0 - DEAD)).min(1.0) }
+/// What was pressed to get about in a menu, a book or the box that asks. These keys are always the same,
+/// so that nobody can lock themselves out of the page that changes the others. Held directions repeat.
+fn steer(keys: &ButtonInput<KeyCode>, mouse: &ButtonInput<MouseButton>, pads: &[&Gamepad], ways: &mut Ways, dt: f32) -> UiNav {
+    // While something is typed, letters are letters, and only these steer.
+    const NEVER_TYPED: [KeyCode; 5] = [KeyCode::ArrowUp, KeyCode::ArrowDown, KeyCode::ArrowLeft, KeyCode::ArrowRight, KeyCode::Enter];
+    let counts = |k: &KeyCode| !ways.types || NEVER_TYPED.contains(k);
+    let key = |k: &[KeyCode]| k.iter().any(|k| counts(k) && keys.pressed(*k));
+    let pad = |b: GamepadButton| pads.iter().any(|g| g.pressed(b));
+    let new = |k: &[KeyCode], b: GamepadButton| k.iter().any(|k| counts(k) && keys.just_pressed(*k)) || pads.iter().any(|g| g.just_pressed(b));
+    let held = [
+        key(&[KeyCode::ArrowUp, KeyCode::KeyW]) || pad(GamepadButton::DPadUp),
+        key(&[KeyCode::ArrowDown, KeyCode::KeyS]) || pad(GamepadButton::DPadDown),
+        key(&[KeyCode::ArrowLeft, KeyCode::KeyA]) || pad(GamepadButton::DPadLeft),
+        key(&[KeyCode::ArrowRight, KeyCode::KeyD]) || pad(GamepadButton::DPadRight),
+    ];
+    let stick = pads.iter().map(|g| g.left_stick()).find(|s| s.length() > DEAD).unwrap_or(Vec2::ZERO);
+    let mut nav = UiNav {
+        accept: new(&[KeyCode::Enter, KeyCode::Space], GamepadButton::South),
+        back: new(&[KeyCode::Backspace], GamepadButton::East),
+        alt: mouse.just_pressed(MouseButton::Right),
+        tab_prev: new(&[KeyCode::KeyQ], GamepadButton::LeftTrigger),
+        tab_next: new(&[KeyCode::KeyE], GamepadButton::RightTrigger),
+        ..default()
+    };
+    ways.walked &= held.contains(&true) || stick != Vec2::ZERO;
+    if !ways.walked && let Some(way) = ways.again.step(held, stick, dt) {
+        nav.press(way);
+    }
+    nav
 }
 
 pub fn read(
@@ -34,7 +67,10 @@ pub fn read(
     mut game: ResMut<Game>,
     mut held: Local<bool>,
     mut let_go: Local<bool>,
+    mut again: Local<Ways>,
+    mut typed: MessageReader<KeyboardInput>,
 ) {
+    let fresh = letters(&mut typed);
     if let Some((pad, name)) = pads.iter().find(|(g, _)| pad_touched(g)) {
         (game.pad, game.family) = (true, Family::of(pad, name.map(|n| n.as_str())));
     } else if keyboard_touched(&keys, &mouse, motion.delta) {
@@ -42,7 +78,7 @@ pub fn read(
     }
     let all: Vec<&Gamepad> = pads.iter().map(|(g, _)| g).collect();
     let hands = Hands { keys: Some((&keys, &mouse)), pads: &all };
-    let s = &game.settings;
+    let s = &game.settings.clone();
     let hit = |what: Do| s.binds.just_pressed(what, hands);
     let down = |what: Do| s.binds.pressed(what, hands);
     let one = |yes: bool, no: bool| yes as i32 - no as i32;
@@ -50,8 +86,8 @@ pub fn read(
     let mut w = Wish { turn: motion.delta * MOUSE * s.look_speed, ..default() };
     w.walk = Vec2::new(s.binds.axis(Do::Left, Do::Right, hands), s.binds.axis(Do::Back, Do::Forward, hands));
     for g in &all {
-        w.walk += round(g.left_stick());
-        let look = round(g.right_stick());
+        w.walk += deadzone(g.left_stick(), DEAD);
+        let look = deadzone(g.right_stick(), DEAD);
         // Slow for a small push, for aiming; fast for a large one.
         w.turn += look * look.length() * STICK * Vec2::new(1.0, -1.0) * s.look_speed * time.delta_secs();
     }
@@ -61,54 +97,198 @@ pub fn read(
     w.walk = w.walk.clamp_length_max(1.0);
     (w.hurry, w.crouch, w.using) = (down(Do::Hurry), down(Do::Crouch), down(Do::Use));
     w.used = w.using && !*held;
+    w.jump = hit(Do::Jump);
     *held = w.using;
-    w.pick = TOOLS.iter().position(|t| hit(*t)).map(|i| Pick { tool: Tool::ALL[i], kind: None });
+    w.to_box = (0..BOXES).find(|i| hit(Do::Box(*i as u8)));
     let wheel = scroll.delta.y;
     w.kind_by = one(wheel < 0.0 || hit(Do::NextKind), wheel > 0.0 || hit(Do::LastKind));
     (w.harvest, w.remove, w.undo) = (hit(Do::Harvest), hit(Do::Remove), hit(Do::Undo));
-    (w.lamp, w.faster, w.sleep) = (hit(Do::Lamp), hit(Do::Faster), hit(Do::Sleep));
+    (w.lamp, w.faster) = (hit(Do::Lamp), hit(Do::Faster));
+    w.rotate = hit(Do::Rotate) && game.play.places();
+    // One button of a controller is for both.
+    w.remove &= !w.rotate;
     // What was pressed to take something is let go of before it does anything else.
     *let_go &= w.using;
     if *let_go {
         (w.using, w.used) = (false, false);
     }
-    let (toggled, sides) = (hit(Do::Choose), one(hit(Do::Right), hit(Do::Left)));
-    let back = mouse.just_pressed(MouseButton::Right) || hit(Do::Back) || pads.iter().any(|(g, _)| g.just_pressed(GamepadButton::East));
-    let stick = all.iter().flat_map(|g| [g.left_stick(), g.right_stick()]).find(|s| s.length() > DEAD);
-    let Some(mut c) = game.chooser else {
-        if toggled && !game.paused && game.film.is_none() {
-            if game.play.carried.is_some() {
-                game.play.tell("PUT THE POT DOWN FIRST");
+    let pushed = |b: GamepadButton| all.iter().any(|g| g.just_pressed(b));
+    let guide = hit(Do::Guide);
+    let notices = hit(Do::Notices);
+    if game.coop.chat.writing.is_some() && !game.paused {
+        // What is written to friends has all the letters to itself.
+        writes(&mut game.coop.chat, &fresh, &keys, pushed);
+        (game.wish, *let_go) = (Wish::default(), true);
+        return;
+    }
+    if game.book.is_some() && !game.paused {
+        // A book has all the keys to itself, and always the same.
+        let mut nav = UiNav::default();
+        let ready = game.reads().is_some();
+        if let Some(book) = &mut game.book {
+            let (was, types) = (book.search.clone(), book.search.typing);
+            if ready {
+                nav = search(&mut book.search, &fresh, &keys, &mouse, &all, &mut again, time.delta_secs());
             } else {
-                game.chooser = Some(Chooser::open(&game.play));
+                nav = steer(&keys, &mouse, &all, &mut again, time.delta_secs());
+            }
+            book.looked_for(&was.find);
+            if types {
+                // Whoever is done typing has not yet said what is to be bought.
+                nav.accept = false;
+            } else {
+                nav.back |= guide && book.book == Book::Guide || notices && book.book == Book::Notices;
+                if keys.just_pressed(KeyCode::KeyR) || pushed(GamepadButton::West) {
+                    game.click = Some(Click::Sort(None));
+                }
             }
         }
-        game.wish = w;
+        // The wheel scrolls a list that is longer than the page, and goes along a short one.
+        let Game { book, play, cart, .. } = &mut *game;
+        if let Some(book) = book.as_mut().filter(|_| wheel != 0.0 && ready) {
+            const LINES: i32 = 2;
+            let many = book.lines(play, cart).len();
+            if many > SHOWN {
+                book.scroll(if wheel < 0.0 { LINES } else { -LINES }, many);
+            } else {
+                (nav.up, nav.down) = (nav.up || wheel > 0.0, nav.down || wheel < 0.0);
+            }
+        }
+        (game.nav, game.wish, *let_go) = (nav, Wish::default(), true);
         return;
-    };
-    // While something is chosen, nobody walks or looks about.
-    /// How much of the way out the pointer goes for each point the mouse moves.
-    const POINTER: f32 = 0.009;
-    c.point(motion.delta * Vec2::new(1.0, -1.0) * POINTER);
-    if let Some(at) = stick {
-        c.stick(at);
     }
-    let by = if sides != 0 { sides } else { w.kind_by };
-    if by != 0 {
-        c.step(by);
+    if game.asks.is_some() && !game.paused {
+        // So does the box that asks.
+        let nav = steer(&keys, &mouse, &all, &mut again, time.delta_secs());
+        (game.wish, *let_go) = (Wish { remove: game.answer(&nav).is_some(), ..default() }, true);
+        return;
     }
-    let mut stays = !toggled;
-    if back {
-        stays = c.back();
+    if game.play.chore.is_some() && !game.paused {
+        // A small game is played with what one walks, looks and works with, and with the arrows; and it is
+        // left with what goes back everywhere.
+        let arrows = |k: KeyCode, b: GamepadButton| (keys.pressed(k) || all.iter().any(|g| g.pressed(b))) as i32 as f32;
+        w.walk += Vec2::new(arrows(KeyCode::ArrowRight, GamepadButton::DPadRight) - arrows(KeyCode::ArrowLeft, GamepadButton::DPadLeft), arrows(KeyCode::ArrowUp, GamepadButton::DPadUp) - arrows(KeyCode::ArrowDown, GamepadButton::DPadDown));
+        game.wish = Wish {
+            walk: w.walk.clamp_length_max(1.0),
+            turn: w.turn,
+            used: w.used || !*let_go && (keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]) || pushed(GamepadButton::South)),
+            using: w.using || !*let_go && (keys.any_pressed([KeyCode::Enter, KeyCode::Space]) || all.iter().any(|g| g.pressed(GamepadButton::South))),
+            remove: mouse.just_pressed(MouseButton::Right) || keys.just_pressed(KeyCode::Backspace) || pushed(GamepadButton::East),
+            ..default()
+        };
+        return;
     }
-    let mut wish = Wish::default();
-    if w.used || hit(Do::Forward) {
-        *let_go = true;
-        wish.pick = c.take(&game.play);
-        stays &= wish.pick.is_none();
+    if let Some(mut bag) = game.bag.clone().filter(|_| !game.paused) {
+        // And the bag.
+        let was = bag.clone();
+        let types = bag.search.typing;
+        let nav = search(&mut bag.search, &fresh, &keys, &mouse, &all, &mut again, time.delta_secs());
+        bag.looked_for(&was.search.find);
+        if types && !keys.get_just_pressed().any(|k| (KeyCode::Digit0..=KeyCode::Digit9).contains(k)) {
+            w.to_box = None;
+        }
+        let mut wish = Wish::default();
+        let mut outcome = bag.turn(&nav, &game.play);
+        if wheel != 0.0 {
+            bag.scroll(if wheel < 0.0 { 1 } else { -1 }, &game.play);
+        }
+        match game.pressed.take() {
+            Some(Press::Tab(i)) => bag.go(i),
+            Some(Press::Sort(by)) => bag.sort_by(Some(by)),
+            Some(Press::Search) => bag.search.typing = true,
+            Some(Press::Filter) => bag.open_filter(),
+            Some(Press::Value(of, value)) => bag.sift(|s| s.press(of, value)),
+            Some(Press::Clear) => bag.sift(|s| *s = Default::default()),
+            Some(Press::Thing(i)) if i < bag.ready(&game.play) => {
+                bag.choose(i);
+                outcome = Outcome::Takes(bag.pick(&game.play));
+            }
+            Some(Press::Thing(_)) | None => {}
+        }
+        if !types && (keys.just_pressed(KeyCode::KeyR) || pushed(GamepadButton::LeftTrigger2)) {
+            bag.sort_by(None);
+        }
+        if !types && (keys.just_pressed(KeyCode::KeyX) || pushed(GamepadButton::RightTrigger2)) {
+            bag.open_filter();
+        }
+        game.bag_left = Some(bag.clone());
+        // The key that opened it closes it too, unless it is one that turns to another page.
+        if hit(Do::Choose) && !nav.tab_prev && !nav.tab_next && !nav.alt && !types {
+            outcome = Outcome::Closes;
+        }
+        // Straight into a box: the one whose key it is, or with a controller the one that was chosen. It
+        // stays open, for the next one.
+        if let Some(to) = w.to_box.or((game.pad && !types && hit(Do::Harvest)).then_some(game.play.bar.at)) {
+            wish.keep = (bag.ready(&game.play) > 0).then(|| (to, bag.pick(&game.play)));
+        } else if let Outcome::Takes(pick) = outcome {
+            wish.pick = Some(pick);
+        }
+        if (bag.at, bag.tab, bag.top, bag.search.typing, bag.sort, bag.sieve, bag.sifts) != (was.at, was.tab, was.top, was.search.typing, was.sort, was.sieve, was.sifts) {
+            game.play.heard_from_afar.push(Heard::Choose);
+        }
+        game.bag = (outcome == Outcome::Stays).then(|| bag.clone());
+        if guide && !types && !nav.tab_next && !nav.tab_prev {
+            // What the encyclopedia knows of the seeds that are chosen.
+            game.bag = None;
+            game.book = Some(if let Some(Item::Seeds(s)) = bag.held(&game.play) { Reading::about(s) } else { Reading::open(Book::Guide) });
+        }
+        (game.wish, *let_go) = (wish, true);
+        return;
     }
-    game.chooser = stays.then_some(c);
-    game.wish = wish;
+    game.pressed = None;
+    again.walked = true;
+    if game.play.asleep() {
+        // Nothing is opened in the dark. Any key will do to get up, but for those that belong to the system.
+        const NOT: [KeyCode; 6] = [KeyCode::AltLeft, KeyCode::AltRight, KeyCode::SuperLeft, KeyCode::SuperRight, KeyCode::PrintScreen, KeyCode::Escape];
+        let up = keys.get_just_pressed().any(|k| !NOT.contains(k)) || mouse.get_just_pressed().next().is_some() || all.iter().any(|g| g.get_just_pressed().any(|b| *b != GamepadButton::Start));
+        game.wish = Wish { used: up, ..default() };
+        return;
+    }
+    if guide && !game.paused && game.film.is_none() {
+        // At the plant that is looked at, or whose seeds are in the hand.
+        let p = &game.play;
+        let about = p.aimed().and_then(|x| x.plant.as_ref()).map(|x| x.species).or((p.tool == Tool::Seeds).then(|| Species::ALL[p.seed_kind]));
+        (game.book, game.bag) = (Some(about.map_or(Reading::open(Book::Guide), Reading::about)), None);
+        (game.wish, *let_go) = (Wish::default(), true);
+        return;
+    }
+    if notices && !game.paused && game.film.is_none() {
+        game.read_notices();
+        (game.wish, *let_go) = (Wish::default(), true);
+        return;
+    }
+    if hit(Do::Chat) && game.coop.together() && game.hands_free() && game.film.is_none() {
+        game.coop.chat.open();
+        game.play.heard_from_afar.push(Heard::Choose);
+        (game.wish, *let_go) = (Wish::default(), true);
+        return;
+    }
+    if hit(Do::Snap) && game.hands_free() && game.film.is_none() {
+        let on = !game.settings.snap;
+        game.settings.snap = on;
+        game.play.heard_from_afar.push(Heard::Choose);
+        game.play.tell(if on { "SNAPPING ON: POTS AND SHELVES LINE UP" } else { "SNAPPING OFF: PUT THINGS ANYWHERE" });
+        game.keep_settings();
+    }
+    if w.remove && game.hands_free() && game.film.is_none() && !game.play.has_dug() {
+        w.remove = game.ask_to_remove();
+        if !w.remove {
+            (game.wish, *let_go) = (Wish::default(), true);
+            return;
+        }
+    }
+    w.snap = game.settings.snap;
+    if hit(Do::Choose) && !game.paused && game.film.is_none() {
+        if game.play.carried.is_some() {
+            let first = if game.play.has_dug() { "PLANT IT FIRST, OR PUT IT BACK" } else { "PUT THE POT DOWN FIRST" };
+            game.play.tell(first);
+        } else {
+            game.bag = Some(Bag::open(&game.play, game.bag_left.as_ref()));
+            game.play.heard_from_afar.push(Heard::Choose);
+            w = Wish::default();
+        }
+    }
+    game.wish = w;
 }
 
 /// Waits for the new key or button of an action.
@@ -132,49 +312,127 @@ fn listen(game: &mut Game, what: Do, keys: &ButtonInput<KeyCode>, mouse: &Button
     game.keep_settings();
 }
 
+/// What can stand in a field: letters without accents, all of them large.
+pub fn plain(text: &str) -> String {
+    text.chars().filter(|c| c.is_ascii_graphic() || *c == ' ').map(|c| c.to_ascii_uppercase()).collect()
+}
+
+/// One frame of something that can be searched: what is typed goes into the field, and the rest steers.
+/// While something is typed letters and the D-pad write, and only arrows and Enter steer.
+fn search(field: &mut Search, fresh: &[Key], keys: &ButtonInput<KeyCode>, mouse: &ButtonInput<MouseButton>, pads: &[&Gamepad], ways: &mut Ways, dt: f32) -> UiNav {
+    let pushed = |b: GamepadButton| pads.iter().any(|g| g.just_pressed(b));
+    let types = field.typing;
+    ways.types = types;
+    let nav = steer(keys, mouse, if types { &[] } else { pads }, ways, dt);
+    ways.types = false;
+    if types {
+        // Escape and Start close one thing at a time, which `menu` sees to. The keys with numbers are for the
+        // ten boxes: there are none in names.
+        let fresh: Vec<Key> = fresh.iter().filter(|k| !matches!(k, Key::Escape) && !matches!(k, Key::Character(c) if c.chars().all(|c| c.is_ascii_digit()))).cloned().collect();
+        match edit(&mut field.find, MOST_LETTERS, &fresh, pressed_ctrl(keys), |b| b != GamepadButton::Start && pushed(b)) {
+            Edit::Goes => {}
+            Edit::Done => field.typing = false,
+            Edit::Left => drop(field.stop()),
+        }
+    } else if keys.just_pressed(KeyCode::KeyF) || pushed(GamepadButton::North) {
+        field.typing = true;
+    }
+    nav
+}
+
+/// A frame of writing to friends. Letters and the D-pad write; what is ready to be said is taken with Tab, or the
+/// bumpers of a controller.
+fn writes(chat: &mut Chat, fresh: &[Key], keys: &ButtonInput<KeyCode>, pushed: impl Fn(GamepadButton) -> bool) {
+    // (The key that opened it is still down, and repeats itself. Another one is a letter.)
+    chat.let_go |= keys.get_just_pressed().next().is_some() || keys.get_pressed().next().is_none();
+    if !chat.let_go {
+        return;
+    }
+    let back = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let tab = keys.just_pressed(KeyCode::Tab);
+    if tab && !back || pushed(GamepadButton::RightTrigger) {
+        return chat.take_ready(1);
+    }
+    if tab || pushed(GamepadButton::LeftTrigger) {
+        return chat.take_ready(-1);
+    }
+    // (Escape and Start close one thing at a time, which `menu` sees to.)
+    let fresh: Vec<Key> = fresh.iter().filter(|k| !matches!(k, Key::Escape)).cloned().collect();
+    let Some(text) = &mut chat.writing else { return };
+    match edit(text, chat::MOST_LETTERS, &fresh, pressed_ctrl(keys), |b| b != GamepadButton::Start && pushed(b)) {
+        Edit::Goes => {}
+        Edit::Done => chat.send(),
+        Edit::Left => drop(chat.close()),
+    }
+}
+
+/// What was typed since the last frame.
+fn letters(typed: &mut MessageReader<KeyboardInput>) -> Vec<Key> {
+    typed.read().filter(|e| e.state.is_pressed()).map(|e| e.logical_key.clone()).collect()
+}
+
+fn pressed_ctrl(keys: &ButtonInput<KeyCode>) -> bool {
+    keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight)
+}
+
+/// What becomes of a field that is typed in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Edit {
+    Goes,
+    Done,
+    /// It was thought better of.
+    Left,
+}
+
 /// Letters into a field. With a controller, up and down change the last one, right adds one and
 /// left takes it away.
-fn write(game: &mut Game, fresh: &[Key], ctrl: bool, pad: impl Fn(GamepadButton) -> bool) {
+fn edit(text: &mut String, most: usize, fresh: &[Key], ctrl: bool, pad: impl Fn(GamepadButton) -> bool) -> Edit {
     const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-. ";
-    let most = game.room_for_text();
     let mut more = String::new();
     for key in fresh {
         match key {
             Key::Character(c) if ctrl && c.eq_ignore_ascii_case("v") => more += &clipboard::paste().unwrap_or_default(),
             Key::Character(c) if !ctrl => more += c.as_str(),
             Key::Space => more.push(' '),
-            Key::Backspace => drop(game.text.pop()),
-            Key::Enter => return game.typed(),
-            Key::Escape => {
-                game.typing = None;
-                return;
-            }
+            Key::Backspace => drop(text.pop()),
+            Key::Enter => return Edit::Done,
+            Key::Escape => return Edit::Left,
             _ => {}
         }
     }
-    let more = more.chars().filter(|c| c.is_ascii_graphic() || *c == ' ').map(|c| c.to_ascii_uppercase());
-    game.text.extend(more);
-    game.text.truncate(most);
+    *text += &plain(&more);
+    text.truncate(most);
     let turn = pad(GamepadButton::DPadUp) as usize + pad(GamepadButton::DPadDown) as usize * (LETTERS.len() - 1);
     if turn > 0 {
-        let last = game.text.pop().and_then(|c| LETTERS.iter().position(|l| *l as char == c)).map_or(0, |i| (i + turn) % LETTERS.len());
-        game.text.push(LETTERS[last] as char);
+        let last = text.pop().and_then(|c| LETTERS.iter().position(|l| *l as char == c)).map_or(0, |i| (i + turn) % LETTERS.len());
+        text.push(LETTERS[last] as char);
     }
-    if pad(GamepadButton::DPadRight) && game.text.len() < most {
-        game.text.push('A');
+    if pad(GamepadButton::DPadRight) && text.len() < most {
+        text.push('A');
     }
     if pad(GamepadButton::DPadLeft) {
-        game.text.pop();
+        text.pop();
     }
     if pad(GamepadButton::South) || pad(GamepadButton::Start) {
-        game.typed();
+        Edit::Done
     } else if pad(GamepadButton::East) {
-        game.typing = None;
+        Edit::Left
+    } else {
+        Edit::Goes
     }
 }
 
-/// The menu: keys, D-pad or stick to choose a row, and what was clicked. These keys are always
-/// the same, so that nobody can lock themselves out of the page that changes them.
+/// The same for a field of the menu.
+fn write(game: &mut Game, home: &Home, fresh: &[Key], ctrl: bool, pad: impl Fn(GamepadButton) -> bool) {
+    let most = game.room_for_text();
+    match edit(&mut game.text, most, fresh, ctrl, pad) {
+        Edit::Goes => {}
+        Edit::Done => game.typed(home),
+        Edit::Left => game.typing = None,
+    }
+}
+
+/// The menu: keys, D-pad or stick to choose a row, and what was clicked.
 pub fn menu(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -184,25 +442,26 @@ pub fn menu(
     mut game: ResMut<Game>,
     mut leave: MessageWriter<Leave>,
     mut typed: MessageReader<KeyboardInput>,
-    mut pushed: Local<bool>,
+    time: Res<Time>,
+    mut again: Local<Ways>,
 ) {
     let (clicked, picked) = (pressed.row.take(), pressed.pick.take());
-    let fresh: Vec<Key> = typed.read().filter(|e| e.state.is_pressed()).map(|e| e.logical_key.clone()).collect();
-    let hit = |k: &[KeyCode]| k.iter().any(|k| keys.just_pressed(*k));
+    let fresh = letters(&mut typed);
     let pad = |b: GamepadButton| pads.iter().any(|g| g.just_pressed(b));
-    let stop = hit(&[KeyCode::Escape]) || pad(GamepadButton::Start);
+    let stop = keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::Start);
     if game.film.is_some() {
         // Anything at all ends the film, and does nothing else.
         let any = keys.get_just_pressed().next().is_some() || mouse.get_just_pressed().next().is_some() || pads.iter().any(|g| g.get_just_pressed().next().is_some());
         if any {
-            game.end_film();
+            game.end_film(&home);
         }
         game.wish = Wish::default();
         return;
     }
     if !game.paused {
+        again.walked = true;
         // One thing closes at a time.
-        if stop && game.chooser.take().is_none() {
+        if stop && !game.coop.chat.close() && game.play.chore.take().is_none() && game.asks.take().is_none() && !game.bag.as_mut().is_some_and(|b| b.sifts.take().is_some() || b.stop_searching()) && !game.book.as_mut().is_some_and(Reading::stop_searching) && game.bag.take().is_none() && game.book.take().is_none() {
             game.pause();
         }
         return;
@@ -213,40 +472,49 @@ pub fn menu(
         return listen(&mut game, what, &keys, &mouse, &pads);
     }
     if game.typing.is_some() && clicked.is_none() {
-        let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
-        return write(&mut game, &fresh, ctrl, pad);
+        return write(&mut game, &home, &fresh, pressed_ctrl(&keys), pad);
     }
-    // One step for one push of the stick.
-    let stick = pads.iter().map(|g| g.left_stick()).find(|s| s.length() > 0.6).unwrap_or(Vec2::ZERO);
-    let push = if *pushed { Vec2::ZERO } else { stick };
-    *pushed = stick != Vec2::ZERO;
-    let down = (hit(&[KeyCode::ArrowDown, KeyCode::KeyS]) || pad(GamepadButton::DPadDown) || push.y < -0.6) as i32;
-    let up = (hit(&[KeyCode::ArrowUp, KeyCode::KeyW]) || pad(GamepadButton::DPadUp) || push.y > 0.6) as i32;
-    let more = (hit(&[KeyCode::ArrowRight, KeyCode::KeyD]) || pad(GamepadButton::DPadRight) || push.x > 0.6) as i32;
-    let less = (hit(&[KeyCode::ArrowLeft, KeyCode::KeyA]) || pad(GamepadButton::DPadLeft) || push.x < -0.6) as i32;
+    let all: Vec<&Gamepad> = pads.iter().collect();
+    let nav = steer(&keys, &mouse, &all, &mut again, time.delta_secs());
+    let back = stop || nav.back || nav.alt;
+    if game.asks.is_some() {
+        match game.answer(&UiNav { back, ..nav }) {
+            Some(Target::Save(slot, why)) => game.take_file(slot, why, &home),
+            Some(Target::Delete(slot)) => game.delete_file(slot, &home),
+            Some(Target::Title) => game.go_to_title(&home),
+            Some(Target::Leave) if game.may_leave() => drop(leave.write(Leave::Home)),
+            _ => {}
+        }
+        return;
+    }
+    let (down, more) = (nav.down as i32 - nav.up as i32, nav.right as i32 - nav.left as i32);
     let chosen = game.rows().get(game.row).copied();
     if game.drop.is_some() && clicked.is_none() {
         // The list that is open has the keys to itself.
         if let Some(i) = picked {
             game.pick(i);
-        } else if stop || pad(GamepadButton::East) || hit(&[KeyCode::Backspace]) || mouse.just_pressed(MouseButton::Left) {
+        } else if back || mouse.just_pressed(MouseButton::Left) {
             game.drop = None;
-        } else if hit(&[KeyCode::Enter, KeyCode::Space]) || pad(GamepadButton::South) {
+        } else if nav.accept {
             let i = game.drop.map_or(0, |d| d.1);
             game.pick(i);
-        } else if down != up {
-            game.choose_pick(down - up);
+        } else if down != 0 {
+            game.choose_pick(down);
         }
         return;
     }
     if clicked.is_some() && clicked == game.typing {
+        // (A new file is made by pressing it once more: its name can wait.)
+        if clicked == Some(Row::NewFile) {
+            game.typed(&home);
+        }
         return;
     }
     let mut leaves = false;
     if let Some(row) = clicked {
         // Whatever was being typed is taken as it is.
-        if game.typing.is_some_and(|t| t != row && t == Row::Called) {
-            game.typed();
+        if game.typing.is_some_and(|t| t != row && matches!(t, Row::Called | Row::File(_))) {
+            game.typed(&home);
         }
         game.typing = None;
         // (A page that has just been left may still have been clicked.)
@@ -254,16 +522,18 @@ pub fn menu(
             game.row = i;
             leaves = game.press(row, 0, &home);
         }
-    } else if stop || pad(GamepadButton::East) || hit(&[KeyCode::Backspace]) {
+    } else if back {
         game.back();
-    } else if let Some(row) = chosen.filter(|_| hit(&[KeyCode::Enter, KeyCode::Space]) || pad(GamepadButton::South)) {
+    } else if let Some(row) = chosen.filter(|_| nav.accept) {
         leaves = game.press(row, 0, &home);
-    } else if down != up {
-        game.choose(down - up, 0);
-    } else if more != less {
+    } else if game.page.pictured() && (nav.tab_prev || nav.tab_next) {
+        game.turn_page(&home);
+    } else if down != 0 {
+        game.choose(down, 0);
+    } else if more != 0 {
         match chosen.filter(|_| game.turns()) {
-            Some(row) => leaves = game.press(row, more - less, &home),
-            None => game.choose(0, more - less),
+            Some(row) => leaves = game.press(row, more, &home),
+            None => game.choose(0, more),
         }
     }
     if leaves {
@@ -275,18 +545,18 @@ pub fn menu(
 pub fn window(
     mut game: ResMut<Game>,
     mut windows: Query<(&mut Window, &mut CursorOptions), With<PrimaryWindow>>,
-    monitors: Query<&Monitor>,
+    monitors: Query<(Entity, &Monitor, Has<PrimaryMonitor>)>,
     mut focused: Local<bool>,
-    mut was: Local<Option<(bool, Option<(u32, u32)>)>>,
+    mut was: Local<Option<(bool, Option<(u32, u32)>, Option<Entity>)>>,
     mut wait: Local<u32>,
 ) {
     let Ok((mut window, mut pointer)) = windows.single_mut() else { return };
     // Looking at something else pauses.
-    if *focused && !window.focused && !game.paused {
+    if *focused && !window.focused && !game.paused && !game.filmed {
         game.pause();
     }
     *focused = window.focused;
-    let hold = !game.paused && window.focused;
+    let hold = game.looks() && window.focused;
     let grab = if hold { CursorGrabMode::Locked } else { CursorGrabMode::None };
     if pointer.grab_mode != grab {
         pointer.grab_mode = grab;
@@ -299,14 +569,23 @@ pub fn window(
     if window.present_mode != sync {
         window.present_mode = sync;
     }
-    let mode = oz_shell::frame::mode(game.full);
+    let mut found: Vec<(Entity, &Monitor, Screen)> = monitors.iter().map(|(e, m, main)| (e, m, Screen::of(m, main))).collect();
+    // From left to right, as they stand on the desk.
+    found.sort_by_key(|(_, m, s)| (m.physical_position.x, m.physical_position.y, s.id.clone()));
+    if !found.iter().map(|f| &f.2).eq(&game.screens) {
+        game.screens = found.iter().map(|f| f.2.clone()).collect();
+    }
+    // The one that was chosen, if it is plugged in; else whichever the window is on.
+    let chosen = found.iter().find(|f| f.2.id == game.settings.picture.monitor);
+    let on = chosen.map_or(MonitorSelection::Current, |f| MonitorSelection::Entity(f.0));
+    let mode = if game.full { WindowMode::BorderlessFullscreen(on) } else { WindowMode::Windowed };
     if window.mode != mode {
         window.mode = mode;
     }
     // Filling the screen, the window says which monitor it is on; else the largest will do.
     let own = (window.physical_width(), window.physical_height());
-    let filled = monitors.iter().find(|m| game.full && (m.physical_width, m.physical_height) == own);
-    if let Some(m) = filled.or_else(|| monitors.iter().max_by_key(|m| m.physical_width * m.physical_height)) {
+    let filled = || found.iter().find(|(_, m, _)| game.full && (m.physical_width, m.physical_height) == own);
+    if let Some((_, m, _)) = chosen.or_else(filled).or_else(|| found.iter().max_by_key(|(_, m, _)| m.physical_width * m.physical_height)) {
         let sizes = sizes_for((m.physical_width, m.physical_height), m.video_modes.iter().map(|v| (v.physical_size.x, v.physical_size.y)));
         if game.sizes != sizes {
             game.sizes = sizes;
@@ -315,7 +594,7 @@ pub fn window(
     // A window takes the size that was chosen, a few frames after the screen is let go of, or the
     // system would put back the size from before.
     const LET_GO: u32 = 12;
-    let now = (game.full, game.settings.picture.size);
+    let now = (game.full, game.settings.picture.size, chosen.map(|f| f.0));
     if was.replace(now) != Some(now) && !game.full {
         *wait = LET_GO;
     }
@@ -324,6 +603,9 @@ pub fn window(
         if *wait == 0 {
             let (w, h) = window_size(game.settings.picture.size, game.sizes.first().copied());
             window.resolution.set_physical_resolution(w, h);
+            if chosen.is_some() {
+                window.position = WindowPosition::Centered(on);
+            }
         }
     }
 }
@@ -341,6 +623,43 @@ fn window_size(chosen: Option<(u32, u32)>, monitor: Option<(u32, u32)>) -> (u32,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whoever_walked_as_the_menu_opened_has_to_let_go_first() {
+        let (mut keys, mouse, mut ways) = (ButtonInput::default(), ButtonInput::default(), Ways { walked: true, ..default() });
+        let mut steps = |keys: &ButtonInput<KeyCode>, seconds: f32| (0..(seconds * 50.0) as usize).filter(|_| steer(keys, &mouse, &[], &mut ways, 0.02).up).count();
+        keys.press(KeyCode::KeyW);
+        assert_eq!(steps(&keys, 1.0), 0);
+        keys.release(KeyCode::KeyW);
+        assert_eq!(steps(&keys, 0.1), 0);
+        keys.press(KeyCode::KeyW);
+        assert_eq!(steps(&keys, 0.2), 1);
+        assert!(steps(&keys, 1.0) > 4, "held, it goes on");
+    }
+
+    #[test]
+    fn letters_are_letters_while_something_is_looked_for() {
+        let (mut keys, mouse, mut ways, mut field) = (ButtonInput::default(), ButtonInput::default(), Ways::default(), Search::default());
+        let letter = |c: &str| Key::Character(c.into());
+        keys.press(KeyCode::KeyF);
+        search(&mut field, &[letter("f")], &keys, &mouse, &[], &mut ways, 0.02);
+        assert_eq!(field, Search { find: String::new(), typing: true }, "the key that opens it is not written");
+        // W, Q and space would steer, turn the page and take something.
+        for (key, typed) in [(KeyCode::KeyW, letter("w")), (KeyCode::KeyQ, letter("q")), (KeyCode::Space, Key::Space), (KeyCode::Digit1, letter("1")), (KeyCode::Backspace, Key::Backspace)] {
+            keys.reset_all();
+            keys.press(key);
+            let nav = search(&mut field, &[typed], &keys, &mouse, &[], &mut ways, 0.02);
+            assert!(!nav.up && !nav.tab_prev && !nav.accept && !nav.back);
+        }
+        assert_eq!(field.find, "WQ");
+        keys.reset_all();
+        keys.press(KeyCode::ArrowDown);
+        assert!(search(&mut field, &[], &keys, &mouse, &[], &mut ways, 0.02).down);
+        keys.reset_all();
+        keys.press(KeyCode::Enter);
+        assert!(search(&mut field, &[Key::Enter], &keys, &mouse, &[], &mut ways, 0.02).accept && !field.typing);
+        assert!(crate::stock::Item::all().all(|i| !i.name().contains(|c: char| c.is_ascii_digit())));
+    }
 
     #[test]
     fn a_window_leaves_room_on_the_monitor() {

@@ -698,7 +698,7 @@ impl Room {
     fn tick(&mut self) {
         let now = Instant::now();
         if self.code.is_some() {
-            for addr in self.door.poll(&self.open.v4) {
+            for addr in self.door.poll(&self.open.v4, self.open.v6.as_ref()) {
                 self.aim(addr, HOPE);
             }
             self.probe(now);

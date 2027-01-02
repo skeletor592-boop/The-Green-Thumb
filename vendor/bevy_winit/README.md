@@ -16,6 +16,8 @@ a key repeat whose first press the app never saw is ignored.
 Also in `system.rs`: on Windows the screens' modes are not listed, for winit ends the program when
 a virtual screen leaves out its refresh rate, and a rate of 0 or 1 hertz counts as not known.
 
+In `winit_windows.rs`: on Windows a window has the program's icon from before it is seen.
+
 **When Bevy is upgraded:** copy the new `bevy_winit` here, delete `Cargo.lock` and
 `Cargo.toml.orig`, and carry over `relay.rs` and the marked places (`git log -p vendor` shows
 them). If Bevy can do this by itself by then, delete this folder and the patch.

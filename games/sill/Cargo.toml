@@ -6,13 +6,16 @@ license.workspace = true
 
 [features]
 default = ["audio"]
-audio = ["bevy/bevy_audio", "bevy/wav", "oz_shell/audio"]
+audio = ["bevy/bevy_audio", "bevy/wav", "bevy/mp3", "oz_shell/audio", "dep:oz_sound", "dep:rodio"]
 
 [dependencies]
 oz_core.workspace = true
 oz_input.workspace = true
 oz_net.workspace = true
 oz_shell.workspace = true
+oz_sound = { workspace = true, optional = true }
+# (The one that Bevy plays with, to see whether a file of the player's can be played.)
+rodio = { version = "0.22", default-features = false, optional = true }
 oz_engine = { workspace = true, features = ["ui"] }
 glam.workspace = true
 bevy = { workspace = true, features = [
@@ -21,6 +24,10 @@ bevy = { workspace = true, features = [
   "bevy_winit", "bevy_window", "bevy_gilrs", "bevy_text", "bevy_ui", "bevy_ui_render", "default_font",
   "x11", "wayland",
 ] }
+
+[build-dependencies]
+# (Puts the icon into the .exe. It does nothing for other systems.)
+winresource = { version = "0.1.34", default-features = false }
 
 [lints]
 workspace = true

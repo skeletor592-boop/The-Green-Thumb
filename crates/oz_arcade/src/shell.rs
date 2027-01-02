@@ -98,11 +98,17 @@ pub struct Shell {
     playing: bool,
     joining: bool,
     pub accent: Vec3,
+    /// A desk with buttons of its own is open: the pointer stays free, and no page comes up here.
+    pub desk: bool,
+    /// While playing there is something to click on.
+    pub free: bool,
+    /// BACK and the letters of the keyboard are the game's own just now; START still pauses.
+    pub claims: bool,
 }
 
 impl Default for Shell {
     fn default() -> Self {
-        Self { results: None, pages: vec![Page::Title], cursors: vec![0], first: 0, loose: false, typed: String::new(), waiting: None, note: None, doubt: None, drawn: None, page_drawn: None, mouse: Vec2::ZERO, round: 0, playing: false, joining: false, accent: game().accent }
+        Self { results: None, pages: vec![Page::Title], cursors: vec![0], first: 0, loose: false, typed: String::new(), waiting: None, note: None, doubt: None, drawn: None, page_drawn: None, mouse: Vec2::ZERO, round: 0, playing: false, joining: false, accent: game().accent, desk: false, free: false, claims: false }
     }
 }
 
@@ -544,8 +550,8 @@ pub fn run(world: &mut World) {
     match page {
         None => {
             let play = world.resource::<crate::controls::Play>();
-            let (pause, talk) = (play.hit(Do::PAUSE), play.hit(Do::TALK) && world.resource::<Room>().online());
-            if world.resource::<Room>().playing() && (pause || talk) {
+            let (pause, talk) = if world.resource::<Shell>().claims { (world.resource::<Menu>().start, false) } else { (play.hit(Do::PAUSE), play.hit(Do::TALK) && world.resource::<Room>().online()) };
+            if world.resource::<Room>().playing() && (pause || talk) && !world.resource::<Shell>().desk {
                 act(world, Act::Go(if pause { Page::Pause } else { Page::Typing(Field::Chat) }), 0);
                 click(world, 1);
             }

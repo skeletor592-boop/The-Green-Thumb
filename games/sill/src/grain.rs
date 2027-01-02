@@ -24,7 +24,7 @@ fn hash(x: i32, y: i32, s: u32) -> f32 {
 fn noise(u: f32, v: f32, px: i32, py: i32, s: u32) -> f32 {
     let (x, y) = (u * px as f32, v * py as f32);
     let (a, b) = (x - x.floor(), y - y.floor());
-    let (a, b) = (a * a * (3.0 - 2.0 * a), b * b * (3.0 - 2.0 * b));
+    let (a, b) = (crate::shape::smooth(a), crate::shape::smooth(b));
     let at = |i: i32, j: i32| hash((x.floor() as i32 + i).rem_euclid(px), (y.floor() as i32 + j).rem_euclid(py), s);
     let (top, low) = (at(0, 0) + (at(1, 0) - at(0, 0)) * a, at(0, 1) + (at(1, 1) - at(0, 1)) * a);
     top + (low - top) * b
@@ -59,6 +59,7 @@ fn speck(look: Look, u: f32, v: f32) -> Speck {
     let plain = |shade: f32, height: f32, rough: f32| Speck { shade: Vec3::splat(shade), height, rough };
     match look {
         Look::Paint => plain(0.98 + 0.04 * clouds(u, v, 5, 5, 1), 0.15 * noise(u, v, 60, 60, 2), 0.45),
+        Look::Glass => plain(1.0, 0.0, 0.06),
         Look::Glaze => plain(0.93 + 0.12 * clouds(u, v, 4, 4, 3), 0.5 * clouds(u, v, 4, 4, 4), 0.14),
         Look::Boards => {
             let board = (v * BOARDS as f32).floor() as i32;
@@ -144,7 +145,7 @@ fn tile(look: Look) -> Vec2 {
         Look::Leaf | Look::Petal => Vec2::ONE,
         // The whole rug is one picture: see `offset`.
         Look::Rug => Vec2::new(3.1, 2.2),
-        Look::Paint | Look::Metal => Vec2::splat(0.6),
+        Look::Paint | Look::Metal | Look::Glass => Vec2::splat(0.6),
     }
 }
 
@@ -156,6 +157,8 @@ fn side(look: Look) -> usize {
     match look {
         Look::Boards | Look::Rug => 1024,
         Look::Paint | Look::Metal | Look::Petal | Look::Stem | Look::Fruit | Look::Glaze => 256,
+        // (The same all over.)
+        Look::Glass => 4,
         _ => 512,
     }
 }
@@ -205,10 +208,14 @@ pub fn material(look: Look, images: &mut Assets<Image>) -> StandardMaterial {
     let metal = if look == Look::Metal { 230 } else { 0 };
     let colour = specks.iter().map(|s| [byte(s.shade.x * 0.5), byte(s.shade.y * 0.5), byte(s.shade.z * 0.5), 255]).collect();
     let rough = specks.iter().map(|s| [255, byte(s.rough), metal, 255]).collect();
-    let thin = matches!(look, Look::Leaf | Look::Petal | Look::Stem);
+    let thin = matches!(look, Look::Leaf | Look::Petal | Look::Stem | Look::Glass);
+    /// How much of a pane is seen, and how much is seen through it.
+    const PANE: f32 = 0.16;
+    let (alpha, alpha_mode) = if look == Look::Glass { (PANE, AlphaMode::Blend) } else { (1.0, AlphaMode::Opaque) };
     let dull = matches!(look, Look::Cloth | Look::Rug | Look::Soil | Look::Grass | Look::Plaster | Look::Terracotta);
     StandardMaterial {
-        base_color: Color::linear_rgb(BOOST, BOOST, BOOST),
+        base_color: Color::linear_rgba(BOOST, BOOST, BOOST, alpha),
+        alpha_mode,
         base_color_texture: Some(images.add(image(colour, n, false))),
         normal_map_texture: Some(images.add(image(normal, n, true))),
         metallic_roughness_texture: Some(images.add(image(rough, n, false))),

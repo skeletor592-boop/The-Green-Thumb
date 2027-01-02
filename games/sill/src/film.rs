@@ -1,8 +1,8 @@
-//! The intro: a short film of the game itself, played in the house by the game's own rules of
+//! The intro: a short film of the game itself, played in the cabin by the game's own rules of
 //! what is drawn. A pot is set out, filled, sown and watered, and the plant comes up.
 
 use crate::{
-    house::House,
+    house::{CABIN, House},
     light::Light,
     plants::{PotKind, Species},
     play::{Ghost, Heard, Play, Plant, Pours, Tool},
@@ -15,8 +15,8 @@ const DARK: f32 = 1.2;
 /// Seconds a cut from one shot to the next takes to go dark, and to clear again.
 const CUT: f32 = 0.35;
 
-/// Where the pot of the film stands: the table under the sunroom's north window.
-const SPOT: Vec3 = Vec3::new(10.6, 0.62, 0.5);
+/// Where the pot of the film stands: the table under the south window.
+const SPOT: Vec3 = v(1.45, 0.8, 5.5);
 const POT: PotKind = PotKind::LargeTerracotta;
 const PLANT: Species = Species::Sunflower;
 
@@ -30,22 +30,23 @@ struct Shot {
     says: &'static str,
 }
 
+/// A place in the cabin, from its corner.
 const fn v(x: f32, y: f32, z: f32) -> Vec3 {
-    Vec3::new(x, y, z)
+    Vec3::new(CABIN.x + x, CABIN.y + y, CABIN.z + z)
 }
 
 /// Before the bench, as somebody who works there sees it.
-const NEAR: Vec3 = v(10.35, 1.42, 1.5);
-const ON_POT: Vec3 = v(10.6, 0.84, 0.5);
+const NEAR: Vec3 = v(1.75, 1.6, 4.5);
+const ON_POT: Vec3 = v(1.45, 1.02, 5.5);
 
 const SHOTS: [Shot; 7] = [
-    Shot { ends: 5.5, eye: [v(6.5, 1.55, 5.0), v(6.0, 1.5, 5.6)], at: [v(1.6, 0.9, 8.4), v(1.4, 0.95, 8.0)], hours: [9.0, 9.4], says: "" },
-    Shot { ends: 8.5, eye: [v(10.2, 1.5, 1.75), NEAR], at: [ON_POT, ON_POT], hours: [10.0, 10.1], says: "STAND A POT WHERE THE LIGHT IS GOOD" },
+    Shot { ends: 5.5, eye: [v(10.6, 1.5, 16.0), v(8.6, 1.45, 14.4)], at: [v(4.0, 2.6, 4.0), v(3.8, 2.2, 4.0)], hours: [14.6, 15.0], says: "" },
+    Shot { ends: 8.5, eye: [v(2.0, 1.66, 4.25), NEAR], at: [ON_POT, ON_POT], hours: [10.0, 10.1], says: "STAND A POT WHERE THE LIGHT IS GOOD" },
     Shot { ends: 11.5, eye: [NEAR, NEAR], at: [ON_POT, ON_POT], hours: [10.1, 10.2], says: "FILL IT WITH SOIL" },
     Shot { ends: 14.0, eye: [NEAR, NEAR], at: [ON_POT, ON_POT], hours: [10.2, 10.3], says: "SOW A SEED" },
     Shot { ends: 17.5, eye: [NEAR, NEAR], at: [ON_POT, ON_POT], hours: [10.3, 10.4], says: "GIVE IT WATER" },
-    Shot { ends: 27.5, eye: [NEAR, v(9.9, 1.5, 2.75)], at: [ON_POT, v(10.6, 1.3, 0.5)], hours: [8.5, 16.5], says: "AND GIVE IT TIME" },
-    Shot { ends: 33.5, eye: [v(5.2, 1.5, 8.9), v(4.7, 1.5, 8.3)], at: [v(1.4, 0.95, 6.0), v(1.2, 0.95, 5.8)], hours: [15.0, 15.3], says: "THE HOUSE IS YOURS" },
+    Shot { ends: 27.5, eye: [NEAR, v(2.5, 1.65, 4.2)], at: [ON_POT, v(1.45, 1.4, 5.5)], hours: [8.5, 16.5], says: "AND GIVE IT TIME" },
+    Shot { ends: 33.5, eye: [v(4.5, 1.6, 2.3), v(4.1, 1.55, 2.6)], at: [v(0.8, 0.95, 4.7), v(0.7, 0.95, 4.5)], hours: [15.0, 15.3], says: "THE CABIN IS YOURS" },
 ];
 
 /// Shots that follow one another without a cut: the hand goes on with the same pot.
@@ -61,15 +62,15 @@ const GROWS: [f32; 2] = [17.7, 26.6];
 
 /// Plants that have lived here for a while.
 const HOUSEHOLD: [(PotKind, Vec3, Species); 9] = [
-    (PotKind::Stone, v(0.42, 0.0, 4.75), Species::Monstera),
-    (PotKind::Blue, v(0.455, 0.6, 6.2), Species::SnakePlant),
-    (PotKind::Terracotta, v(0.41, 0.6, 6.75), Species::Basil),
-    (PotKind::White, v(0.43, 0.6, 7.3), Species::Aloe),
-    (PotKind::Blue, v(0.455, 0.6, 7.95), Species::Lavender),
-    (PotKind::Hanging, v(2.9, 2.04, 9.3), Species::Pothos),
-    (PotKind::LargeTerracotta, v(0.75, 0.0, 8.85), Species::Sunflower),
-    (PotKind::White, v(2.55, 0.4, 7.25), Species::Lavender),
-    (PotKind::White, v(1.2, 1.95, 4.29), Species::Pothos),
+    (PotKind::Blue, v(0.455, 0.6, 2.6), Species::SnakePlant),
+    (PotKind::Terracotta, v(0.455, 0.6, 3.1), Species::Basil),
+    (PotKind::White, v(0.455, 0.6, 3.55), Species::Aloe),
+    (PotKind::Blue, v(0.455, 0.6, 4.2), Species::Lavender),
+    (PotKind::Hanging, v(0.95, 2.04, 4.6), Species::Pothos),
+    (PotKind::White, v(0.75, 0.8, 5.5), Species::Strawberry),
+    (PotKind::Terracotta, v(2.2, 0.8, 5.5), Species::Tomato),
+    (PotKind::White, v(3.1, 0.74, 3.6), Species::Daisy),
+    (PotKind::Terracotta, v(2.6, 0.9, 0.42), Species::Mint),
 ];
 
 pub struct Film {
@@ -130,6 +131,12 @@ impl Film {
         1.0 - smooth(opens.min(closes))
     }
 
+    /// Goes on to a moment of it, to look at that.
+    pub fn go(&mut self, to: f32, stage: &mut Play, house: &House, light: &Light) {
+        const STEP: f32 = 0.05;
+        while self.at < to && self.advance(stage, house, light, STEP) {}
+    }
+
     /// Goes on by `dt` seconds. False once it is over.
     pub fn advance(&mut self, stage: &mut Play, house: &House, light: &Light, dt: f32) -> bool {
         let before = self.at;
@@ -144,12 +151,12 @@ impl Film {
         let k = smooth(along);
         let (eye, at) = (shot.eye[0].lerp(shot.eye[1], k), shot.at[0].lerp(shot.at[1], k));
         let way = (at - eye).normalize_or(Vec3::NEG_Z);
-        (stage.lens, stage.feet) = (Some(eye), v(eye.x, 0.0, eye.z));
+        (stage.lens, stage.feet) = (Some(eye), eye.with_y(0.0));
         (stage.yaw, stage.pitch) = ((-way.x).atan2(-way.z), way.y.asin());
         stage.time = 1.0 + mix(shot.hours[0], shot.hours[1], along) / 24.0;
 
         if (SHOWN..SET_DOWN).contains(&t) {
-            stage.ghost = Some(Ghost { kind: POT, at: SPOT, fits: true });
+            stage.ghost = Some(Ghost { kind: POT, at: SPOT, turn: 0.0, fits: true });
         }
         if now(SET_DOWN) {
             let pot = stage.fresh(POT, SPOT);
@@ -195,7 +202,7 @@ mod tests {
     fn a_seed_becomes_a_flower_and_the_player_gets_their_house_back() {
         let house = House::new();
         let light = Light::bake(&house);
-        let mut own = Play::new(&house, &light);
+        let mut own = Play::garden_house(&house, &light);
         own.harvests = 42;
         let (mut film, mut stage) = Film::begin(own, &house, &light);
         assert!(film.dark() > 0.99, "it begins in the dark");
@@ -221,7 +228,7 @@ mod tests {
     fn everything_in_it_could_be_done_by_a_player() {
         let house = House::new();
         let light = Light::bake(&house);
-        let mut stage = Play::new(&house, &light);
+        let mut stage = Play::garden_house(&house, &light);
         stage.pots.clear();
         for (kind, at, _) in HOUSEHOLD.into_iter().chain([(POT, SPOT, PLANT)]) {
             let to = stage.fits(kind, at, &house).unwrap_or_else(|why| panic!("{kind:?} at {at:?}: {why}"));

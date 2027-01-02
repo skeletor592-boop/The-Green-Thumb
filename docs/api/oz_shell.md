@@ -18,6 +18,14 @@ and it opens again once everything there can be drawn. The same screen stands on
 of the change, so it reads as one.
 
 ```rust
+pub struct LoadsFirst(pub Place);
+```
+
+For a game that is started by itself and shows, for as long as its loading screen is up, one of everything it
+will ever draw: the screen stays until all shaders for that are made, so none is made while playing.
+([`Curtain::closed`] says how long.) Insert it before [`ShellPlugin`].
+
+```rust
 pub enum Leave {
     /// Back to the shelf; the end where there is none.
     Home,
@@ -40,6 +48,7 @@ pub struct Curtain { /* private fields */ }
 ```
 
 * `pub fn open(&self) -> bool` - Nothing in the way of playing.
+* `pub fn closed(&self) -> bool` - Nothing of the game can be seen, for it is still loading.
 
 ```rust
 pub struct ShellPlugin;
@@ -178,6 +187,8 @@ pub struct Shared {
     pub volume: f32,
     pub fullscreen: bool,
     pub vsync: bool,
+    /// The device that is heard, by its name; empty for the system's own.
+    pub speaker: String,
 }
 ```
 
@@ -192,6 +203,50 @@ pub fn config_dir() -> Option<PathBuf>
 ```
 
 Opnix Zone's folder in the user's config directory.
+
+
+## `oz_shell::outside`
+
+Handing things to the system: opening a file with its program, showing it in its folder, an
+address in the browser. Never through a shell, so a strange name is only ever a name.
+
+```rust
+pub fn open(path: &Path) -> bool
+```
+
+Opens a file or folder with whatever the system has for it. Programs must not come here.
+
+```rust
+pub fn show(path: &Path) -> bool
+```
+
+Shows it in its folder.
+
+```rust
+pub fn browse(address: &str) -> bool
+```
+
+Opens an address of the web in the browser; one that is not `http` or `https` is refused.
+
+
+## `oz_shell::speaker`
+
+Which device is heard. The player's choice is kept with what is set once for all games
+([`Shared::speaker`]). A game's settings write [`Speaker::chosen`], and show [`Speaker::all`].
+
+```rust
+pub struct Speaker {
+    /// By its name; empty for the system's own. What is written here is opened at once.
+    pub chosen: String,
+    /// All that there are, as of the last [`Speaker::look`].
+    pub all: Vec<String>,
+    // and private fields
+}
+```
+
+The device that sound comes from.
+
+* `pub fn look(&mut self)` - Asks for all devices anew. The list is there a little later.
 
 
 ## `oz_shell::typeface`

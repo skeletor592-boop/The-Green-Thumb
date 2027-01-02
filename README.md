@@ -2,7 +2,11 @@
 
 ![A potted plant](packaging/sill.png)
 
-A quiet house with good light, seen in first person. Set out pots, fill them with soil, sow one of eight kinds of seed, water them, and watch them grow — alone or with up to three friends.
+A quiet house with good light, seen in first person. Set out pots, fill them with soil, sow one of
+a hundred and forty-four kinds of seed, water them and watch them grow. Build raised flower beds, plant trees out in the yard,
+or grow greens in water. Sell what is grown on the computer, order
+seeds, pots, shelves, flower beds, hydroponics and grow lights, and open the parcels at the front door. Alone or with up to
+three friends.
 
 ## Play now
 
@@ -25,8 +29,8 @@ Sound credits (all CC0): **[games/sill/sounds/SOURCES.md](games/sill/sounds/SOUR
 
 ## What’s in the game
 
-- **Eight plants** — basil, tomato, sunflower, lavender, monstera, snake plant, aloe, pothos — each with its own light and water needs
-- **Six pot kinds**, including hanging pots from the ceiling
+- **A hundred and forty-four plants**, each with its own light and water needs
+- **Pots of many kinds**, including hanging ones, raised beds, shelves and hydroponics
 - **Light and care matter** — plants in the dark grow leggy; dry ones wilt and die; overwatered roots suffer
 - **Time control** — normal, 6×, or 30×; sleep until morning
 - **Co-op** — up to four players in one house (host online with a short code, or local network)
@@ -36,9 +40,9 @@ Sound credits (all CC0): **[games/sill/sounds/SOURCES.md](games/sill/sounds/SOUR
 
 ## The engine
 
-Built on **[Opnix Zone](https://github.com/pyrotek45/opnix-zone)** by pyrotek45 (MIT), whose code and other games live in this repository (from commit `97e866b`). Overview: [docs/OPNIX_ZONE.md](docs/OPNIX_ZONE.md).
-
-The Green Thumb itself is the crate **`games/sill`**. It is not yet registered on the shared Opnix Zone shelf launcher.
+Made with [Opnix Zone](https://github.com/pyrotek45/opnix-zone) by pyrotek45 (MIT licence), whose code
+and other games are in this repository as well, from commit `97e866b`, with the engine's crates brought up to `124c4f2`. Its own page is
+[docs/OPNIX_ZONE.md](docs/OPNIX_ZONE.md). The Green Thumb itself is in `games/sill`.
 
 ## Licence
 

@@ -10,10 +10,19 @@ pub struct Faces {
     pub loud: Handle<Font>,
 }
 
+/// The weight of the strokes of the plain and of the loud letters.
+const PLAIN: f32 = 84.0;
+const LOUD: f32 = 142.0;
+
+/// How wide words are in one of the two faces, when they are this tall.
+pub fn long(text: &str, tall: f32, loud: bool) -> f32 {
+    oz_core::strokes::long(text, if loud { LOUD } else { PLAIN }) * tall
+}
+
 pub fn install(app: &mut App) {
     let mut fonts = app.world_mut().resource_mut::<Assets<Font>>();
     let mut add = |bytes: Vec<u8>| fonts.add(Font::from_bytes(bytes));
-    let faces = Faces { text: add(build("Arcade", 84.0, 0.0)), loud: add(build("Arcade Loud", 142.0, 0.2)) };
+    let faces = Faces { text: add(build("Arcade", PLAIN, 0.0)), loud: add(build("Arcade Loud", LOUD, 0.2)) };
     app.insert_resource(faces);
 }
 

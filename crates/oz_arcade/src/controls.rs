@@ -96,6 +96,20 @@ pub struct Play {
 }
 
 impl Play {
+    /// What one pad does, or everything somebody has in their hands. `before` is what they did a
+    /// frame ago, and `dt` how long that was.
+    pub fn of(hands: Hands, settings: &Settings, before: &Play, dt: f32) -> Play {
+        let map = &settings.controls;
+        let (mut held, mut hit) = (0, 0);
+        for action in Do::ALL.iter().filter(|a| deed(**a).is_some()) {
+            held |= (map.pressed(*action, hands) as u32) << action.0;
+            hit |= (map.just_pressed(*action, hands) as u32) << action.0;
+        }
+        let walk = Vec2::new(map.axis(Do::LEFT, Do::RIGHT, hands), map.axis(Do::BACK, Do::FORWARD, hands)).normalize_or_zero();
+        let stick = push(hands.pads, settings, false);
+        let look = push(hands.pads, settings, true) * Vec2::new(3.6 * settings.get("look_x"), 2.6 * settings.get("look_y") * if settings.on("look_flip") { -1.0 } else { 1.0 }) * dt;
+        Play { step: if walk.length() > stick.length() { walk } else { stick }, look, held, hit, off: before.held & !held }
+    }
     pub fn held(&self, action: Do) -> bool {
         self.held >> action.0 & 1 == 1
     }
@@ -155,12 +169,24 @@ impl Menu {
     }
 }
 
+/// Pads that others hold who play on this same machine. They move nobody else, but every pad
+/// still steers the menus. The game reads them with [`Play::of`].
+#[derive(Resource, Default, Clone, Debug)]
+pub struct Beside(pub Vec<Entity>);
+
 /// Ask for a shake of the pad in hand: strength 0..1, seconds.
 #[derive(Resource, Default)]
 pub struct Shakes(pub Vec<(f32, f32)>);
 
 fn tuning(settings: &Settings, look: bool) -> stick::Tuning {
     stick::Tuning { deadzone: settings.get(if look { "look_deadzone" } else { "move_deadzone" }), curve: if look { settings.get("look_curve") } else { 0.2 }, ..default() }
+}
+
+/// How far the left or the right stick is pushed, on whichever pad it is pushed the most.
+fn push(pads: &[&Gamepad], settings: &Settings, right: bool) -> Vec2 {
+    let t = tuning(settings, right);
+    let right = right != settings.on("swap_sticks");
+    pads.iter().map(|p| stick::shape(if right { p.right_stick() } else { p.left_stick() }, t)).max_by(|a, b| a.length().total_cmp(&b.length())).unwrap_or_default()
 }
 
 pub fn read(
@@ -172,6 +198,7 @@ pub fn read(
     pads: Query<(Entity, &Gamepad, Option<&Name>)>,
     settings: Res<Settings>,
     shell: Res<Shell>,
+    beside: Option<Res<Beside>>,
     time: Res<Time<Real>>,
     mut families: Local<HashMap<Entity, Family>>,
 ) {
@@ -182,15 +209,10 @@ pub fn read(
         menu.family = *families.entry(e).or_insert_with(|| Family::of(pad, name.map(|n| n.as_str())));
     }
     let all: Vec<&Gamepad> = pads.iter().map(|(_, p, _)| p).collect();
-    let push = |right: bool| {
-        let t = tuning(&settings, right);
-        let right = right != settings.on("swap_sticks");
-        all.iter().map(|p| stick::shape(if right { p.right_stick() } else { p.left_stick() }, t)).max_by(|a, b| a.length().total_cmp(&b.length())).unwrap_or_default()
-    };
     // Menus.
     let mut nav = UiNav::default();
     let digital = [(G::DPadUp, K::ArrowUp, K::KeyW), (G::DPadDown, K::ArrowDown, K::KeyS), (G::DPadLeft, K::ArrowLeft, K::KeyA), (G::DPadRight, K::ArrowRight, K::KeyD)].map(|(b, a, w)| all.iter().any(|p| p.pressed(b)) || keys.any_pressed([a, w]));
-    if let Some(direction) = menu.repeat.step(digital, push(false), time.delta_secs()) {
+    if let Some(direction) = menu.repeat.step(digital, push(&all, &settings, false), time.delta_secs()) {
         nav.press(direction);
     }
     let just = |b: G| all.iter().any(|p| p.just_pressed(b));
@@ -203,23 +225,14 @@ pub fn read(
     menu.start = just(G::Start);
     menu.nav = nav;
     // Playing.
-    let before = play.held;
     if shell.busy() {
-        *play = Play { off: before, ..default() };
+        *play = Play { off: play.held, ..default() };
         return;
     }
-    let hands = Hands { keys: Some((&keys, &mouse)), pads: &all };
-    let map = &settings.controls;
-    let (mut held, mut hit) = (0, 0);
-    for action in Do::ALL.iter().filter(|a| deed(**a).is_some()) {
-        held |= (map.pressed(*action, hands) as u32) << action.0;
-        hit |= (map.just_pressed(*action, hands) as u32) << action.0;
-    }
-    let walk = Vec2::new(map.axis(Do::LEFT, Do::RIGHT, hands), map.axis(Do::BACK, Do::FORWARD, hands)).normalize_or_zero();
-    let stick = push(false);
-    let turn = push(true) * Vec2::new(3.6 * settings.get("look_x"), 2.6 * settings.get("look_y") * if settings.on("look_flip") { -1.0 } else { 1.0 }) * time.delta_secs();
-    let glide = motion.delta * Vec2::new(0.0022, if settings.on("mouse_flip") { 0.0022 } else { -0.0022 }) * settings.get("mouse_speed");
-    *play = Play { step: if walk.length() > stick.length() { walk } else { stick }, look: turn + glide, held, hit, off: before & !held };
+    let mine: Vec<&Gamepad> = pads.iter().filter(|(e, ..)| beside.as_ref().is_none_or(|b| !b.0.contains(e))).map(|(_, p, _)| p).collect();
+    let mut now = Play::of(Hands { keys: Some((&keys, &mouse)), pads: &mine }, &settings, &play, time.delta_secs());
+    now.look += motion.delta * Vec2::new(0.0022, if settings.on("mouse_flip") { 0.0022 } else { -0.0022 }) * settings.get("mouse_speed");
+    *play = now;
 }
 
 pub fn shake(mut shakes: ResMut<Shakes>, menu: Res<Menu>, settings: Res<Settings>, mut out: MessageWriter<GamepadRumbleRequest>) {

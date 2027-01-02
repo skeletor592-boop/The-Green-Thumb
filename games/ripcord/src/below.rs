@@ -134,7 +134,7 @@ fn dark(d: Vec3) -> Vec3 {
 }
 /// No sky, no sun: only what glows by itself.
 pub fn air() -> Air {
-    Air { name: "below".into(), sky: dark, sun_from: Vec3::new(0.2, 1.0, 0.1), sun: Vec3::new(0.35, 0.6, 0.65), lux: 90.0, fill: 9.0, fog: Vec3::new(0.035, 0.085, 0.085), fog_far: 150.0, shadow_far: 40.0 }
+    Air { name: "below".into(), sky: std::sync::Arc::new(dark), sun_from: Vec3::new(0.2, 1.0, 0.1), sun: Vec3::new(0.35, 0.6, 0.65), lux: 90.0, fill: 9.0, fog: Vec3::new(0.035, 0.085, 0.085), fog_far: 150.0, shadow_far: 40.0 }
 }
 
 /// A flat piece looking up, or any way its corners say.

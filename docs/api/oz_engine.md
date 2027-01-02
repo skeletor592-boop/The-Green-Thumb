@@ -12,10 +12,12 @@ Begin with [`start::EnginePlugin`].
 
 Making things to look at, all of them from code:
 * [`art`] - block models and hand-built meshes ([`art::MeshBuilder`]).
+* [`net`] - closed forms: turned, cut out, drawn, bent, painted, and cut into one another.
 * [`sculpt`] - soft bodies, cloth, blades and rope, shaped rather than put together.
 * [`rig`], [`skeleton`] - creatures in six pieces, given two dozen springy joints and poses.
 * [`surfaces`] - one material for every kind of ground, wall and metal.
-* [`canvas`], [`typeface`] - words, bars and maps drawn in real pixels.
+* [`canvas`], [`typeface`] - words, bars and maps drawn in real pixels; [`omens`] - what says that somebody is about to strike.
+* [`clash`] - finds what lies in something else, and lays stones so that none does.
 
 Showing them, quickly:
 * [`eye`] - a camera that looks after its own size and detail.
@@ -29,6 +31,7 @@ Showing them, quickly:
 And:
 * [`speaker`] - what `oz_sound` makes, to the ears.
 * [`files`], [`clipboard`] - what is the user's.
+* [`cost`] - what each system takes, for whoever makes it quicker.
 * [`capture`] - pictures and timings. Where a frame goes: `oz_shell`'s feature `profile`.
 
 
@@ -50,6 +53,7 @@ Accumulates painted primitives into one vertex-coloured mesh.
 
 * `pub fn is_empty(&self) -> bool`
 * `pub fn corner(&mut self, at: Vec3, normal: Vec3, paint: Paint, tint: f32)` - One corner as it is, for whoever shapes a mesh by hand: every three make a triangle, wound counter-clockwise from the front. `tint` darkens or lightens the paint.
+* `pub fn corner_on(&mut self, at: Vec3, normal: Vec3, paint: Paint, tint: f32, surface: Surface)` - The same in the colour of a paint, but made of something else than it usually is.
 * `pub fn build(self) -> Mesh`
 * `pub fn build_parts(self) -> Vec<Mesh>` - A thing as big as a house, in several pieces (see [`crate::lod::split`]).
 
@@ -284,6 +288,69 @@ pub fn pictures_a_second() -> f64
 How many frames of the game make a second while pictures are taken.
 
 
+## `oz_engine::clash`
+
+What lies in what: outlines on the ground that must not overlap, such as stones of a path, steps and beds.
+[`clashes`] finds those that do, for a test or a warning at the start, and [`lay`] puts stones along a way so
+that none ever does.
+
+```rust
+pub struct Piece {
+    /// What it is called when it is in the way.
+    pub name: &'static str,
+    pub rim: Vec<Vec2>,
+    pub low: f32,
+    pub high: f32,
+}
+```
+
+Something that takes up room: its outline seen from above, and from how low to how high it goes.
+
+* `pub fn slab(name: &'static str, lo: Vec2, hi: Vec2, low: f32, high: f32) -> Self` - A box along the axes.
+* `pub fn round(name: &'static str, at: Vec2, r: f32, low: f32, high: f32) -> Self` - Something round.
+* `pub fn sinks_in(&self, other: &Self) -> f32` - How deep it is in another: metres that one would have to be moved for them to be clear.
+
+```rust
+pub struct Clash {
+    pub one: usize,
+    pub other: usize,
+    pub deep: f32,
+}
+```
+
+Two that overlap: their places in the list, and how deep.
+
+```rust
+pub fn clashes(all: &[Piece], slack: f32) -> Vec<Clash>
+```
+
+All pairs that overlap by more than `slack` metres.
+
+```rust
+pub fn report(all: &[Piece], slack: f32) -> Vec<String>
+```
+
+The same in words, one line for each.
+
+```rust
+pub fn deep(a: &[Vec2], b: &[Vec2]) -> f32
+```
+
+How deep two outlines are in one another, or, less than nothing, at least how far apart they are. Each is taken
+as if it had no dents.
+
+```rust
+pub fn lay(
+    way: &[Vec2],
+    gap: f32,
+    mut next: impl FnMut() -> Vec<Vec2>,
+) -> Vec<Vec<Vec2>>
+```
+
+Lays stones from the beginning of a way to its end, as many as there is room for, with at least `gap` metres
+between any two. `next` makes the outline of one around nothing. What is left over goes evenly between them.
+
+
 ## `oz_engine::clipboard`
 
 The system clipboard (copy the lobby code, paste it into JOIN). Never fatal: with no
@@ -307,6 +374,27 @@ pub fn clean(text: &str) -> String
 ```
 
 Pasted text on one line: no surrounding whitespace, inner line breaks dropped.
+
+
+## `oz_engine::cost`
+
+[`oz_core::cost`] for systems: [`timed`] around one, and what it takes is counted under a name.
+
+```rust
+pub struct Timed(&'static str);
+```
+
+See [`timed`].
+
+```rust
+pub fn timed<M, S: IntoSystem<(), (), M>>(
+    name: &'static str,
+    system: S,
+) -> IntoAdapterSystem<Timed, S>
+```
+
+A system whose time is counted, for as long as somebody watches. What its commands take when they are
+carried out is not in it.
 
 
 ## `oz_engine::eye`
@@ -408,6 +496,64 @@ pub struct Fine { /* private fields */ }
 The versions of one thing, finest first.
 
 ```rust
+pub struct Waits { /* private fields */ }
+```
+
+The versions of one thing that nobody else wears, finest first. They stay here, and are given to the graphics card
+one at a time, when they are first wanted: what comes into sight far off is a few triangles, and what is never gone
+near to costs nothing but its place in memory. Spawn it with an [`Aabb`], and without a [`Mesh3d`].
+
+* `pub fn new(mesh: Mesh, most: usize) -> Option<(Self, Aabb)>` - For a mesh, with its box and up to `most` coarser versions of it. Takes a while: it is for other threads.
+
+```rust
+pub struct Gives {
+    pub bytes: usize,
+    /// How many wanted a version and had to wait, when it was last asked.
+    pub waiting: usize,
+}
+```
+
+How many bytes of [`Waits`] are given to the graphics card in one picture: a little at a time, so that no picture
+waits for land that is still far off. The nearest goes first.
+
+```rust
+pub const GIVES: usize = 1_000_000;
+```
+
+A sixtieth of what a slow machine's bus carries in a second is a hundred times this.
+
+```rust
+pub fn bytes(mesh: &Mesh) -> usize
+```
+
+What a mesh takes on the graphics card, in bytes.
+
+```rust
+pub fn give(
+    mut commands: Commands,
+    eye: Res<Looked>,
+    mut gives: ResMut<Gives>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut turn: Local<u32>,
+    mut asks: Local<Vec<(f32, Entity, usize)>>,
+    mut all: Query<
+        (
+            Entity,
+            &GlobalTransform,
+            &Aabb,
+            &mut RenderLayers,
+            &mut Waits,
+            Option<&Reach>,
+            Option<&AtMost>,
+        ),
+        Without<Elsewhere>,
+    >,
+)
+```
+
+Gives each of those that [`Waits`] the version it needs from here, as far as there is room for it in this picture.
+
+```rust
 pub struct AtMost(pub usize);
 ```
 
@@ -460,7 +606,10 @@ pub fn make(
     mut commands: Commands,
     mut works: ResMut<Works>,
     mut meshes: ResMut<Assets<Mesh>>,
-    fresh: Query<(Entity, &Mesh3d), (Without<Fine>, Without<AsItIs>)>,
+    fresh: Query<
+        (Entity, &Mesh3d, Option<&AtMost>),
+        (Without<Fine>, Without<AsItIs>, Without<Waits>),
+    >,
     all: Query<&Fine>,
     mut since: Local<u32>,
 )
@@ -484,7 +633,7 @@ pub fn choose(
             Option<&AtMost>,
             Option<&Closely>,
         ),
-        (Without<Camera>, Without<Elsewhere>),
+        (Without<Camera>, Without<Elsewhere>, Without<Waits>),
     >,
 )
 ```
@@ -512,6 +661,141 @@ pub fn coarser(mesh: &Mesh, cell: f32) -> Option<Mesh>
 Corners that share a cell and face the same way become one.
 
 
+## `oz_engine::net`
+
+Closed forms made of triangles, and what can be done to them: turned on a lathe, cut out of a
+sheet, drawn as a tube, rounded, bent, painted, and cut into one another.
+
+A [`Net`] is worked on as plain data, so this needs no window and no renderer; [`Net::mesh`]
+hands it over when it is done.
+
+```rust
+pub struct Net {
+    /// The corners, in metres.
+    pub at: Vec<Vec3>,
+    /// Which way each corner faces.
+    pub normal: Vec<Vec3>,
+    /// The color at each corner.
+    pub color: Vec<Vec3>,
+    /// Which three corners belong together.
+    pub index: Vec<[u32; 3]>,
+}
+```
+
+Triangles with a color at every corner. They are wound so that they look outward.
+
+* `pub fn of(skin: &crate::sculpt::Skin) -> Self` - A skin of clay as it came from the fire.
+* `pub fn solid(faces: &[Vec<Vec3>]) -> Self` - Of flat faces, each with its corners the way round that looks outward.
+* `pub fn block(size: Vec3, round: f32) -> Self` - A block of these measures; `round` is how far in from its edges it is rounded off, in metres.
+* `pub fn spun(line: &[Vec2], sides: usize) -> Self` - Turned on a lathe: a line of (how far from the middle, how high), spun around the upright axis in so many steps. Where it does not end in the middle it is closed.
+* `pub fn ball(size: Vec3) -> Self` - An egg inside a box of these measures.
+* `pub fn ring(size: Vec3) -> Self` - A ring lying in a box of these measures, as thick as the box is high.
+* `pub fn pushed(outline: &[Vec2], thick: f32, bevel: f32) -> Self` - Cut out of a sheet: a closed outline, so thick, with its edges broken by `bevel` metres.
+* `pub fn tube(path: &[(Vec3, f32)], sides: usize) -> Self` - A tube through these places, so thick (from its middle) at each, with round ends.
+* `pub fn painted(mut self, color: Vec3) -> Self` - All of one color.
+* `pub fn moved(mut self, turn: Quat, by: Vec3) -> Self` - Turned, then moved.
+* `pub fn bend(&mut self, by: impl Fn(Vec3) -> Mat4)` - Each corner turned and moved by what is said of its place: a skin over bones.
+* `pub fn scaled(mut self, by: Vec3) -> Self` - Made larger along each axis.
+* `pub fn join(&mut self, other: &Net)` - With another one.
+* `pub fn shaped(mut self, f: impl Fn(Vec3) -> Vec3) -> Self` - Pushed into another form: `f` says where each place goes. Faces turn with it.
+* `pub fn finer(mut self, want: impl Fn(Vec3, Vec3) -> f32) -> Self` - Cut finer: `want` says how long an edge between two places may be.
+* `pub fn bounds(&self) -> (Vec3, Vec3)` - The lowest and the highest corner of the box around it.
+* `pub fn hit(&self, from: Vec3, way: Vec3) -> Option<(f32, Vec3)>` - How far along a ray it is met first from outside, and which way it faces there.
+* `pub fn holds(&self, p: Vec3) -> bool` - Whether a place is inside.
+* `pub fn carve(&mut self, by: &Net)` - Takes away what is inside of another. The new walls have the color of what cut them.
+* `pub fn mesh(&self) -> Mesh` - As the renderer takes it.
+
+```rust
+pub fn area(line: &[Vec2]) -> f32
+```
+
+Twice how much is inside of an outline; below zero if it goes round clockwise.
+
+```rust
+pub fn ears(line: &[Vec2]) -> Vec<[usize; 3]>
+```
+
+An outline as triangles, by its corners' numbers. It may have dents, but must not cross itself.
+
+```rust
+pub fn curve(points: &[Vec3], closed: bool, steps: usize) -> Vec<Vec3>
+```
+
+A soft line through all of these places, with so many steps from one to the next. A closed one
+comes back to where it began (that place is not there twice).
+
+```rust
+pub fn simple(points: &[Vec3], off: f32) -> Vec<Vec3>
+```
+
+A line drawn by hand with only the places that matter: none of those left out was further than
+`off` from what is left.
+
+```rust
+pub fn beside(line: &[Vec2], p: Vec2) -> f32
+```
+
+How far a place is from an outline; below zero inside of it.
+
+
+## `oz_engine::omens`
+
+The mark over somebody's head who is about to strike: its shape says how the blow comes, and so what answers it;
+what closes on it says when.
+
+```rust
+pub enum Omen {
+    /// A straight blow: a shield stops it.
+    Ring,
+    /// A grab or a thrust: through any shield. Dodge.
+    Diamond,
+    /// It hits everything round it. Get out, or dodge.
+    Triangle,
+    /// Something will leave it and fly.
+    Dart,
+}
+```
+
+How a blow comes.
+
+* `pub fn ink(self) -> Ink` - The colour it has until it is about to land.
+
+```rust
+pub const NOW: f32 = 0.17;
+```
+
+Seconds before a blow lands from which its mark is white: this is when to answer it.
+
+```rust
+pub fn mark(
+    c: &mut Canvas,
+    x: f32,
+    y: f32,
+    omen: Omen,
+    along: f32,
+    left: f32,
+    size: f32,
+)
+```
+
+Draws one with its middle there: `along` from 0 to 1 is how far the blow is, `left` how many seconds there are.
+`size` is 1 where a dot is a dot, 2 where everything is drawn twice as large.
+
+```rust
+pub fn aside(
+    c: &mut Canvas,
+    x: f32,
+    y: f32,
+    way: (f32, f32),
+    omen: Omen,
+    left: f32,
+    size: f32,
+)
+```
+
+The same for one that cannot be seen: an arrow there, that points that way (up is -1).
+
+
 ## `oz_engine::pace`
 
 How much a machine can be asked to draw, found out by watching it.
@@ -534,6 +818,7 @@ How much is worth drawing just now: nought is least and two is most.
 
 * `pub fn at(level: usize) -> Self` - One that begins there.
 * `pub fn screens<'a>(&mut self, all: impl Iterator<Item = &'a Monitor>)` - A screen that shows fifty pictures a second is not a machine that cannot keep up.
+* `pub fn rest(&mut self)` - Forgets how it went of late: something was loaded, which says nothing of what can be drawn.
 * `pub fn coarser(&self) -> u32`
 * `pub fn lights(&self) -> usize`
 * `pub fn moon_shadows(&self) -> bool`
@@ -607,6 +892,7 @@ pub struct Picture {
 Everything there is to show. All of it belongs to the game; this only puts it on the screen.
 
 * `pub fn lay(&mut self, wide: u32, data: &[u8])` - Lays a sheet of straight-alpha sRGB pixels, `wide` across, over the world. Only the rows that are not as they were are sent to the graphics card; a sheet that is the same costs nothing at all.
+* `pub fn sends(&self) -> usize` - Bytes the last sheet sent to the graphics card, if it was laid just now.
 
 ```rust
 pub fn target_image(width: u32, height: u32) -> Image
@@ -764,6 +1050,7 @@ pub struct Skin { /* private fields */ }
 * `pub fn places(&self) -> impl Iterator<Item = (Vec3, bool)> + '_` - Every corner of it, and whether it is held.
 * `pub fn faces(&self) -> impl Iterator<Item = [u32; 3]> + '_` - The three corners of each face, by their place in [`Skin::places`].
 * `pub fn skinned(&self, by: &[[(usize, f32); 4]]) -> Option<Mesh>`
+* `pub fn mesh(&self) -> Option<Mesh>` - As the renderer takes it; none if there is nothing to it.
 
 ```rust
 pub struct Shape {
@@ -830,6 +1117,7 @@ Soft forms, one after another: each pressed onto, or cut out of, what was there.
 * `pub fn lathe(&mut self, at: Vec3, line: &[(f32, f32)], deep: f32, s: Stain) -> &mut Self`
 * `pub fn turned(&mut self, at: Vec3, turn: Quat, line: &[(f32, f32)], deep: f32, s: Stain) -> &mut Self`
 * `pub fn robe(&mut self, at: Vec3, line: &[(f32, f32)], deep: f32, folds: f32, many: f32, s: Stain) -> &mut Self`
+* `pub fn own(&mut self, felt: impl Fn(Vec3) -> f32 + Send + Sync + 'static, low: Vec3, high: Vec3, s: Stain) -> &mut Self` - Anything that can be felt: how far a place is from it, below zero inside. It is all in the box from `low` to `high`.
 * `pub fn cut(&mut self) -> &mut Self` - The last form is taken away instead of added, and leaves its own colour in the hole.
 * `pub fn fire(&self, cell: f32, into: &mut Shape)` - Walks a grid of this size through it, and adds its skin to `into`.
 
@@ -1154,6 +1442,8 @@ pub struct EnginePlugin {
     /// Waits for the screen, so that no picture is torn.
     pub vsync: bool,
     pub fullscreen: bool,
+    /// No window is opened and nothing is drawn: to measure or to test what else there is.
+    pub unseen: bool,
     /// Where else what is logged should go.
     pub log: fn(&mut App) -> Option<BoxedLayer>,
 }
@@ -1180,7 +1470,11 @@ also carries its surface in its first UV channel (`x` = array layer, `y` = tiles
 metre, see [`surface_uv`]); the shader (`surfaces.wesl`) projects that layer onto the
 geometry in world space from all three axes and blends by the normal, so boxes, hulls
 and terrain need no unwrapping. The paint stays the colour, the texture adds the
-brickwork, the rust and the relief. Layer 0 is plain: no texture.
+brickwork, the rust and the relief. Layer 0 is plain: no texture. A quarter over the number of the
+layer says that it may be laid down in shifted patches, for what would show that it repeats.
+
+What moves is drawn with [`Surfaces::moving`] instead: the same, laid on in the thing's own
+space. With the other one the texture stays where it is while the thing goes through it.
 
 ```rust
 pub type Textured = ExtendedMaterial<StandardMaterial, SurfaceMaps>;
@@ -1195,22 +1489,35 @@ pub struct SurfaceMaps {
     /// x: how strongly the colour detail shows (0..1), y: relief strength, z: how far (m)
     /// the detail stays at full strength before fading toward the plain paint.
     pub strength: Vec4,
+    /// x: 1 if the texture goes with the thing it is on, 0 if it is laid on in the world.
+    pub moves: Vec4,
 }
 ```
 
 ```rust
 pub struct Surfaces {
+    /// For what stands still: the texture is laid on in the world, without a seam between pieces.
     pub material: Handle<Textured>,
+    /// For what moves: the texture is laid on the thing and goes with it.
+    pub moving: Handle<Textured>,
 }
 ```
 
-The world material, for anything static built from painted parts.
+The textured materials, for anything built from painted parts.
+
+* `pub fn both(&self) -> [&Handle<Textured>; 2]` - Both, for a game that changes how they look.
 
 ```rust
 pub fn surface_uv(paint: Paint) -> [f32; 2]
 ```
 
 UV that selects `paint`'s surface for a vertex (see the module docs).
+
+```rust
+pub fn uv_of(surface: Surface) -> [f32; 2]
+```
+
+UV that selects a surface whatever the paint is.
 
 ```rust
 pub fn ground_uv(layout: oz_core::worldgen::Layout) -> [f32; 2]

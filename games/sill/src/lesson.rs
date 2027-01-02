@@ -1,11 +1,11 @@
-//! The tutorial: an empty house to practise in, and one thing to do at a time. Each step is over
+//! The tutorial: an empty cabin to practise in, and one thing to do at a time. Each step is over
 //! when the player has done it, however they went about it. Their own house waits meanwhile.
 
 use crate::{
-    house::House,
+    house::Site,
     keys::Do,
-    light::Light,
     plants::Species,
+    stock::Stock,
     play::{Heard, Play, Plant, Pours, SPEEDS, Tool},
 };
 use glam::Vec3;
@@ -50,24 +50,24 @@ impl Step {
 
     /// What to do. `key` says what to press for something, on the device that is in use.
     pub fn says(self, key: impl Fn(Do) -> String, pad: bool) -> String {
-        let tool = |what: &str| format!("PRESS {} AND CHOOSE {what}", key(Do::Choose));
+        let tool = |what: &str| format!("PRESS {} FOR YOUR BAG AND CHOOSE {what}", key(Do::Choose));
         let kinds = if pad { format!("{} AND {}", key(Do::LastKind), key(Do::NextKind)) } else { "THE MOUSE WHEEL".into() };
         let used = key(Do::Use);
         match self {
             Step::Look => format!("MOVE {} TO LOOK AROUND THE HOUSE.", if pad { "THE RIGHT STICK" } else { "THE MOUSE" }),
-            Step::Walk if pad => format!("WALK WITH THE LEFT STICK. PRESS {} TO HURRY.", key(Do::Hurry)),
-            Step::Walk => format!("WALK WITH {} {} {} {}. HOLD {} TO HURRY.", key(Do::Forward), key(Do::Left), key(Do::Back), key(Do::Right), key(Do::Hurry)),
+            Step::Walk if pad => format!("WALK WITH THE LEFT STICK. PRESS {} TO HURRY AND {} TO JUMP.", key(Do::Hurry), key(Do::Jump)),
+            Step::Walk => format!("WALK WITH {} {} {} {}. HOLD {} TO HURRY, AND PRESS {} TO JUMP.", key(Do::Forward), key(Do::Left), key(Do::Back), key(Do::Right), key(Do::Hurry), key(Do::Jump)),
             Step::Place => format!("{}, THEN ONE YOU LIKE. LOOK AT A TABLE, A SHELF OR THE FLOOR AND PRESS {used}. GREEN MEANS THAT IT FITS.", tool("POTS")),
-            Step::Fill => format!("{}. LOOK AT THE POT AND HOLD {used} UNTIL IT IS FULL.", tool("SOIL")),
-            Step::Sow => format!("{}, THEN A PLANT. EACH SAYS WHAT LIGHT IT LIKES. LOOK AT THE POT AND PRESS {used}. {kinds} CHANGES THE KIND AS WELL.", tool("SEEDS")),
-            Step::Water => format!("{}. LOOK AT THE POT AND HOLD {used}. STOP BEFORE THE SOIL IS SOAKED: ROOTS NEED AIR TOO.", tool("THE CAN")),
+            Step::Fill => format!("{}. LOOK AT THE POT AND HOLD {used} UNTIL IT IS FULL.", tool("SOIL, THEN A KIND")),
+            Step::Sow => format!("{}, THEN A PLANT. EACH SAYS WHAT LIGHT IT LIKES. LOOK AT THE POT AND PRESS {used}. IT STAYS IN A BOX BELOW, AND {kinds} GOES ALONG THE BOXES.", tool("SEEDS")),
+            Step::Water => format!("{}. LOOK AT THE POT AND HOLD {used}. STOP BEFORE THE SOIL IS SOAKED: ROOTS NEED AIR TOO.", tool("THE CANS, THEN ONE")),
             Step::Card => "KEEP LOOKING AT THE POT. THE CARD BESIDE IT SHOWS WATER, LIGHT AND HEALTH. DRY OR DARK FOR LONG, A PLANT SUFFERS.".into(),
-            Step::Carry => format!("{}. PRESS {used} TO PICK THE POT UP, AND AGAIN TO SET IT DOWN. BRIGHT PLACES ARE BY THE WINDOWS.", tool("HANDS")),
-            Step::Refill => format!("THE CAN IS NEARLY EMPTY. TAKE IT TO THE KITCHEN OR BATHROOM SINK, LOOK AT THE TAP AND HOLD {used}."),
-            Step::Lamp => format!("PRESS {} INSIDE A ROOM FOR ITS LAMP. THE ONE IN THE SUNROOM HELPS PLANTS GROW.", key(Do::Lamp)),
-            Step::Time => format!("PRESS {} FOR FASTER TIME, AND WATCH THE SEED COME UP. {} SLEEPS UNTIL MORNING.", key(Do::Faster), key(Do::Sleep)),
-            Step::Harvest => format!("SOME DAYS LATER IT IS RIPE. LOOK AT THE PLANT AND PRESS {}. IT WILL GROW BACK.", key(Do::Harvest)),
-            Step::Over => format!("{} TAKES A PLANT OR A POT AWAY, AND {} BRINGS IT BACK. PRESS {used} TO GO TO THE MENU AND BEGIN YOUR OWN HOUSE.", key(Do::Remove), key(Do::Undo)),
+            Step::Carry => format!("{}. PRESS {used} TO PICK THE POT UP, {kinds} TURNS IT, AND {used} SETS IT DOWN. BRIGHT PLACES ARE BY THE WINDOWS.", tool("HANDS")),
+            Step::Refill => format!("THE CAN IS NEARLY EMPTY. TAKE IT TO THE KITCHEN SINK OR TO THE TAP OUTSIDE, LOOK AT THE TAP AND HOLD {used}."),
+            Step::Lamp => format!("PRESS {} INSIDE A ROOM FOR ITS LAMP. ON THE PORCH, THE LIGHTS ALONG THE PATH COME ON WITH IT.", key(Do::Lamp)),
+            Step::Time => format!("PRESS {} FOR FASTER TIME, AND WATCH THE SEED COME UP. FROM THE LATE AFTERNOON ON YOU CAN SLEEP IN THE BED TILL MORNING.", key(Do::Faster)),
+            Step::Harvest => format!("SOME DAYS LATER IT IS RIPE. LOOK AT THE PLANT AND PRESS {}. IT WILL GROW BACK, AND THE COMPUTER SELLS IT.", key(Do::Harvest)),
+            Step::Over => format!("{} TAKES A PLANT OR A POT AWAY, AND {} BRINGS IT BACK. SAVE UP FOR THE LARGE HOUSE ON THE COMPUTER. PRESS {used} TO GO TO THE MENU.", key(Do::Remove), key(Do::Undo)),
         }
     }
 }
@@ -98,10 +98,11 @@ fn marks(p: &Play) -> (f32, f32, Vec3, usize, u32) {
 
 impl Lesson {
     /// The house to practise in: bright, and with nothing in it.
-    pub fn begin(house: &House, light: &Light) -> (Self, Play) {
-        let mut play = Play::new(house, light);
-        play.pots.clear();
-        play.tool = Tool::Hands;
+    pub fn begin() -> (Self, Play) {
+        let mut play = Play::bare();
+        play.bought = Site::Cabin;
+        play.arrive(Site::Cabin);
+        (play.tool, play.stock) = (Tool::Hands, Stock::plenty());
         (Self { at: 0, done: None, turned: 0.0, walked: 0.0, read: 0.0, lifted: false, was: marks(&play) }, play)
     }
 
@@ -199,15 +200,15 @@ impl Lesson {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{game::Home, play::Wish, testing::{home, look_from}};
+    use crate::{game::Home, house::CABIN, play::Wish, testing::{home, look_from}};
 
     const FRAME: f32 = 1.0 / 60.0;
 
     #[test]
     fn somebody_who_does_as_they_are_told_gets_through() {
         let Home { house, light } = home();
-        let (mut lesson, mut p) = Lesson::begin(house, light);
-        let (from, spot) = (Vec3::new(10.5, 0.0, 1.5), Vec3::new(10.6, 0.62, 0.5));
+        let (mut lesson, mut p) = Lesson::begin();
+        let (from, spot) = (CABIN + Vec3::new(1.4, 0.0, 4.6), CABIN + Vec3::new(1.45, 0.8, 5.5));
         let mut seen = Vec::new();
         let mut frames = 0;
         let mut on = true;
@@ -230,9 +231,10 @@ mod tests {
                     Step::Harvest => { look_from(&mut p, from, pot); w.harvest = true }
                     Step::Over => w.used = true,
                     Step::Refill => {
-                        let tap = (house.taps[0].lo + house.taps[0].hi) * 0.5;
+                        let sink = house.taps.iter().find(|t| Site::at(t.lo) == Site::Cabin).expect("the sink of the cabin");
+                        let tap = (sink.lo + sink.hi) * 0.5;
                         p.tool = Tool::Water;
-                        look_from(&mut p, Vec3::new(tap.x, 0.0, tap.z - 1.0), tap);
+                        look_from(&mut p, Vec3::new(tap.x, 0.0, tap.z + 1.0), tap);
                         w = hold;
                     }
                     _ => {
@@ -255,8 +257,7 @@ mod tests {
 
     #[test]
     fn a_pot_that_is_taken_away_is_asked_for_again() {
-        let Home { house, light } = home();
-        let (mut lesson, mut p) = Lesson::begin(house, light);
+        let (mut lesson, mut p) = Lesson::begin();
         lesson.go(5, &mut p);
         assert_eq!(lesson.step(), Step::Water);
         assert!(lesson.watch(&mut p, false, FRAME));
