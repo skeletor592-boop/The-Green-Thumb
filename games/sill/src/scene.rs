@@ -194,7 +194,7 @@ struct Drawn {
 #[derive(Resource, Default)]
 struct Pots(HashMap<u32, Drawn>);
 
-fn mesh(shape: Shape) -> Mesh {
+pub(crate) fn mesh(shape: Shape) -> Mesh {
     // (Only the graphics card needs it. Kept here as well, a house full of plants would fill the memory.)
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, shape.pos)

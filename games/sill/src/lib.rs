@@ -41,6 +41,7 @@ mod search;
 mod settings;
 mod shape;
 mod shelves;
+pub mod shelf;
 mod shots;
 mod sieve;
 mod soils;
