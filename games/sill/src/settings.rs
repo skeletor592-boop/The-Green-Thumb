@@ -138,6 +138,8 @@ pub struct Settings {
     /// Which notifications come up by themselves.
     pub notices: Shown,
     pub tips: Tips,
+    /// The name of what is in the hand.
+    pub item_name: Tips,
     /// The bell with the number of notifications.
     pub bell: Tips,
     /// The list of keys at the left side.
@@ -156,7 +158,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         let picture = Look { monitor: String::new(), size: None, smooth: true, shadows: Shadows::Medium, corners: Occlusion::High, edges: true, glow: true, view: VIEW[0], brightness: 0.0 };
-        Self { slot: 1, room: String::new(), picture, ui_size: 1.0, intro: true, effects: 1.0, nature: 1.0, music: 0.6, song: String::new(), look_speed: 1.0, upside: false, games: true, notices: Shown::All, tips: Tips::Fade, bell: Tips::On, keys_listed: true, units: Units::Metric, clock: Clock::Whole, snap: false, outfit: Outfit::default(), binds: ActionMap::default() }
+        Self { slot: 1, room: String::new(), picture, ui_size: 1.0, intro: true, effects: 1.0, nature: 1.0, music: 0.6, song: String::new(), look_speed: 1.0, upside: false, games: true, notices: Shown::All, tips: Tips::Fade, item_name: Tips::Fade, bell: Tips::On, keys_listed: true, units: Units::Metric, clock: Clock::Whole, snap: false, outfit: Outfit::default(), binds: ActionMap::default() }
     }
 }
 
@@ -201,7 +203,12 @@ impl Settings {
                 "look_speed" => s.look_speed = number(0.3, 2.5, s.look_speed),
                 "upside" => s.upside = yes,
                 "notices" => s.notices = Shown::ALL.into_iter().find(|x| x.name() == value).unwrap_or(s.notices),
-                "tips" => s.tips = Tips::ALL.into_iter().find(|x| x.name() == value).unwrap_or(s.tips),
+                // (They were one setting once: a file without the second has the same for both.)
+                "tips" => {
+                    s.tips = Tips::ALL.into_iter().find(|x| x.name() == value).unwrap_or(s.tips);
+                    s.item_name = s.tips;
+                }
+                "item_name" => s.item_name = Tips::ALL.into_iter().find(|x| x.name() == value).unwrap_or(s.item_name),
                 "bell" => s.bell = Tips::ALL.into_iter().find(|x| x.name() == value).unwrap_or(s.bell),
                 "keys_listed" => s.keys_listed = yes,
                 "games" => s.games = yes,
@@ -247,8 +254,8 @@ impl Settings {
     fn text(&self) -> String {
         let p = &self.picture;
         format!(
-            "slot={}\nroom={}\nui_size={}\nmonitor={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nmusic={}\nsong={}\nlook_speed={}\nupside={}\nnotices={}\ntips={}\nbell={}\nkeys_listed={}\ngames={}\nunits={}\nclock={}\nsnap={}\noutfit={}\ncontrols={CONTROLS}\n{}",
-            self.slot, self.room, self.ui_size, p.monitor, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners.name(), p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.music, self.song, self.look_speed, self.upside, self.notices.name(), self.tips.name(), self.bell.name(), self.keys_listed, self.games, self.units.name(), self.clock.name(), self.snap, self.outfit.text(), self.binds.save_lines(),
+            "slot={}\nroom={}\nui_size={}\nmonitor={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nmusic={}\nsong={}\nlook_speed={}\nupside={}\nnotices={}\ntips={}\nitem_name={}\nbell={}\nkeys_listed={}\ngames={}\nunits={}\nclock={}\nsnap={}\noutfit={}\ncontrols={CONTROLS}\n{}",
+            self.slot, self.room, self.ui_size, p.monitor, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners.name(), p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.music, self.song, self.look_speed, self.upside, self.notices.name(), self.tips.name(), self.item_name.name(), self.bell.name(), self.keys_listed, self.games, self.units.name(), self.clock.name(), self.snap, self.outfit.text(), self.binds.save_lines(),
         )
     }
 
@@ -297,7 +304,7 @@ mod tests {
     fn settings_survive_their_file() {
         let mut s = Settings { picture: Look { monitor: "HDMI-1".into(), size: Some((1920, 1080)), smooth: false, shadows: Shadows::High, corners: Occlusion::Low, edges: false, glow: false, view: 75.0, brightness: -0.5 }, ..Settings::default() };
         s.ui_size = 1.15;
-        (s.tips, s.bell, s.keys_listed, s.units, s.clock) = (Tips::Off, Tips::Fade, false, Units::Us, Clock::Halves);
+        (s.tips, s.item_name, s.bell, s.keys_listed, s.units, s.clock) = (Tips::Off, Tips::On, Tips::Fade, false, Units::Us, Clock::Halves);
         (s.music, s.song) = (0.25, "FIRST LIGHT".into());
         (s.effects, s.nature, s.look_speed, s.upside, s.intro, s.snap, s.notices) = (0.3, 0.0, 1.7, true, false, true, Shown::Urgent);
         s.outfit = Outfit::rolled(5);
@@ -307,7 +314,7 @@ mod tests {
         // What an older version could be set to is brought into what there is now.
         assert_eq!(["view=45", "view=200"].map(|t| Settings::parse(t).picture.view), VIEW);
         assert_eq!((back.picture, back.effects, back.nature, back.look_speed, back.upside), (s.picture, 0.3, 0.0, 1.7, true));
-        assert_eq!((back.tips, back.bell, back.keys_listed, back.units, back.clock), (Tips::Off, Tips::Fade, false, Units::Us, Clock::Halves));
+        assert_eq!((back.tips, back.item_name, back.bell, back.keys_listed, back.units, back.clock), (Tips::Off, Tips::On, Tips::Fade, false, Units::Us, Clock::Halves));
         assert!(back.binds == s.binds && !back.intro && back.snap && back.outfit == s.outfit && back.notices == Shown::Urgent);
         // Keys from before the right button make room for it, unless they had been changed.
         let choose = |text: &str| Settings::parse(text).binds.key(Do::Choose, 0);

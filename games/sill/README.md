@@ -182,7 +182,7 @@ There is **no limit** to pots, plants, shelves and lights. What can no longer be
 for the window scrolls. The bag, the computer and the encyclopedia grow as far as they fit, about 110% on a 16:9 screen.
 
 **UI SETTINGS** holds what stands on the screen: its size, which notifications come up, whether the tips over the ten
-boxes fade away, stay or are off, whether the list of controls is at the left, and whether amounts and sizes are
+boxes fade away, stay or are off, the same for the name of the item in the hand, whether the list of controls is at the left, and whether amounts and sizes are
 told in litres and centimetres or in gallons, quarts and inches (`units.rs`). The intro at the start is turned off there too.
 Pages that fill the screen, as the menu and the shop, only get smaller, never larger than it.
 

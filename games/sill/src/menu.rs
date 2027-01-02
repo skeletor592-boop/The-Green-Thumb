@@ -66,7 +66,7 @@ impl Page {
     pub fn title(self) -> &'static str {
         match self {
             Page::Main => NAME_OF_GAME,
-            Page::Modes => "HOW DO YOU WANT TO PLAY?",
+            Page::Modes => "CHOOSE A MODE",
             Page::Files(Why::New) => "NEW GAME",
             Page::Files(Why::Save) => "SAVE GAME",
             Page::Files(Why::Load) => "LOAD GAME",
@@ -131,6 +131,8 @@ pub enum Row {
     Bell,
     /// Whether what can be done stays there, goes away or never comes.
     Tips,
+    /// The same for the name of what is in the hand.
+    ItemName,
     /// The list of keys at the left side.
     KeysListed,
     /// Trimming and remedies as small games.
@@ -255,6 +257,7 @@ impl Row {
             Row::Toasts => "NOTIFICATIONS".into(),
             Row::Bell => "NOTIFICATION ICON".into(),
             Row::Tips => "TIPS AT THE BOTTOM".into(),
+            Row::ItemName => "NAME OF THE ITEM".into(),
             Row::KeysListed => "CONTROLS ON THE LEFT".into(),
             Row::Games => "MINI GAMES".into(),
             Row::Units => "UNITS".into(),
@@ -532,7 +535,7 @@ impl Game {
             Page::Stats => Stat::of(self).into_iter().map(Row::Stat).chain([Row::Back]).collect(),
             Page::Character => [Row::Called].into_iter().chain(Worn::SHOWN.map(Row::Wear)).chain([Row::Surprise, Row::Back]).collect(),
             Page::Graphics => vec![Row::Monitor, Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::Brightness, Row::View, Row::Back],
-            Page::Interface => vec![Row::UiSize, Row::Toasts, Row::Bell, Row::Tips, Row::KeysListed, Row::Games, Row::Units, Row::Clock, Row::IntroFirst, Row::Back],
+            Page::Interface => vec![Row::UiSize, Row::Toasts, Row::Bell, Row::Tips, Row::ItemName, Row::KeysListed, Row::Games, Row::Units, Row::Clock, Row::IntroFirst, Row::Back],
             Page::Sound => vec![Row::Master, Row::Music, Row::Effects, Row::Nature, Row::Song, Row::Speaker, Row::Back],
             Page::Controls => Do::ALL.iter().map(|d| Row::Bind(*d)).chain([Row::Always(Fixed::Look), Row::Always(Fixed::Menu), Row::LookSpeed, Row::Upside, Row::Defaults, Row::Open(Page::Pad), Row::Back]).collect(),
             Page::Pad => {
@@ -725,6 +728,7 @@ impl Game {
             Row::Toasts => (Shown::ALL.map(|s| s.name().into()).into(), self.settings.notices as usize),
             Row::Bell => (Tips::ALL.map(|t| t.name().into()).into(), self.settings.bell as usize),
             Row::Tips => (Tips::ALL.map(|t| t.name().into()).into(), self.settings.tips as usize),
+            Row::ItemName => (Tips::ALL.map(|t| t.name().into()).into(), self.settings.item_name as usize),
             Row::KeysListed => on(self.settings.keys_listed),
             Row::Games => on(self.settings.games),
             Row::Clock => (Clock::ALL.map(|c| c.name().into()).into(), self.settings.clock as usize),
@@ -776,6 +780,7 @@ impl Game {
             Row::Toasts => self.settings.notices = Shown::ALL.get(i).copied().unwrap_or(self.settings.notices),
             Row::Bell => self.settings.bell = Tips::ALL.get(i).copied().unwrap_or(self.settings.bell),
             Row::Tips => self.settings.tips = Tips::ALL.get(i).copied().unwrap_or(self.settings.tips),
+            Row::ItemName => self.settings.item_name = Tips::ALL.get(i).copied().unwrap_or(self.settings.item_name),
             Row::KeysListed => self.settings.keys_listed = on,
             Row::Games => self.settings.games = on,
             Row::Clock => self.settings.clock = Clock::ALL.get(i).copied().unwrap_or(self.settings.clock),

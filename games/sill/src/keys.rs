@@ -88,7 +88,7 @@ impl Do {
             Do::LastKind => ("last_kind", "LAST BOX, OR TURN POT", [key(K::BracketLeft), None], Some(B::DPadLeft)),
             Do::Snap => ("snap", "SNAP INTO ROWS", [key(K::KeyV), None], Some(B::South)),
             // (It shares its button with removing: that is not done while something is being put down.)
-            Do::Rotate => ("rotate", "ROTATE WHAT YOU PLACE", [key(K::KeyR), None], Some(B::North)),
+            Do::Rotate => ("rotate", "ROTATE", [key(K::KeyR), None], Some(B::North)),
             Do::Lamp => ("lamp", "ROOM LAMP", [key(K::KeyF), None], Some(B::DPadUp)),
             Do::Faster => ("faster", "SPEED UP TIME", [key(K::KeyT), None], Some(B::DPadDown)),
         }

@@ -65,7 +65,10 @@ pub fn fade(
     hint.hear(if game.play.hint.is_empty() { String::new() } else { format!("{}{}{:?}", say(Says::Hint, &game), say(Says::Likes, &game), game.play.aim) }, dt);
     held.hear(say(Says::ToolName, &game), dt);
     for (e, which, mut plate, mut there, whole, inside) in &mut plates {
-        let seen = if *which == Fades::Hint { &hint } else { &held }.seen(game.settings.tips);
+        let seen = match which {
+            Fades::Hint => hint.seen(game.settings.tips),
+            Fades::Held => held.seen(game.settings.item_name),
+        };
         let own = whole.map_or(plate.0.alpha(), |w| w.0);
         if whole.is_none() {
             commands.entity(e).insert(Whole(own));

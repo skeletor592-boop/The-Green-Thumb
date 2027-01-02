@@ -42,6 +42,8 @@ const TITLE_ROW: f32 = 400.0;
 pub const DRESSING_SIDE: f32 = 672.0;
 /// How far the page is from the window's left edge.
 const MARGIN: f32 = 64.0;
+/// How large the letters of a title are.
+const TITLE: f32 = 48.0;
 /// And the build number from its lower edge.
 const BUILD_LOW: f32 = 16.0;
 /// How wide the note under the title may be there: longer ones go on in a second line.
@@ -141,7 +143,7 @@ pub fn build(commands: &mut Commands, whole: Node) {
     let side = Node { position_type: PositionType::Absolute, left: px(0.0), top: px(0.0), width: px(SIDE), height: Val::Percent(100.0), ..default() };
     commands.spawn((Shows::Side, MenuSide, GlobalZIndex(1), side, BackgroundColor(VEIL)));
     commands.spawn((Shows::Menu, GlobalZIndex(2), page, MenuVeil, BackgroundColor(VEIL))).with_children(|c| {
-        words(c, Says::MenuTitle, 48.0, CREAM);
+        words(c, Says::MenuTitle, TITLE, CREAM);
         c.spawn(Node { position_type: PositionType::Absolute, left: px(MARGIN), bottom: px(BUILD_LOW), ..default() }).with_children(|c| words(c, Says::MenuBuild, 14.0, QUIET));
         c.spawn((NoteRoom, Node { min_height: px(NOTE_HIGH), ..default() })).with_children(|c| words(c, Says::MenuNote, 16.0, QUIET));
         let opening = Node { height: px(MOST_ROWS as f32 * (ROW + ROW_GAP)), flex_shrink: 0.0, margin: UiRect { top: px(14.0), bottom: px(8.0), ..default() }, ..default() };
@@ -370,5 +372,23 @@ pub fn point(
     if game.slid && !dragged {
         game.slid = false;
         game.keep_settings();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::menu::Why;
+
+    /// The name of the game stands on the narrower panel that leaves more of the picture.
+    #[test]
+    fn titles_stay_on_their_panel() {
+        /// How wide a letter is, as a part of its height.
+        const LETTER: f32 = 0.6;
+        let fits = |page: Page, wide: f32| assert!(MARGIN + page.title().len() as f32 * LETTER * TITLE <= wide, "{}", page.title());
+        fits(Page::Main, SIDE);
+        for page in [Page::Modes, Page::Files(Why::New), Page::Files(Why::Save), Page::Files(Why::Load), Page::Names(Why::Load), Page::Delete(Why::Load), Page::Coop, Page::Stats, Page::Character, Page::Graphics, Page::Sound, Page::Interface] {
+            fits(page, DRESSING_SIDE);
+        }
     }
 }

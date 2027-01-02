@@ -2,6 +2,7 @@
 # How long a frame of each game takes at its best settings, without a graphics card or hands.
 #
 #   cargo build --release -p opnix_zone --features profile
+#   cargo build --release -p sill --features profile        (The Green Thumb is a program of its own)
 #   tools/bench.sh OUT_DIR [game...]        shelf slipstone reflex ledge starbreak nightpatch
 #                                           gapworks hush iron_town zombies sill
 #
@@ -38,7 +39,7 @@ play() {
         reflex | ledge | starbreak) OZ_SCRIPT="bot; begin; sky; bench all $forever" "$bin" "$1" ;;
         nightpatch) NIGHTPATCH_START=${BENCH_LEVEL:-1} NIGHTPATCH_SCRIPT="look -4.6 1.75 3.4 35 -4 80; wait $forever" "$bin" nightpatch ;;
         gapworks) GAPWORKS_SHOTS=$home GAPWORKS_STAY=1 "$bin" gapworks "${BENCH_LEVEL:-26}" ;;
-        sill) SILL_SHOTS=$home SILL_STAY=1 SILL_SHOTS_ONLY=${BENCH_LEVEL:-ao_high} "$bin" sill ;;
+        sill) SILL_SHOTS=$home SILL_STAY=1 SILL_SHOTS_ONLY=${BENCH_LEVEL:-ao_high} "$(dirname "$bin")/sill" ;;
         hush) HUSH_SHOW=walk:${BENCH_LEVEL:-3} "$bin" hush ;;
         iron_town) OPNIX_AUTOSTART=1 OZ_TOUR="0,14,0,30,2,30" "$bin" iron_town --solo --seed 7 --mode 8 ;;
         zombies) OPNIX_AUTOSTART=1 "$bin" iron_town --solo --seed 7 --mode 6 ;;

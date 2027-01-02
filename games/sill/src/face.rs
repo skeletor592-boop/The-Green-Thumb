@@ -262,6 +262,9 @@ fn words_of(size: f32, colour: Color) -> impl Bundle {
     (Text::new(""), TextFont::from_font_size(size), TextColor(colour), TextLayout::justify(Justify::Left), shadow)
 }
 
+/// How far the tip is over the name of what is in the hand: clearly two things.
+const TIP_OVER_NAME: f32 = 50.0;
+
 fn column(gap: f32) -> Node {
     Node { flex_direction: FlexDirection::Column, row_gap: px(gap), ..default() }
 }
@@ -308,7 +311,7 @@ fn build(mut commands: Commands) {
         card(c);
         toasts::build(c);
         // What can be done here, on a plate: over a bright lawn it could not be read else.
-        c.spawn((Shows::Hint, across(bar::OVER + 38.0))).with_children(|c| {
+        c.spawn((Shows::Hint, across(bar::OVER + TIP_OVER_NAME))).with_children(|c| {
             c.spawn((Fades::Hint, Node { align_items: AlignItems::Center, padding: UiRect::axes(px(16.0), px(6.0)), border_radius: BorderRadius::all(px(8.0)), ..column(2.0) }, BackgroundColor(PLATE))).with_children(|c| {
                 words(c, Says::Hint, 18.0, CREAM);
                 words(c, Says::Likes, 14.0, CREAM);

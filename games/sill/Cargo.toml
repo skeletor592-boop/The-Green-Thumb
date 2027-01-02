@@ -7,6 +7,8 @@ license.workspace = true
 [features]
 default = ["audio"]
 audio = ["bevy/bevy_audio", "bevy/wav", "bevy/mp3", "oz_shell/audio", "dep:oz_sound", "dep:rodio"]
+# What a frame costs, for tools/bench.sh.
+profile = ["oz_shell/profile"]
 
 [dependencies]
 oz_core.workspace = true

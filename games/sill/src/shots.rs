@@ -387,6 +387,7 @@ const SCENES: &[Scene] = &[
     ("crowded", |g| crowded(g, 200), false),
     ("travelled", |g| { crowded(g, 60); g.play.lens = None; g.play.arrive(Site::Cabin); g.play.travel(Site::House); }, false),
     ("ui_page", |g| { g.saves = some_saves(); g.title = None; (g.paused, g.page, g.row, g.drop) = (true, Page::Interface, 2, Some((Row::Tips, 1))) }, false),
+    ("names", |g| { g.play.seed_kind = 3; has(g, Tool::Seeds, 0.0); look_from(&mut g.play, v(1.2, 0.0, 4.86), v(0.42, 0.25, 4.62)) }, false),
     ("ui_bare", |g| { (g.settings.keys_listed, g.settings.tips) = (false, crate::settings::Tips::On); look_from(&mut g.play, v(1.2, 0.0, 4.86), v(0.42, 0.25, 4.62)) }, false),
     ("ui_us", |g| { g.settings.units = crate::units::Units::Us; reads(g, Book::Computer, 11, 1) }, false),
     ("can", |g| { has(g, Tool::Water, 0.6); look_from(&mut g.play, v(6.0, 0.0, 6.0), v(6.0, 0.2, 7.6)) }, false),

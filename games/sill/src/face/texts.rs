@@ -102,20 +102,20 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::CardWrong => pot.map_or(String::new(), |x| p.wrong_with(x).join("\n")),
         Says::ChoreTitle | Says::ChoreScore | Says::ChoreSays => p.chore.as_ref().map_or(String::new(), |c| super::chore::says(says, c, &g.prompt(Do::Use), &if g.pad { "LEFT STICK".into() } else { format!("{} {}", g.prompt(Do::Left), g.prompt(Do::Right)) }, if g.pad { g.family.label(GamepadButton::East) } else { "ESC" })),
         Says::ToolName => {
-            let left = |name: String, item: Item| if p.creative() { name } else { format!("{name} X{}", p.stock.count(item)) };
+            // (How much of it is left stands in its box below.)
             match p.tool {
                 _ if p.has_dug() => format!("CARRYING THE {}", p.carried.as_ref().and_then(|c| c.pot.plant.as_ref()).map_or("PLANT", |x| x.species.def().name)),
                 _ if p.carried.is_some() => "CARRYING A POT".into(),
                 Tool::Gear => Gear::ALL[p.gear_kind].name().into(),
-                Tool::Cuttings => left(Item::Cutting(Species::ALL[p.cutting_kind]).name(), Item::Cutting(Species::ALL[p.cutting_kind])),
-                Tool::Pots => left(PotKind::ALL[p.pot_kind].def().name.into(), Item::Pot(PotKind::ALL[p.pot_kind])),
-                Tool::Seeds => left(format!("{} SEEDS", Species::ALL[p.seed_kind].def().name), Item::Seeds(Species::ALL[p.seed_kind])),
-                Tool::Food => left(Food::ALL[p.food_kind].def().name.into(), Item::Food(Food::ALL[p.food_kind])),
-                Tool::Care => left(Cure::ALL[p.cure_kind].def().name.into(), Item::Cure(Cure::ALL[p.cure_kind])),
-                Tool::Shelves => left(ShelfKind::ALL[p.shelf_kind].def().name.into(), Item::Shelf(ShelfKind::ALL[p.shelf_kind])),
-                Tool::Soil => format!("{}, {}", Earth::ALL[p.soil_kind].def().name, p.units.soil_in_short(p.stock.litres(Earth::ALL[p.soil_kind]))),
+                Tool::Cuttings => Item::Cutting(Species::ALL[p.cutting_kind]).name(),
+                Tool::Pots => PotKind::ALL[p.pot_kind].def().name.into(),
+                Tool::Seeds => format!("{} SEEDS", Species::ALL[p.seed_kind].def().name),
+                Tool::Food => Food::ALL[p.food_kind].def().name.into(),
+                Tool::Care => Cure::ALL[p.cure_kind].def().name.into(),
+                Tool::Shelves => ShelfKind::ALL[p.shelf_kind].def().name.into(),
+                Tool::Soil => Earth::ALL[p.soil_kind].def().name.into(),
                 Tool::Water if p.hosing() => CanKind::Hose.def().name.into(),
-                Tool::Water => format!("{} {:.0}%", CanKind::ALL[p.can_kind].def().name, p.can * 100.0),
+                Tool::Water => CanKind::ALL[p.can_kind].def().name.into(),
                 tool => tool.name().to_string(),
             }
         }
@@ -158,6 +158,7 @@ pub fn say(says: Says, g: &Game) -> String {
                 Some(Row::Toasts) => "WHAT COMES UP AT THE TOP RIGHT. URGENT IS WHAT CANNOT WAIT, LIKE A THIRSTY PLANT",
                 Some(Row::Bell) => "THE BELL AT THE TOP RIGHT, WITH HOW MANY NOTIFICATIONS YOU HAVE NOT READ. FADE AWAY SHOWS IT WHEN ONE COMES",
                 Some(Row::Tips) => "WHAT YOU CAN DO WITH THE THING BEFORE YOU, OVER THE BOXES AT THE BOTTOM",
+                Some(Row::ItemName) => "THE NAME OF WHAT YOU HOLD, OVER THE BOXES AT THE BOTTOM. FADE AWAY SHOWS IT WHEN YOU CHANGE IT",
                 Some(Row::Games) => "TRIMMING, REMEDIES, FLOWERS AND COOKING AS SMALL GAMES. OFF DOES THEM AT ONCE",
                 Some(Row::KeysListed) => "THE LIST OF KEYS AT THE LEFT SIDE OF THE SCREEN",
                 Some(Row::Clock) => "HOW THE TIME OF DAY IS TOLD",
