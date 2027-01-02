@@ -3,7 +3,7 @@
 ![A potted plant](packaging/sill.png)
 
 A quiet house with good light, seen in first person. Set out pots, fill them with soil, sow one of
-a hundred and twenty-four kinds of seed, water them and watch them grow. Build raised flower beds, plant trees out in the yard,
+a hundred and forty-four kinds of seed, water them and watch them grow. Build raised flower beds, plant trees out in the yard,
 or grow greens in water. Sell what is grown on the computer, order
 seeds, pots, shelves, flower beds, hydroponics and grow lights, and open the parcels at the front door. Alone or with up to
 three friends.

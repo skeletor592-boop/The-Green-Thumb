@@ -1,7 +1,7 @@
 # The Green Thumb
 
 A log cabin in the mountains, later an apartment over the city and a large house with a garden, seen in first person. Stand pots on any surface, hang them from the
-ceiling, fill them with one of several soils, sow one of a hundred and twenty-four kinds of seed there or in the beds of the yard, water them, and watch them grow. What is grown can be sold on the
+ceiling, fill them with one of several soils, sow one of a hundred and forty-four kinds of seed there or in the beds of the yard, water them, and watch them grow. What is grown can be sold on the
 computer in the workroom, which also orders seeds, pots, soil, shelves, hooks and grow lights. They come in
 a parcel to the front door.
 
@@ -28,6 +28,8 @@ cargo run --release -p sill
 | In the shop and the bag: put it in order by type (again for the next type: trees first, shrubs first and so on), name, price, what you have, days to grow or the light it likes | click on the buttons, or R | X |
 | In the bag: the same | click on the buttons, or R | LT |
 | Jump | Space | LT |
+| Cook on a stove or fire that burns, pollinate flowers | H | X |
+| Chat, in co-op | Enter or Y; Tab for ready words | Menu: WRITE TO FRIENDS, LB and RB for ready words |
 | Crouch, hurry | C, Shift | right stick, left stick |
 | Menu | Escape | Start |
 
@@ -50,7 +52,7 @@ next stands under the clock, and the last letter can be read again in the menu. 
 fertilizer makes a plant grow up at once. Friends play in the host's way.
 
 **Things in the houses** (`house/fittings.rs`, `scene/fittings.rs`) can be used with the same button as everything: the wood
-stove and the fire outside at the cabin; the kitchen stove, the bath, the fridge and the fountain at the house with the garden;
+stove and the fire outside at the cabin, with a log to sit on; the kitchen stove, the bath, the fridge and the fountain at the house with the garden;
 the stove, the fridge, the shower and the fire on the roof at the apartment.
 Friends see and hear them, and they stay on until somebody turns them off.
 
@@ -69,13 +71,14 @@ cans too; the bill comes in the morning, and is never more than there is.
 **Notifications** (`notices.rs`): thirsty, sick and grown plants, bills, parcels and friends show up at the top right.
 The last forty can be read in a list, a page for plants, one for money and parcels, and one for house and friends. New ones are bright with a full dot and
 counted on their page; what one has looked at for a moment is read, and steps back with a ring. MARK ALL AS READ sees to all at once, and then clears the list.
-UI SETTINGS says whether all of them come up, only the urgent ones, or none.
+UI SETTINGS says whether all of them come up, only the urgent ones, or none; off takes the bell away too.
 A bell at the top right counts the ones not read yet; UI SETTINGS has it on, fading away, or off.
 
 **Ten boxes** at the bottom hold what you want at hand; an empty one is your bare hands. The key of the box you
 hold puts it away and leaves your hands free; once more takes it out again. What is written over the boxes goes away
 after a few seconds, and comes back when there is something new to say. The **bag** opens where you left it, the first time on what the pot before
 you needs. ALL has everything there is; the other pages also show what you do not have, faint and red, with NONE. That cannot be chosen.
+FILTER (`sieve.rs`) shows only some: what you have, a type of plant, the light or water it likes, where a pot goes and how large it is. CLEAR takes it away.
 
 **Soils** (`soils.rs`): potting soil suits everything, cactus mix dries quickly, rich compost makes plants grow
 faster, coconut coir stays damp. They can be mixed: fill a pot partly with one and the rest with another, or click
@@ -125,7 +128,16 @@ air for a few days, in a greenhouse or the propagator without harm, elsewhere wi
 **Overgrown** plants: about six days after it is grown, whatever nobody picks or trims gets long shoots and sells for less. The shears trim it in a **small game**: press while the line is in the green,
 five times. Clean cuts do the plant good and give cuttings. A **remedy** for something sick is a small game too: aim and hit the bugs or spots before the puffs
 or the time run out; the more are hit, the sooner it is over, and it always helps. Right click, B or Escape leave a game with nothing lost. **MINI GAMES** under
-UI SETTINGS turns both off, and then it is done at once (`play/chores.rs`, `face/chore.rs`).
+UI SETTINGS turns them off, and then it is done at once (`play/chores.rs`, `face/chore.rs`).
+
+Three more small games (`play/tasks.rs`): **Weeds** fill a bed in the open in four or five days and slow down what grows there; with empty hands one pulls them, each held until it
+is out, and leaves the seedlings alone. **Flowers** of fruit plants can be pollinated while they bloom: they light up one after the other, and are touched in the same order, three
+times; the next harvest is two or three times as large. **Cooking**: on a stove or fire that burns, up to six pieces of what was picked
+become a meal. Keep the heat in the green by holding and letting go; the better, the more it sells for.
+
+**Climbers** (`plants/wall.rs`) grow up a wall, shelf or fence that they stand close to, as high as there is room.
+**Plants turn brown** from the edges in when they dry out or have little health left, more the worse it is, and green again when they are well.
+**Trees** by the side of a bed stay small, as their roots have no room: the card says so. **Birds** pass over the yards now and then by day (`scene/birds.rs`).
 
 The **yard** can be walked, and seeds go straight into the soil of its beds. Pots stand on the lawn too.
 
@@ -240,10 +252,11 @@ A guest's own house waits for them untouched.
   poured into, also if several pour into the same one. The names of friends are seen through walls.
 * Everybody needs the same version. Only the host can speed up time. Anybody can go to bed:
   then everybody sleeps, reads what was done since the last night, and gets up beside that bed (`play/night.rs`).
+* **Chat** (`chat.rs`, `face/chat.rs`): what friends write stands at the lower left for a while. Ready words need no keyboard.
 
 It saves by itself to `opnix-zone/sill/` in the user's config folder, and whenever asked under **SAVE GAME**.
 There can be ten save files; a new game asks for a new one or for one to replace.
-A new file is asked for its name, and **NAME YOUR SAVES** under **LOAD GAME** and **SAVE GAME** changes the names.
+A new file is asked for its name, and **NAME YOUR SAVES** under **LOAD GAME** and **SAVE GAME** changes the names. **DELETE A SAVE** under **LOAD GAME** deletes one; it asks first.
 
 The menu says at the bottom which **build** this is: how many commits it was made from (`build.rs`), so a higher number is a
 newer one, and friends can see whether they have the same.
@@ -261,12 +274,12 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | **The rules, without a picture** | |
 | `play.rs` | walking, pots, soil, seeds, water, and how plants fare; `play/guests.rs`: what others do in the house; `play/keep.rs`: the house as text; `play/shelving.rs`, `play/trade.rs`: putting up shelves, and selling, ordering and parcels; `play/garden.rs`, `play/hydro.rs`: what grows in the earth and in water |
 | `shelves.rs` (`shelves/beds.rs`, `shelves/hydro.rs`, `shelves/glass.rs`, `shelves/outdoors.rs`), `soils.rs`, `cans.rs`, `stock.rs` | the kinds of shelves, hooks, lights, raised beds and water systems, of soil and of cans; what is owned, what it costs, and parcels |
-| `young.rs` (`young/looks.rs`: how they look), `play/young.rs`, `play/chores.rs` | cuttings, culture jars, shovel and shears, and the two small games (`face/chore.rs` draws them) |
+| `young.rs` (`young/looks.rs`: how they look), `play/young.rs`, `play/chores.rs` | cuttings, culture jars, shovel and shears, and the small games (`face/chore.rs` draws them); `play/tasks.rs`: weeds, pollen and cooking |
 | `units.rs` | amounts and sizes in words, metric or US |
 | `foods.rs` | the kinds of fertilizer: what each does and for how long |
 | `ails.rs` | bugs and diseases, when they come, how they look, and the remedies |
 | `books.rs`, `plants/guide.rs` | what the computer, the storage list and the encyclopedia show |
-| `plants.rs` (`plants/wild.rs`, `plants/exotic.rs`: models), `house.rs` (`house/site.rs`: which place is which; `house/cabin.rs`: the cabin and its mountains; `house/flat.rs`: the apartment and its city; `house/garden.rs`: the beds each comes with; `house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes; `plants/more.rs` and `plants/wild.rs` draw the later kinds), where, in what light, and how all of it is shaped |
+| `plants.rs` (`plants/wild.rs`, `plants/exotic.rs`, `plants/varied.rs`, `plants/newer.rs`: models; `plants/wall.rs`: what climbs), `house.rs` (`house/site.rs`: which place is which; `house/cabin.rs`: the cabin and its mountains; `house/flat.rs`: the apartment and its city; `house/garden.rs`: the beds each comes with; `house/wing.rs`: office, storage, hall; `house/yard.rs`: the garden), `light.rs`, `shape.rs` | what grows (`Species::def` says how fast, and what it likes; `plants/more.rs` and `plants/wild.rs` draw the later kinds), where, in what light, and how all of it is shaped |
 | `coop.rs` | several people in one house; `coop/wire.rs`: what they say to one another, as bytes |
 | `asks.rs` | the box that asks before something is removed or the game is left (`face/asks.rs` draws it) |
 | `search.rs` | the field that the bag and the books are searched by |
@@ -286,6 +299,9 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 
 `SILL_SHOTS=folder` takes pictures of the scenes in `shots.rs` and closes the game; pushed to a branch that
 begins with `look`, GitHub does it and prints them into the log.
+
+Nothing lies in anything else: every stone, bed and wall of the yards says what ground it takes up, and `oz_engine::clash` finds what overlaps. A test does it for all
+three houses, and the game writes a warning at its start.
 
 Doorways stay clear: `house.rs` has tests that nothing stands in one and that every room can be walked to.
 

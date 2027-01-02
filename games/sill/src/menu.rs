@@ -35,6 +35,8 @@ pub enum Page {
     Files(Why),
     /// To give save files names, on the way to one of the pages for them.
     Names(Why),
+    /// To throw some of them away.
+    Delete(Why),
     Coop,
     /// What the player looks like.
     Character,
@@ -64,6 +66,7 @@ impl Page {
             Page::Files(Why::Save) => "SAVE GAME",
             Page::Files(Why::Load) => "LOAD GAME",
             Page::Names(_) => "NAME YOUR SAVES",
+            Page::Delete(_) => "DELETE A SAVE",
             Page::Coop => "CO-OP",
             Page::Character => "CHARACTER",
             Page::Graphics => "GRAPHICS",
@@ -97,6 +100,8 @@ pub enum Row {
     Lesson,
     /// The list of notifications.
     Notices,
+    /// Writes to friends.
+    Chat,
     SkipStep,
     EndLesson,
     Intro,
@@ -213,6 +218,7 @@ impl Row {
             Row::NewFile if g.typing == Some(self) => "WHAT IS IT CALLED?".into(),
             Row::NewFile => "NEW SAVE FILE".into(),
             Row::Open(Page::Names(_)) => "NAME YOUR SAVES".into(),
+            Row::Open(Page::Delete(_)) => "DELETE A SAVE".into(),
             Row::Open(Page::Files(Why::Save)) => "SAVE GAME".into(),
             Row::Open(Page::Files(_)) => "LOAD GAME".into(),
             Row::Open(Page::Coop) => "CO-OP".into(),
@@ -250,6 +256,7 @@ impl Row {
             Row::Clock => "CLOCK".into(),
             Row::Notices if g.play.notices.unread() > 0 => format!("NOTIFICATIONS ({})", g.play.notices.unread()),
             Row::Notices => "NOTIFICATIONS".into(),
+            Row::Chat => "WRITE TO FRIENDS".into(),
             Row::Brightness => "BRIGHTNESS".into(),
             Row::IntroFirst => "INTRO AT START".into(),
             Row::Master => "MASTER VOLUME".into(),
@@ -365,7 +372,7 @@ impl Game {
     fn open_page(&mut self, page: Page, home: &Home) {
         (self.page, self.row) = (page, 0);
         self.said.clear();
-        if let Page::Files(why) | Page::Names(why) = page {
+        if let Page::Files(why) | Page::Names(why) | Page::Delete(why) = page {
             self.saves = files::saves(home);
             // To save, the file that is played comes first to hand.
             let now = Row::File(self.settings.slot);
@@ -376,6 +383,9 @@ impl Game {
     /// A file was pressed on one of the pages for them. Another game is not lost without being asked
     /// about.
     fn press_file(&mut self, slot: usize, home: &Home) {
+        if let Page::Delete(_) = self.page {
+            return self.ask_to_delete(slot);
+        }
         let Page::Files(why) = self.page else {
             // On the page for names, the name is typed.
             if self.saves.iter().any(|s| s.slot == slot && s.holds.is_some()) {
@@ -421,6 +431,24 @@ impl Game {
         }
     }
 
+    /// Throws a save file away. The page stays open, for there may be more.
+    pub fn delete_file(&mut self, slot: usize, home: &Home) {
+        let name = self.file_name(slot);
+        let gone = !self.is_played(slot) && files::remove(&files::file_of(slot));
+        self.saves = files::saves(home);
+        self.said = if gone { format!("{name} IS DELETED") } else { format!("{name} CANNOT BE DELETED") };
+        if gone && slot == self.settings.slot {
+            // (There is nothing left to go on with.)
+            self.begun = false;
+        }
+        self.row = self.row.min(self.rows().len().saturating_sub(1));
+    }
+
+    /// Whether that is the game one is in just now: it would only be saved again.
+    pub fn is_played(&self, slot: usize) -> bool {
+        self.begun && self.title.is_none() && slot == self.settings.slot
+    }
+
     pub fn rows(&self) -> Vec<Row> {
         match self.page {
             Page::Main => {
@@ -448,6 +476,7 @@ impl Game {
                     (alone && !self.saves.is_empty(), Row::Open(Page::Files(Why::Load))),
                     (self.can_play() && !learning && self.play.mode == Mode::Story, Row::Letter),
                     (self.can_play() && !learning, Row::Notices),
+                    (self.coop.together(), Row::Chat),
                     (learning, Row::SkipStep),
                     (!learning, Row::Open(Page::Coop)),
                     (!learning, Row::Open(Page::Character)),
@@ -463,9 +492,10 @@ impl Game {
             Page::Files(why) => {
                 let new = (why != Why::Load && self.free_slot().is_some()).then_some(Row::NewFile);
                 let names = (why != Why::New && !self.saves.is_empty()).then_some(Row::Open(Page::Names(why)));
-                new.into_iter().chain(self.saves.iter().map(|s| Row::File(s.slot))).chain(names).chain([Row::Back]).collect()
+                let delete = (why != Why::New && !self.saves.is_empty()).then_some(Row::Open(Page::Delete(why)));
+                new.into_iter().chain(self.saves.iter().map(|s| Row::File(s.slot))).chain(names).chain(delete).chain([Row::Back]).collect()
             }
-            Page::Names(_) => self.saves.iter().map(|s| Row::File(s.slot)).chain([Row::Back]).collect(),
+            Page::Names(_) | Page::Delete(_) => self.saves.iter().map(|s| Row::File(s.slot)).chain([Row::Back]).collect(),
             Page::Coop => match self.coop.state {
                 Company::Alone => [Row::Called, Row::HostOnline, Row::HostLocal, Row::Join, Row::Paste].into_iter().chain((0..self.coop.found.len().min(MOST_FOUND)).map(Row::Found)).chain([Row::Back]).collect(),
                 Company::Joining => vec![Row::Part, Row::Back],
@@ -481,7 +511,7 @@ impl Game {
                 // (Walking is always the stick. Boxes have no button, unless somebody gave them one.)
                 let own = |d: &Do| match d {
                     Do::Forward | Do::Back | Do::Left | Do::Right => false,
-                    Do::Box(_) | Do::Notices => self.settings.binds.pad(*d).is_some(),
+                    Do::Box(_) | Do::Notices | Do::Chat => self.settings.binds.pad(*d).is_some(),
                     _ => true,
                 };
                 Do::ALL.iter().copied().filter(own).map(Row::Bind).chain([Row::Always(Fixed::Walk), Row::Always(Fixed::Look), Row::Always(Fixed::Menu), Row::LookSpeed, Row::Upside, Row::Defaults, Row::Open(Page::Controls), Row::Back]).collect()
@@ -504,7 +534,7 @@ impl Game {
             page => Row::Open(page),
         };
         self.page = match self.page {
-            Page::Names(why) => Page::Files(why),
+            Page::Names(why) | Page::Delete(why) => Page::Files(why),
             Page::Files(Why::New) => Page::Modes,
             _ => Page::Main,
         };
@@ -582,6 +612,11 @@ impl Game {
                 self.leave_stage();
                 self.paused = false;
                 self.read_notices();
+            }
+            Row::Chat => {
+                self.leave_stage();
+                self.paused = false;
+                self.coop.chat.open();
             }
             Row::SkipStep => {
                 if let Some(lesson) = &mut self.lesson {

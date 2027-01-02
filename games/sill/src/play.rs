@@ -5,7 +5,7 @@ use crate::{ails::{self, Cure, Guard, Sick}, cans::CanKind, foods::{Fed, Food}, 
 use crate::{
     bar::{BOXES, Bar},
     coop::{Act, Person, rounded},
-    house::{fittings::{self, Fitting}, CABIN, HIGH, Hit, House, LOW, Room, Site, Solid, Tap, called, cast, enters},
+    house::{fittings::{self, Fitting}, CABIN, HIGH, Hit, House, LOW, Room, Seat, Site, Solid, Tap, called, cast, enters},
     light::Light,
     plants::{Medium, PotKind, SAPLING, Species},
     shape::{mix, smooth},
@@ -23,6 +23,8 @@ mod guests;
 mod hydro;
 mod keep;
 mod night;
+mod rest;
+mod tasks;
 mod shelving;
 pub mod story;
 mod trade;
@@ -31,7 +33,7 @@ mod young;
 
 pub use water::{LITRES_A_DOLLAR, Sprinklers, Water};
 
-pub use chores::{Chore, FIELD, PESTS, PUFF, SHOOTS, Work};
+pub use chores::{COOKS, Chore, FIELD, FLOWER, FLOWERS, GRASP, PESTS, PUFF, SEEDLINGS, SHOOTS, WEEDS, Work};
 pub use night::{Night, Tally};
 pub use trade::PARCEL;
 #[cfg(test)]
@@ -125,6 +127,10 @@ pub struct Plant {
     pub young: Option<Young>,
     /// How untidy it has become since it was grown or trimmed, 0 to 1.
     pub over: f32,
+    /// How many weeds there are around it, 0 to 1, if it grows in a bed.
+    pub weeds: f32,
+    /// How well its flowers were pollinated, up to 3, since it was last picked.
+    pub pollen: u8,
     /// The player knows that it is dry, or that it is grown.
     told_dry: bool,
     told_grown: bool,
@@ -247,6 +253,8 @@ pub struct Pick {
 pub enum Heard {
     /// Something came up at the side of the screen.
     Notice(Kind),
+    /// A friend wrote something.
+    Chat,
     /// A pot set down, or taken away.
     Thud,
     Lift,
@@ -258,6 +266,8 @@ pub enum Heard {
     Harvest,
     /// Shears.
     Snip,
+    /// Something in a hot pan.
+    Sizzle,
     Lamp,
     /// A fire is lit, and put out.
     Light,
@@ -396,8 +406,9 @@ pub struct Body {
     pub pours: Pours,
     /// How full their can is.
     pub can: f32,
-    /// They sit at the computer.
+    /// They sit at the computer, or on something in the yard.
     pub typing: bool,
+    pub sits: bool,
     /// The last thing they did, and how many they have done: when that changes, it is a new one.
     pub deed: Deed,
     pub deeds: u8,
@@ -417,6 +428,8 @@ pub enum Thing {
     Bed,
     /// A stove, a fire or something else that is turned on and off.
     Fitting(Fitting),
+    /// Something to sit on in a yard, by its place among those of the house.
+    Seat(usize),
 }
 
 /// Where a shelf in the hand would go.
@@ -523,7 +536,7 @@ pub struct Play {
     pub shelves: Vec<Shelf>,
     pub shelf_kind: usize,
     /// What shelves and parcels are in the way of, and whose number each box has.
-    built: Vec<(u32, Solid)>,
+    pub(crate) built: Vec<(u32, Solid)>,
     pub shelf_ghost: Option<ShelfGhost>,
     /// How a new pot is turned, in radians.
     pub(crate) pot_turn: f32,
@@ -569,6 +582,11 @@ pub struct Play {
     pub water: Water,
     /// The last morning that has been, by its day.
     dawn: Option<i32>,
+    /// Whether it was evening or night when that was last looked at.
+    evening: Option<bool>,
+    /// Where they sit, and how far down they are, 0 to 1.
+    pub sitting: Option<Seat>,
+    sunk: f32,
     /// Where they are going, and for how many seconds.
     trip: Option<(Site, f32)>,
     /// Whether the picture of the house one comes to is still being made: it stays dark for as long.
@@ -611,6 +629,18 @@ impl Pot {
         }
         let limp = if p.species.def().drinks < TOUGH { 0.35 } else { 0.85 };
         (smooth((DRY - self.wet) / DRY) * limp).max((1.0 - p.health) * 0.75).max(p.sick.map_or(0.0, |s| s.much * if s.ail == ails::Ail::RootRot { 0.7 } else { 0.2 })).clamp(0.0, 1.0)
+    }
+
+    /// How brown the plant in it is, 0 to 1: more the drier it is, and the less healthy.
+    pub fn brown(&self) -> f32 {
+        /// So wet, and nothing of it is brown yet.
+        const BEGINS: f32 = DRY * 1.25;
+        /// Dry through and through, and with no health left.
+        const PARCHED: f32 = 0.7;
+        const SPENT: f32 = 1.0;
+        let Some(p) = self.plant.as_ref().filter(|p| !p.dead) else { return 0.0 };
+        let dry = ((BEGINS - self.wet) / BEGINS).clamp(0.0, 1.0) * if p.species.def().drinks < TOUGH { 0.5 } else { 1.0 };
+        (dry * PARCHED).max(smooth(1.0 - p.health) * SPENT)
     }
 
     /// How much of a soil it still takes, as a part of a full pot, or why it takes none. One that is full takes
@@ -704,7 +734,7 @@ impl Pot {
 
     /// How many harvests are picked at once.
     pub(crate) fn picks(&self) -> u16 {
-        self.fed.map_or(1, |f| f.food.def().picks)
+        self.fed.map_or(1, |f| f.food.def().picks) + self.plant.as_ref().map_or(0, Plant::more_fruit)
     }
 
     /// In a word, how it is doing in the light that it has there.
@@ -725,6 +755,7 @@ impl Pot {
                 None if p.young.is_some_and(Young::ready) => "READY TO BE POTTED",
                 None if p.young.is_some() => match p.young.map(|y| y.stage) { Some(Stage::Cutting) => "GETTING ROOTS", Some(Stage::Soft) => "HARDENING OFF", _ => "MULTIPLYING" },
                 None if p.untidy() => "OVERGROWN",
+                None if p.weedy() => "FULL OF WEEDS",
                 None if self.outgrown() => "WANTS TO BE PLANTED OUTSIDE",
                 None => "HAPPY",
             },
@@ -752,6 +783,7 @@ impl Pot {
             (matches!(amiss, Some(Amiss::TooBright(_))), "TOO BRIGHT: PUT IT UNDER A SHADE"),
             (p.young.is_some_and(|y| y.stage == Stage::Soft) && light > HARSH, "SOFT LEAVES: KEEP IT OUT OF THE SUN"),
             (p.untidy(), "OVERGROWN: TRIM IT WITH THE SHEARS"),
+            (p.weedy(), "WEEDS: PULL THEM WITH YOUR HANDS"),
             (self.outgrown(), "TOO LARGE FOR A POT: PLANT IT OUTSIDE"),
         ];
         all.extend(simple.into_iter().filter(|x| x.0).map(|x| x.1.to_string()));
@@ -795,6 +827,8 @@ fn no_room(lo: Vec3, hi: Vec3, house: &House) -> &'static str {
 
 /// Plants that drink less than this store water, and mind drought little and wet feet a lot.
 const TOUGH: f32 = 0.5;
+/// How much lower the eyes are of whoever sits on a log than of whoever stands.
+const SITS_LOWER: f32 = 0.56;
 
 impl Play {
     /// The house with the garden, where nothing stands.
@@ -805,7 +839,7 @@ impl Play {
             feet: Vec3::new(8.6, 0.0, 1.9), yaw: -2.6, pitch: -0.28, lens: None, crouched: 0.0, rises: None, mixes: false, going: Vec2::ZERO, paces: 0.0,
             units: Default::default(), outfit: Outfit::default(), clock: Default::default(), told_late: false, bar: Bar::starter(), tool: Tool::Pots, pot_kind: 0, seed_kind: 0, soil_kind: 0, can_kind: 0, food_kind: 0, cure_kind: 0, gear_kind: 0, cutting_kind: 0, chore: None, games: false, cans: [0.0; CanKind::ALL.len()], aim: None, ghost: None, pours: Pours::Nothing, hint: String::new(), news: (String::new(), 0.0), notices: Notices::default(), heard: Vec::new(), harvests: 0, undo: None, next_id: 1, acts: Vec::new(), spread: Vec::new(), others: Vec::new(), heard_from_afar: Vec::new(),
             stock: Stock::starter(), parcels: Vec::new(), shelves: Vec::new(), shelf_kind: 0, built: Vec::new(), shelf_ghost: None, pot_turn: 0.0, shelf_turn: (0, 0), aim_shelf: None, thing: None, called: None, typing: false,
-            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, nights: 0, tally: Tally::default(), mode: Mode::Free, tale: Tale::default(), done: Done::default(), on: Vec::new(), bath: 0.0, counted: None, seat: 0, bought: Site::House, trip: None, settles: false, water: Water::default(), dawn: None,
+            deed: Deed::Nothing, deeds: 0, since_deed: Deed::TAKES, onto: Vec3::ZERO, owed: 0.0, ungrown: 0.0, lifted: Vec::new(), guest: false, night: None, nights: 0, tally: Tally::default(), mode: Mode::Free, tale: Tale::default(), done: Done::default(), on: Vec::new(), bath: 0.0, counted: None, seat: 0, bought: Site::House, trip: None, settles: false, water: Water::default(), dawn: None, evening: None, sitting: None, sunk: 0.0,
         }
     }
 
@@ -874,7 +908,7 @@ impl Play {
         if let Some(lens) = self.lens {
             return lens;
         }
-        self.feet + Vec3::Y * (1.62 - self.crouched * 0.85 + (self.paces * 15.0).sin() * 0.012 * (self.going.length() / 2.0).min(1.0) * self.rises.is_none() as u8 as f32)
+        self.feet + Vec3::Y * (1.62 - self.crouched * 0.85 - smooth(self.sunk) * SITS_LOWER + (self.paces * 15.0).sin() * 0.012 * (self.going.length() / 2.0).min(1.0) * self.rises.is_none() as u8 as f32)
     }
 
     pub fn ahead(&self) -> Vec3 {
@@ -932,6 +966,9 @@ impl Play {
         if self.fire_dries(p) > TELLS && p.kind != PotKind::Cup && p.plant.as_ref().is_some_and(|x| !x.dead) {
             all.push("NEAR A FIRE: IT DRIES OUT FASTER".into());
         }
+        if self.is_cramped(p) {
+            all.push("TOO CLOSE TO THE SIDE OF THE BED: NO ROOM TO GROW".into());
+        }
         all
     }
 
@@ -984,12 +1021,12 @@ impl Play {
     pub(crate) fn feed(&mut self, id: u32, food: Food) {
         self.done.fed += 1;
         let creates = self.creative();
+        let most = self.pot(id).map_or(1.0, |p| self.grows_to(p));
         let Some(pot) = self.pots.iter_mut().find(|p| p.id == id) else { return };
-        let most = if pot.has_room() { 1.0 } else { SAPLING };
         let medium = pot.kind.medium();
         match pot.plant.as_mut().filter(|p| creates && !p.dead) {
             Some(p) if food == Food::Rooting => p.young = p.young.map(|y| Young { far: 1.0, ..y }).filter(|_| medium != Medium::Soil),
-            Some(p) => p.age = p.age.max(if p.species.is_tree() { most } else { 1.0 }),
+            Some(p) => p.age = p.age.max(most),
             None => pot.fed = Some(Fed::new(food)),
         }
     }
@@ -1041,11 +1078,11 @@ impl Play {
         // Those with their roots in water, and in whose: only as long as there is some.
         let tanks: Vec<Option<usize>> = self.pots.iter().map(|p| if p.kind == PotKind::Cup { self.system_at(p.at).filter(|i| self.shelves[*i].tank > 0.0) } else { None }).collect();
         let mut drunk = vec![0.0; self.shelves.len()];
-        let about: Vec<(f32, bool)> = self.pots.iter().map(|p| (self.fire_dries(p), self.is_moist(p))).collect();
+        let about: Vec<(f32, bool, f32)> = self.pots.iter().map(|p| (self.fire_dries(p), self.is_moist(p), self.grows_to(p))).collect();
         /// In a greenhouse plants grow faster, and dry more slowly.
         const GLASS_GROWS: f32 = 1.25;
         const GLASS_DRIES: f32 = 0.7;
-        for (((pot, (light, lamp)), tank), (warm, moist)) in self.pots.iter_mut().zip(lights).zip(tanks).zip(about) {
+        for (((pot, (light, lamp)), tank), (warm, moist, room)) in self.pots.iter_mut().zip(lights).zip(tanks).zip(about) {
             let (warm, grows) = if moist { (warm * GLASS_DRIES, GLASS_GROWS) } else { (warm, 1.0) };
             let def = pot.kind.def();
             let thirst = pot.plant.as_ref().filter(|p| !p.dead).map_or(0.4, |p| p.species.def().drinks * (0.45 + 0.55 * p.age));
@@ -1069,6 +1106,7 @@ impl Play {
                 drunk[tank] += days * hydro::DRINKS * thirst;
             }
             let has_room = pot.has_room();
+            let open = pot.open_ground();
             if pot.wet > 1.0 {
                 pot.wet -= (pot.wet - 1.0) * (days * 0.9 * (1.0 + 2.0 * pot.mix.airy())).min(1.0);
             }
@@ -1104,10 +1142,11 @@ impl Play {
             const BY_NIGHT: f32 = 0.12;
             // Under a grow light the day is as long as its timer says.
             let sun = if hour > 6.0 && hour < 18.2 { BY_DAY } else if Glow::ON.contains(&hour) { mix(BY_NIGHT, BY_DAY, lamp) } else { BY_NIGHT };
-            let grown = if p.young.is_some() { 0.0 } else { grows } * days / s.days * sun * mix_of.feeds() * food.map_or(1.0, |f| f.feeds) * (0.12 + 0.88 * fit) * smooth((wet - 0.04) / 0.14) * p.sick.map_or(1.0, Sick::slows) * if p.health > 0.4 { 1.0 } else { 0.3 } * if tank.is_some() { hydro::HURRIES } else { 1.0 };
-            // A pot is too small for a whole tree. (Those that were grown in one before that was so stay.)
+            let grown = if p.young.is_some() { 0.0 } else { grows } * days / s.days * sun * mix_of.feeds() * food.map_or(1.0, |f| f.feeds) * (0.12 + 0.88 * fit) * smooth((wet - 0.04) / 0.14) * p.sick.map_or(1.0, Sick::slows) * if p.health > 0.4 { 1.0 } else { 0.3 } * if tank.is_some() { hydro::HURRIES } else { 1.0 } * p.crowded();
+            // A pot is too small for a whole tree, and so is a place at the side of a bed. (Those that were grown
+            // there before that was so stay.)
             let potted = p.species.is_tree() && !has_room;
-            let most = if potted { p.age.max(SAPLING) } else { 1.0 };
+            let most = p.age.max(room);
             p.age = (p.age + grown).min(most);
             if p.species.is_tree() && has_room && p.age < 1.0 {
                 p.told_grown = false;
@@ -1136,6 +1175,9 @@ impl Play {
             if p.age >= 1.0 && !p.told_grown {
                 p.told_grown = true;
                 told.push((Kind::Grown, format!("THE {} IN THE {place} IS GROWN: {}", s.name, p.species.stage(1.0))));
+            }
+            if p.crowds(days, open && !creates) {
+                told.push((Kind::Weeds, format!("WEEDS GROW AROUND THE {} IN THE {place}: PULL THEM WITH YOUR HANDS", s.name)));
             }
             // Whatever nobody trims gets untidy.
             const UNTIDY_AFTER: f32 = 6.0;
@@ -1395,6 +1437,9 @@ impl Play {
         if kind == PotKind::Cup {
             return self.cup_fits(at);
         }
+        if !kind.hangs() && house.on_fence(at, kind.on_wall(), kind.def().radius) {
+            return Err("NOTHING STANDS ON THE FENCE");
+        }
         let d = kind.def();
         let (r, high) = (d.radius + CLEAR, if kind.hangs() { PotKind::ROPE - 0.04 } else { d.height });
         let mut q = Vec2::new(at.x, at.z);
@@ -1501,7 +1546,10 @@ impl Play {
             self.count();
         }
         // (Whoever is at work on a plant stands still, and looks at that.)
-        self.walk(if self.chore.is_some() { &nothing } else { w }, house, dt);
+        let goes = if self.chore.is_some() { &nothing } else { w };
+        if !self.stays_seated(goes, dt) {
+            self.walk(goes, house, dt);
+        }
         self.pass(dt);
         self.deliver(dt);
         if self.chore.is_none() {
@@ -1515,13 +1563,15 @@ impl Play {
         self.since_deed += dt;
         self.thing = if self.carried.is_some() || self.chore.is_some() { None } else { self.look_for_thing(house) };
         // (A pot that somebody stood on the bed or the stove can be taken from there.)
-        if matches!(self.thing, Some(Thing::Bed | Thing::Fitting(_))) && self.look_for(house).is_some() {
+        if matches!(self.thing, Some(Thing::Bed | Thing::Fitting(_) | Thing::Seat(_))) && self.look_for(house).is_some() {
             self.thing = None;
         }
         self.aim = if self.carried.is_some() || self.thing.is_some() { None } else { self.look_for(house) };
         self.aim_shelf = if self.carried.is_some() || self.thing.is_some() || self.aim.is_some() { None } else { self.look_for_shelf(house) };
         if self.chore.is_some() {
             self.work(w, dt);
+        } else if let Some(Thing::Seat(i)) = self.thing {
+            self.take_seat(i, w, house);
         } else if let Some(thing) = self.thing {
             self.use_thing(thing, w);
         } else if self.carried.is_none() && self.tool == Tool::Shelves {
@@ -1573,6 +1623,7 @@ impl Play {
         // Growth too would be lost if it came in such crumbs. Once a minute of the house will do.
         const OFTEN: f32 = 1.0 / MINUTES;
         self.ungrown += gone;
+        self.dusk();
         if self.ungrown >= OFTEN {
             let days = std::mem::take(&mut self.ungrown);
             self.grow(days);
@@ -1907,6 +1958,13 @@ impl Play {
                     }
                 }
             },
+            _ if self.tool == Tool::Hands && pot.plant.as_ref().is_some_and(Plant::weedy) => {
+                self.hint = "PULL THE WEEDS".into();
+                let id = pot.id;
+                if w.used {
+                    self.begin_weeds(id);
+                }
+            }
             _ if pot.kind.rooted() => self.hint = match pot.kind {
                 PotKind::Tree => "IT HAS TAKEN ROOT HERE",
                 PotKind::Cup => "ITS ROOTS ARE IN WATER",
@@ -1928,6 +1986,9 @@ impl Play {
 
     /// Picking, clearing away, and thinking better of it.
     fn look_after(&mut self, w: &Wish, house: &House, light: &Light) {
+        if w.harvest && self.chore.is_none() && self.aim.is_some_and(|id| self.begin_pollen(id)) {
+            return;
+        }
         if let Some(i) = self.pots.iter().position(|p| Some(p.id) == self.aim) {
             let pot = &mut self.pots[i];
             let picks = pot.picks();
@@ -2023,12 +2084,12 @@ impl Plant {
 
     pub(crate) fn new(species: Species, age: f32, seed: u32) -> Self {
         // (It has just been said that a new seed is dry.)
-        Self { species, age, health: 1.0, leggy: 0.0, seed, dead: false, sick: None, guard: None, told_dry: age == 0.0, told_grown: age >= 1.0 || species.is_tree() && age >= SAPLING, told_light: false, young: None, over: 0.0, told_over: false }
+        Self { species, age, health: 1.0, leggy: 0.0, seed, dead: false, sick: None, guard: None, told_dry: age == 0.0, told_grown: age >= 1.0 || species.is_tree() && age >= SAPLING, told_light: false, young: None, over: 0.0, told_over: false, weeds: 0.0, pollen: 0 }
     }
 
     /// What was ripe is picked, and with it goes what made it untidy.
     pub(crate) fn picked(&mut self, back: f32) {
-        (self.age, self.told_grown, self.over, self.told_over) = (back, false, 0.0, false);
+        (self.age, self.told_grown, self.over, self.told_over, self.pollen) = (back, false, 0.0, false, 0);
     }
 }
 

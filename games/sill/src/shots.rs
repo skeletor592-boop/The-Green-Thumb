@@ -76,6 +76,37 @@ fn at_cabin(g: &mut Game, hour: f32, eye: Vec3, at: Vec3) {
 }
 
 const SCENES: &[Scene] = &[
+    ("path_cabin", |g| at_cabin(g, 11.0, v(3.3, 1.7, 7.6), v(4.6, LOW, 11.5)), false),
+    ("path_cabin_night", |g| at_cabin(g, 21.0, v(6.4, 1.5, 8.9), v(4.4, LOW, 11.2)), false),
+    ("path_cabin_hose", |g| { at_cabin(g, 11.0, v(3.0, 1.7, 7.9), v(4.4, LOW, 11.2)); g.play.stock.add(Item::Can(CanKind::Hose), 1); g.play.take(Pick { tool: Tool::Water, kind: Some(CanKind::Hose as usize) }); g.play.feet = CABIN + v(2.4, LOW, 12.4) }, false),
+    ("path_house", |g| from_outside(g, v(4.9, 1.9, 13.2), v(6.6, LOW, 16.0)), false),
+    ("path_flat", |g| in_the_city(g, 12.0, v(6.4, 1.7, 9.3), v(7.7, -0.2, 11.4)), false),
+    ("weeds", weeds, false),
+    ("weeds_game", |g| { weeds(g); let id = g.play.pots[0].id; g.play.chore = Some(crate::play::Chore::weed(id)) }, true),
+    ("pollen_game", |g| { weeds(g); let id = g.play.pots[0].id; g.play.chore = Some(crate::play::Chore::pollinate(id, 3)) }, false),
+    ("cook_game", |g| { weeds(g); g.play.on = vec![Fitting::Stove]; g.play.chore = Some(crate::play::Chore::cook(Fitting::Stove, vec![(Species::Tomato, 2)], 3)) }, false),
+    ("bloom", |g| { weeds(g); for p in &mut g.play.pots { if let Some(x) = &mut p.plant { (x.weeds, x.age) = (0.0, 0.9); } } }, false),
+    ("stove_cook", |g| { g.play.on = vec![Fitting::Stove]; *g.play.stock.goods_of(Species::Tomato) = 3; look_from(&mut g.play, v(10.4, 0.0, 8.3), v(10.42, 0.6, 9.5)); g.play.take(Pick { tool: Tool::Hands, kind: None }) }, false),
+    ("chat", |g| chats(g, None), false),
+    ("chat_writes", |g| chats(g, Some("THE TOMATOES ARE READY")), false),
+    ("chat_pad", |g| { chats(g, Some("")); g.pad = true }, false),
+    ("sits", |g| sits_by_fire(g, true), false),
+    ("sits_friend", |g| sits_by_fire(g, false), false),
+    ("birds", |g| from_outside(g, v(6.5, 1.6, 20.0), v(6.0, 11.0, 6.0)), false),
+    ("birds_cabin", |g| at_cabin(g, 11.0, v(6.0, 1.6, 15.0), v(5.0, 9.5, 5.0)), false),
+    ("browns", browns, false),
+    ("new_1", |g| newest(g, 0), false),
+    ("new_2", |g| newest(g, 5), false),
+    ("new_3", |g| newest(g, 10), false),
+    ("new_4", |g| newest(g, 15), false),
+    ("climbs", |g| climbs(g, 1.0), false),
+    ("climbs_young", |g| climbs(g, 0.55), false),
+    ("filter", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 1, 0); if let Some(b) = &mut g.bag { b.sift(|s| s.press(crate::sieve::Trait::Light, 1)); b.sifts = Some(1) } }, false),
+    ("filter_pots", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 2, 0); if let Some(b) = &mut g.bag { b.sift(|s| s.press(crate::sieve::Trait::Place, 2)); b.sifts = Some(1) } }, false),
+    ("filter_shut", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 1, 0); if let Some(b) = &mut g.bag { b.sift(|s| s.press(crate::sieve::Trait::Water, 3)) } }, false),
+    ("deletes", |g| { g.saves = some_saves(); (g.paused, g.page, g.row) = (true, Page::Delete(Why::Load), 1) }, false),
+    ("deletes_asks", |g| { g.saves = some_saves(); g.settings.slot = 1; (g.paused, g.page, g.row) = (true, Page::Delete(Why::Load), 1); g.ask_to_delete(2) }, false),
+    ("loads", |g| { g.saves = some_saves(); (g.paused, g.page, g.row) = (true, Page::Files(Why::Load), 1) }, false),
     ("film3", |_| {}, false),
     ("film10", |_| {}, false),
     ("film26", |_| {}, false),
@@ -634,6 +665,9 @@ pub fn direct(mut commands: Commands, home: Res<Home>, curtain: Res<Curtain>, mu
         game.cart.clear();
         (game.settings.ui_size, game.settings.picture.view) = (1.0, Game::NARROW);
         set(&mut game);
+        if name.starts_with("birds") {
+            commands.insert_resource(crate::scene::Flock::overhead());
+        }
         // The intro, so many seconds after it began.
         if let Some(at) = name.strip_prefix("film").and_then(|n| n.parse().ok()) {
             game.show_film(&home);
@@ -923,6 +957,94 @@ fn crowded(g: &mut Game, many: usize) {
         g.play.pots.push(pot);
     }
     from_outside(g, v(-1.0, 2.6, 27.0), v(9.0, 0.0, 19.0));
+}
+
+/// On a log by the fire of the cabin in the evening: the player, or a friend that the player looks at.
+fn sits_by_fire(g: &mut Game, own: bool) {
+    // (As in `house/cabin.rs`.)
+    let log = &crate::house::Seat { lo: CABIN + v(3.61, LOW, 13.05), hi: CABIN + v(3.99, LOW + 0.4, 14.55), at: CABIN + v(3.9, LOW, 13.8), yaw: -PI * 0.5 };
+    at_cabin(g, 19.4, v(5.9, 0.5, 13.8), v(5.9, 0.5, 13.8));
+    g.play.lens = None;
+    g.play.on = vec![Fitting::FirePit];
+    let way = Vec3::new(-log.yaw.sin(), 0.0, -log.yaw.cos());
+    look_from(&mut g.play, log.at + way * 1.0, (log.lo + log.hi) * 0.5);
+    if own {
+        g.play.sitting = Some(*log);
+        (g.play.feet, g.play.yaw, g.play.pitch) = (log.at, log.yaw, -0.25);
+    } else {
+        let body = Body { feet: log.at, yaw: log.yaw, pitch: -0.1, sits: true, tool: Tool::Hands, ..g.play.body() };
+        g.play.others = vec![Person { seat: 1, name: "ROBIN".into(), body, holds: None }];
+        look_from(&mut g.play, log.at + way * 3.0 + Vec3::new(0.0, 0.0, 1.6), log.at + Vec3::Y * 0.7);
+    }
+}
+
+/// A bed in the yard that is full of weeds.
+fn weeds(g: &mut Game) {
+    sown(g);
+    let first = g.play.pots.iter().position(|p| p.kind == PotKind::Ground).unwrap_or(0);
+    g.play.pots.drain(..first);
+    for p in &mut g.play.pots {
+        if let Some(x) = &mut p.plant {
+            (x.species, x.weeds, x.age) = (Species::Tomato, 1.0, 0.8);
+        }
+    }
+    let at = g.play.pots[2].at;
+    look_from(&mut g.play, at + v(0.0, LOW - at.y, 1.3), at + Vec3::Y * 0.02);
+    g.play.take(Pick { tool: Tool::Hands, kind: None });
+}
+
+/// Friends write to each other.
+fn chats(g: &mut Game, writes: Option<&str>) {
+    together(g, Tool::Water, Pours::Water, false);
+    g.coop.state = crate::game::Company::HostingOnline;
+    g.coop.chat.clear();
+    for (seat, name, text) in [(0, "ANN", "HELLO!"), (1, "ROBIN", "THIS ONE NEEDS WATER"), (0, "ANN", "I HARVEST WHAT IS READY AND THEN WE ORDER SOME MORE OF THE SEEDS, OK?"), (2, "SAM", "WHERE ARE YOU?"), (1, "ROBIN", "IN THE KITCHEN")] {
+        g.coop.chat.came(seat, name, text);
+    }
+    g.coop.chat.writing = writes.map(String::from);
+}
+
+/// Five of the last twenty kinds, full grown and beside each other.
+fn newest(g: &mut Game, from: usize) {
+    has(g, Tool::Hands, 0.0);
+    g.play.pots.clear();
+    for (i, species) in Species::ALL[Species::ALL.len() - 20 + from..].iter().take(5).enumerate() {
+        let mut pot = g.play.fresh(PotKind::Terracotta, v(1.7 + i as f32 * 0.62, 0.0, 11.3));
+        (pot.soil, pot.wet, pot.light, pot.plant) = (1.0, 0.7, 1.0, Some(Plant::new(*species, 1.0, 3)));
+        g.play.pots.push(pot);
+    }
+    look_from(&mut g.play, v(2.94, 0.0, 13.3), v(2.94, 0.45, 11.3));
+}
+
+/// The same plants four times, from a fresh one to one that has hardly anything left.
+fn browns(g: &mut Game) {
+    has(g, Tool::Hands, 0.0);
+    g.play.pots.clear();
+    for (row, species) in [Species::Basil, Species::Monstera, Species::Daisy].into_iter().enumerate() {
+        for (i, (wet, health)) in [(0.7, 1.0), (0.1, 1.0), (0.02, 0.7), (0.3, 0.12)].into_iter().enumerate() {
+            let mut pot = g.play.fresh(PotKind::Terracotta, v(1.8 + i as f32 * 0.75, 0.0, 12.0 - row as f32 * 0.7));
+            let mut plant = Plant::new(species, 1.0, 3);
+            plant.health = health;
+            (pot.soil, pot.wet, pot.light, pot.plant) = (1.0, wet, 0.9, Some(plant));
+            g.play.pots.push(pot);
+        }
+    }
+    from_outside(g, v(2.9, 1.5, 14.0), v(2.9, 0.25, 11.4));
+}
+
+/// What climbs, along a wall of the living room.
+fn climbs(g: &mut Game, age: f32) {
+    has(g, Tool::Hands, 0.0);
+    g.play.pots.clear();
+    g.play.shelves.clear();
+    g.play.rebuild();
+    for (i, species) in [Species::Ivy, Species::MorningGlory, Species::Jasmine, Species::Clematis, Species::Pothos].into_iter().enumerate() {
+        let mut pot = g.play.fresh(PotKind::Terracotta, v(0.7 + i as f32 * 0.85, 0.0, 4.4));
+        (pot.soil, pot.wet, pot.light, pot.plant) = (1.0, 0.8, 0.9, Some(Plant::new(species, age, i as u32 + 3)));
+        g.play.pots.push(pot);
+    }
+    g.play.time = 2.0 + 13.0 / 24.0;
+    from_outside(g, v(2.4, 1.6, 6.3), v(2.3, 1.0, 4.1));
 }
 
 /// Trees that were planted out, from a sapling in its pot to a whole one.

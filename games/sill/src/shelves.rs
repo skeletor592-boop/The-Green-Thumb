@@ -606,6 +606,11 @@ impl ShelfKind {
         self.def().mount != Mount::Wall
     }
 
+    /// Whether it is round, seen from above.
+    pub fn is_round(self) -> bool {
+        matches!(self, ShelfKind::Bed(bed) if bed.round())
+    }
+
     pub fn hull(self, at: Vec3, turn: u8) -> (Vec3, Vec3) {
         let s = self.def().size;
         let (low, high) = if matches!(self.def().mount, Mount::Floor | Mount::Ground) { (0.0, s.y) } else { (-s.y, 0.0) };
@@ -661,6 +666,13 @@ pub struct Soil {
 }
 
 impl Soil {
+    /// How far it is from a place on it to the nearest side.
+    pub fn to_side(self, at: Vec3) -> f32 {
+        let (middle, half) = ((self.lo + self.hi) * 0.5, (self.hi - self.lo) * 0.5);
+        let off = (at - middle).with_y(0.0).abs();
+        if self.round { half.x - off.length() } else { (half.x - off.x).min(half.z - off.z) }
+    }
+
     /// Whether so much around a place on it is all soil.
     pub fn holds(&self, at: Vec3, around: f32) -> bool {
         let (middle, half) = ((self.lo + self.hi) * 0.5, (self.hi - self.lo) * 0.5);

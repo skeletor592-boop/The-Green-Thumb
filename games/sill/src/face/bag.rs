@@ -6,6 +6,7 @@ use crate::{
     books::By,
     bag::{ACROSS, Press, ROWS, TABS},
     game::Game,
+    sieve::Trait,
 };
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*, ui::FocusPolicy};
 use oz_shell::fit::DRAWN_FOR;
@@ -39,6 +40,9 @@ const FAINT: Color = Color::srgba(1.0, 1.0, 1.0, 0.35);
 /// What can be pressed. Boxes are counted from the first that is shown.
 #[derive(Component)]
 pub struct Presses(Press);
+/// A row of the panel with the filters.
+#[derive(Component)]
+pub struct RowOf(Trait);
 /// The picture in a box, and the large one beside them.
 #[derive(Component)]
 pub enum Picture {
@@ -48,6 +52,11 @@ pub enum Picture {
 
 fn plate(top: f32, wide: f32, high: f32, left: f32) -> Node {
     Node { position_type: PositionType::Absolute, left: px(left - WIDE / 2.0), top: px(top - DRAWN_FOR.y / 2.0), width: px(wide), height: px(high), padding: UiRect::all(px(PAD)), border_radius: BorderRadius::all(px(10.0)), ..default() }
+}
+
+/// A small button of that width beside what is written on it.
+fn button(beside: f32) -> Node {
+    Node { padding: UiRect::axes(px(beside), px(5.0)), flex_shrink: 0.0, border_radius: BorderRadius::all(px(7.0)), ..default() }
 }
 
 fn picture(size: f32) -> Node {
@@ -61,6 +70,7 @@ pub fn build(commands: &mut Commands) {
             c.spawn(Node { width: Val::Percent(100.0), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|c| {
                 words(c, Says::BagTitle, 24.0, CREAM);
                 c.spawn((Presses(Press::Search), Interaction::None, FocusPolicy::Block, field(), BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BagFind, 16.0, CREAM));
+                c.spawn((Presses(Press::Filter), Interaction::None, FocusPolicy::Block, button(12.0), BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BagFilter, 16.0, CREAM));
                 words(c, Says::BagMoney, 17.0, LEAF);
             });
             c.spawn(Node { column_gap: px(6.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
@@ -94,7 +104,24 @@ pub fn build(commands: &mut Commands) {
                 words(c, Says::BagMore, 13.0, QUIET);
             });
         });
-        c.spawn((Node { flex_direction: FlexDirection::Column, row_gap: px(6.0), padding: UiRect::axes(px(16.0), px(PAD)), ..plate(body, SIDE, LIST.y, LIST.x + PLATE_GAP) }, BackgroundColor(PAPER))).with_children(|c| {
+        let side = || Node { flex_direction: FlexDirection::Column, row_gap: px(6.0), padding: UiRect::axes(px(16.0), px(PAD)), ..plate(body, SIDE, LIST.y, LIST.x + PLATE_GAP) };
+        // What is left out is chosen beside the boxes, so that one sees what becomes of them.
+        c.spawn((Shows::BagSieve, side(), BackgroundColor(PAPER))).with_children(|c| {
+            for t in Trait::ALL {
+                c.spawn((Shows::BagTrait(t), RowOf(t), Node { flex_direction: FlexDirection::Column, row_gap: px(4.0), padding: UiRect::axes(px(7.0), px(5.0)), border_radius: BorderRadius::all(px(8.0)), ..default() }, BackgroundColor(Color::NONE))).with_children(|c| {
+                    words(c, Says::BagTrait(t), 13.0, QUIET);
+                    c.spawn(Node { flex_wrap: FlexWrap::Wrap, column_gap: px(5.0), row_gap: px(4.0), ..default() }).with_children(|c| for i in 0..t.values().len() {
+                        let node = Node { padding: UiRect::axes(px(7.0), px(4.0)), ..button(0.0) };
+                        c.spawn((Presses(Press::Value(t, i)), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BagValue(t, i), 14.0, CREAM));
+                    });
+                });
+            }
+            c.spawn(Node { margin: UiRect::top(Val::Auto), width: Val::Percent(100.0), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|c| {
+                words(c, Says::BagFits, 14.0, LEAF);
+                c.spawn((Presses(Press::Clear), Interaction::None, FocusPolicy::Block, button(10.0), BackgroundColor(TROUGH))).with_children(|c| words(c, Says::BagClear, 14.0, CREAM));
+            });
+        });
+        c.spawn((Shows::BagTold, side(), BackgroundColor(PAPER))).with_children(|c| {
             c.spawn(Node { width: Val::Percent(100.0), height: px(LARGE), justify_content: JustifyContent::Center, ..default() }).with_children(|c| { c.spawn((Picture::Large, ImageNode::default(), picture(LARGE))); });
             words(c, Says::BagName, 21.0, CREAM);
             words(c, Says::BagSort, 14.0, QUIET);
@@ -133,6 +160,7 @@ pub fn light(
     game: Res<Game>,
     mut pictures: ResMut<Pictures>,
     mut plates: Query<(&Presses, &Interaction, &mut BackgroundColor, Option<&mut BorderColor>)>,
+    mut rows: Query<(&RowOf, &mut BackgroundColor), Without<Presses>>,
     mut images: Query<(&Picture, &mut ImageNode, &mut Node)>,
 ) {
     let Some(bag) = &game.bag else { return };
@@ -143,6 +171,9 @@ pub fn light(
         let on = *now != Interaction::None && !game.pad;
         let want = match what {
             Press::Search => if bag.search.typing || bag.search.on() { CLAY } else if on { CREAM.with_alpha(0.34) } else { TROUGH },
+            Press::Filter if bag.sifts.is_some() || bag.sieved() > 0 => CLAY,
+            Press::Value(t, i) if bag.sieve.value(*t) == *i => CLAY,
+            Press::Filter | Press::Value(..) | Press::Clear => if on { CREAM.with_alpha(0.34) } else { TROUGH },
             Press::Tab(i) if *i == bag.tab && !bag.search.on() => CLAY,
             Press::Sort(by) if *by == bag.sort.by() => CLAY,
             Press::Sort(_) => if on { CREAM.with_alpha(0.34) } else { TROUGH },
@@ -155,6 +186,11 @@ pub fn light(
         if let (Some(mut edge), Press::Thing(i)) = (edge, what) {
             edge.set_if_neq(BorderColor::all(if first + i == bag.at && ready > 0 { CREAM } else { REST }));
         }
+    }
+    // (With the pointer there is no row to be at.)
+    let row = bag.sifts.and_then(|i| bag.sifts_by().get(i).copied());
+    for (RowOf(t), mut ground) in &mut rows {
+        ground.set_if_neq(BackgroundColor(if Some(*t) == row { TROUGH } else { Color::NONE }));
     }
     for (which, mut image, mut node) in &mut images {
         let i = match which {

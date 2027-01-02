@@ -17,6 +17,7 @@ Making things to look at, all of them from code:
 * [`rig`], [`skeleton`] - creatures in six pieces, given two dozen springy joints and poses.
 * [`surfaces`] - one material for every kind of ground, wall and metal.
 * [`canvas`], [`typeface`] - words, bars and maps drawn in real pixels; [`omens`] - what says that somebody is about to strike.
+* [`clash`] - finds what lies in something else, and lays stones so that none does.
 
 Showing them, quickly:
 * [`eye`] - a camera that looks after its own size and detail.
@@ -285,6 +286,69 @@ pub fn pictures_a_second() -> f64
 ```
 
 How many frames of the game make a second while pictures are taken.
+
+
+## `oz_engine::clash`
+
+What lies in what: outlines on the ground that must not overlap, such as stones of a path, steps and beds.
+[`clashes`] finds those that do, for a test or a warning at the start, and [`lay`] puts stones along a way so
+that none ever does.
+
+```rust
+pub struct Piece {
+    /// What it is called when it is in the way.
+    pub name: &'static str,
+    pub rim: Vec<Vec2>,
+    pub low: f32,
+    pub high: f32,
+}
+```
+
+Something that takes up room: its outline seen from above, and from how low to how high it goes.
+
+* `pub fn slab(name: &'static str, lo: Vec2, hi: Vec2, low: f32, high: f32) -> Self` - A box along the axes.
+* `pub fn round(name: &'static str, at: Vec2, r: f32, low: f32, high: f32) -> Self` - Something round.
+* `pub fn sinks_in(&self, other: &Self) -> f32` - How deep it is in another: metres that one would have to be moved for them to be clear.
+
+```rust
+pub struct Clash {
+    pub one: usize,
+    pub other: usize,
+    pub deep: f32,
+}
+```
+
+Two that overlap: their places in the list, and how deep.
+
+```rust
+pub fn clashes(all: &[Piece], slack: f32) -> Vec<Clash>
+```
+
+All pairs that overlap by more than `slack` metres.
+
+```rust
+pub fn report(all: &[Piece], slack: f32) -> Vec<String>
+```
+
+The same in words, one line for each.
+
+```rust
+pub fn deep(a: &[Vec2], b: &[Vec2]) -> f32
+```
+
+How deep two outlines are in one another, or, less than nothing, at least how far apart they are. Each is taken
+as if it had no dents.
+
+```rust
+pub fn lay(
+    way: &[Vec2],
+    gap: f32,
+    mut next: impl FnMut() -> Vec<Vec2>,
+) -> Vec<Vec<Vec2>>
+```
+
+Lays stones from the beginning of a way to its end, as many as there is room for, with at least `gap` metres
+between any two. `next` makes the outline of one around nothing. What is left over goes evenly between them.
 
 
 ## `oz_engine::clipboard`

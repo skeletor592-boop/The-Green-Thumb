@@ -63,6 +63,11 @@ pub fn read(file: &str) -> Option<String> {
 }
 
 /// Written beside it and moved into place, so a crash never leaves half a file.
+/// Removes a file of ours. False if that could not be.
+pub fn remove(file: &str) -> bool {
+    folder().is_some_and(|dir| std::fs::remove_file(dir.join(file)).is_ok())
+}
+
 pub fn write(file: &str, text: &str) -> bool {
     let Some(dir) = folder() else { return false };
     let (path, part) = (dir.join(file), dir.join(format!("{file}.part")));

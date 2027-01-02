@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 use crate::{
+    chat::Chat,
     bag::{Bag, Press},
     asks::{Asks, Button},
     books::{Book, By, Reading, Sort},
@@ -35,6 +36,9 @@ pub struct Home {
 impl Home {
     pub fn new() -> Self {
         let house = House::new();
+        for line in house.clashes() {
+            warn!("something lies in something else: {line}");
+        }
         let light = Light::bake(&house);
         Self { house: Arc::new(house), light: Arc::new(light) }
     }
@@ -180,6 +184,8 @@ pub struct Coop {
     pub says: String,
     pub found: Vec<Near>,
     pub ask: Option<Ask>,
+    /// What they write to each other.
+    pub chat: Chat,
 }
 
 impl Coop {
@@ -253,9 +259,18 @@ impl Game {
         game
     }
 
+    /// Somebody in the house wrote something, perhaps the player. False if it was nothing.
+    pub fn hears_from(&mut self, seat: u8, name: &str, text: &str) -> bool {
+        let came = self.coop.chat.came(seat, name, text);
+        if came {
+            self.play.heard_from_afar.push(Heard::Chat);
+        }
+        came
+    }
+
     /// Whether the mouse looks about, and does not point at anything.
     pub fn looks(&self) -> bool {
-        !self.paused && self.bag.is_none() && self.book.is_none() && self.asks.is_none()
+        !self.paused && self.coop.chat.writing.is_none() && self.bag.is_none() && self.book.is_none() && self.asks.is_none()
     }
 
     /// Whether nothing is before the player's eyes but the house, and their hands are free to act.

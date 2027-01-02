@@ -5,6 +5,7 @@ mod asks;
 mod bag;
 mod bar;
 mod board;
+mod chat;
 mod chore;
 mod books;
 mod fades;
@@ -22,6 +23,7 @@ pub use books::PICTURE;
 pub use menu::Pressed;
 
 use crate::{
+    sieve::Trait,
     books::{Book, By, Line},
     folk,
     game::{Game, Rules},
@@ -78,6 +80,11 @@ enum Says {
     BagTitle,
     BagMoney,
     BagFind,
+    BagFilter,
+    BagTrait(Trait),
+    BagValue(Trait, usize),
+    BagFits,
+    BagClear,
     BagTab(usize),
     BagMany(usize),
     BagMore,
@@ -148,7 +155,7 @@ impl Says {
             Says::MenuTitle | Says::MenuRow(_) | Says::MenuValue(_) | Says::MenuArrow(_) | Says::MenuNote | Says::MenuBuild | Says::MenuListens => !g.paused,
             Says::BoardName(_) | Says::BoardKey(_) => !(g.paused && g.page.pictured()),
             Says::Pick(_) => g.drop.is_none(),
-            Says::BagTab(_) | Says::BagMany(_) | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagMore | Says::BagTitle | Says::BagMoney | Says::BagFind | Says::BagSorts | Says::BagOrder(_) => g.bag.is_none(),
+            Says::BagTab(_) | Says::BagMany(_) | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagMore | Says::BagTitle | Says::BagMoney | Says::BagFind | Says::BagFilter | Says::BagTrait(_) | Says::BagValue(..) | Says::BagFits | Says::BagClear | Says::BagSorts | Says::BagOrder(_) => g.bag.is_none(),
             Says::BookFind | Says::BookTab(_) | Says::BookLine(_) | Says::BookPrice(_) | Says::BookWant(_) | Says::BookName | Says::BookUnder | Says::BookText => g.book.is_none(),
             _ => false,
         }
@@ -212,6 +219,10 @@ enum Shows {
     Order(By),
     BagSorts,
     BagOrder(By),
+    /// The panel with the filters, a row of it, and what stands there otherwise.
+    BagSieve,
+    BagTrait(Trait),
+    BagTold,
     Asks,
     Answer(asks::Which),
     /// Behind the rows of the main menu, whose pictures are to be seen beside it.
@@ -303,6 +314,7 @@ fn build(mut commands: Commands) {
         });
         bar::build(c);
         chore::build(c);
+        chat::build(c);
         // What the keys do, down the left side. (Smaller than writing is elsewhere, because the owner wants
         // it out of the way: it is there to be glanced at.)
         const KEYS: f32 = 11.0;
@@ -482,6 +494,9 @@ fn show(
             Shows::BellCount => p.notices.unread() > 0,
             Shows::Order(by) => game.reads().is_some_and(|b| b.offers(*by)),
             Shows::BagSorts => game.bag.is_some(),
+            Shows::BagSieve => game.bag.as_ref().is_some_and(|b| b.sifts.is_some()),
+            Shows::BagTold => game.bag.as_ref().is_some_and(|b| b.sifts.is_none()),
+            Shows::BagTrait(t) => game.bag.as_ref().is_some_and(|b| b.sifts_by().contains(t)),
             Shows::BagOrder(by) => game.bag.as_ref().is_some_and(|b| b.offers(*by)),
             Shows::BookSort => game.reads().is_some_and(|b| b.sorts()),
             Shows::BookSellAll => game.reads().is_some_and(|b| b.sells_all(p).is_some()),
@@ -582,5 +597,5 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, build)
         .add_systems(Update, (menu::point, books::point, books::scroll, bag::point, asks::point).before(Rules))
         .add_systems(Update, (scale, write, fill, show, gild, menu::scroll, menu::arrange, menu::veil, books::light, books::mark, shade, sleep, names, bar::show, bag::light, board::arrange, board::light, asks::light).after(Rules))
-        .add_systems(Update, (toasts::show, toasts::ring, fades::fade, report::show, chore::show).after(Rules));
+        .add_systems(Update, (toasts::show, toasts::ring, fades::fade, report::show, chore::show, chat::show).after(Rules));
 }

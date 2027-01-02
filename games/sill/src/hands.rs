@@ -1,6 +1,6 @@
 //! Keyboard, mouse and controller, made into wishes. Everything can be done with either.
 
-use crate::{asks::Target, bar::BOXES, books::{Book, Reading, SHOWN}, bag::{Bag, Outcome, Press}, face::Pressed, game::{Click, Game, Home}, keys::Do, menu::Row, plants::Species, play::{Heard, Tool, Wish}, search::{MOST_LETTERS, Search}, settings::{Screen, sizes_for}, stock::Item};
+use crate::{asks::Target, bar::BOXES, books::{Book, Reading, SHOWN}, bag::{Bag, Outcome, Press}, chat::{self, Chat}, face::Pressed, game::{Click, Game, Home}, keys::Do, menu::Row, plants::Species, play::{Heard, Tool, Wish}, search::{MOST_LETTERS, Search}, settings::{Screen, sizes_for}, stock::Item};
 use bevy::{
     input::{keyboard::{Key, KeyboardInput}, mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll}},
     prelude::*,
@@ -115,6 +115,12 @@ pub fn read(
     let pushed = |b: GamepadButton| all.iter().any(|g| g.just_pressed(b));
     let guide = hit(Do::Guide);
     let notices = hit(Do::Notices);
+    if game.coop.chat.writing.is_some() && !game.paused {
+        // What is written to friends has all the letters to itself.
+        writes(&mut game.coop.chat, &fresh, &keys, pushed);
+        (game.wish, *let_go) = (Wish::default(), true);
+        return;
+    }
     if game.book.is_some() && !game.paused {
         // A book has all the keys to itself, and always the same.
         let mut nav = UiNav::default();
@@ -166,6 +172,7 @@ pub fn read(
             walk: w.walk.clamp_length_max(1.0),
             turn: w.turn,
             used: w.used || !*let_go && (keys.any_just_pressed([KeyCode::Enter, KeyCode::Space]) || pushed(GamepadButton::South)),
+            using: w.using || !*let_go && (keys.any_pressed([KeyCode::Enter, KeyCode::Space]) || all.iter().any(|g| g.pressed(GamepadButton::South))),
             remove: mouse.just_pressed(MouseButton::Right) || keys.just_pressed(KeyCode::Backspace) || pushed(GamepadButton::East),
             ..default()
         };
@@ -189,6 +196,9 @@ pub fn read(
             Some(Press::Tab(i)) => bag.go(i),
             Some(Press::Sort(by)) => bag.sort_by(Some(by)),
             Some(Press::Search) => bag.search.typing = true,
+            Some(Press::Filter) => bag.open_filter(),
+            Some(Press::Value(of, value)) => bag.sift(|s| s.press(of, value)),
+            Some(Press::Clear) => bag.sift(|s| *s = Default::default()),
             Some(Press::Thing(i)) if i < bag.ready(&game.play) => {
                 bag.choose(i);
                 outcome = Outcome::Takes(bag.pick(&game.play));
@@ -197,6 +207,9 @@ pub fn read(
         }
         if !types && (keys.just_pressed(KeyCode::KeyR) || pushed(GamepadButton::LeftTrigger2)) {
             bag.sort_by(None);
+        }
+        if !types && (keys.just_pressed(KeyCode::KeyX) || pushed(GamepadButton::RightTrigger2)) {
+            bag.open_filter();
         }
         game.bag_left = Some(bag.clone());
         // The key that opened it closes it too, unless it is one that turns to another page.
@@ -210,7 +223,7 @@ pub fn read(
         } else if let Outcome::Takes(pick) = outcome {
             wish.pick = Some(pick);
         }
-        if (bag.at, bag.tab, bag.top, bag.search.typing, bag.sort) != (was.at, was.tab, was.top, was.search.typing, was.sort) {
+        if (bag.at, bag.tab, bag.top, bag.search.typing, bag.sort, bag.sieve, bag.sifts) != (was.at, was.tab, was.top, was.search.typing, was.sort, was.sieve, was.sifts) {
             game.play.heard_from_afar.push(Heard::Choose);
         }
         game.bag = (outcome == Outcome::Stays).then(|| bag.clone());
@@ -241,6 +254,12 @@ pub fn read(
     }
     if notices && !game.paused && game.film.is_none() {
         game.read_notices();
+        (game.wish, *let_go) = (Wish::default(), true);
+        return;
+    }
+    if hit(Do::Chat) && game.coop.together() && game.hands_free() && game.film.is_none() {
+        game.coop.chat.open();
+        game.play.heard_from_afar.push(Heard::Choose);
         (game.wish, *let_go) = (Wish::default(), true);
         return;
     }
@@ -319,6 +338,32 @@ fn search(field: &mut Search, fresh: &[Key], keys: &ButtonInput<KeyCode>, mouse:
         field.typing = true;
     }
     nav
+}
+
+/// A frame of writing to friends. Letters and the D-pad write; what is ready to be said is taken with Tab, or the
+/// bumpers of a controller.
+fn writes(chat: &mut Chat, fresh: &[Key], keys: &ButtonInput<KeyCode>, pushed: impl Fn(GamepadButton) -> bool) {
+    // (The key that opened it is still down, and repeats itself. Another one is a letter.)
+    chat.let_go |= keys.get_just_pressed().next().is_some() || keys.get_pressed().next().is_none();
+    if !chat.let_go {
+        return;
+    }
+    let back = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let tab = keys.just_pressed(KeyCode::Tab);
+    if tab && !back || pushed(GamepadButton::RightTrigger) {
+        return chat.take_ready(1);
+    }
+    if tab || pushed(GamepadButton::LeftTrigger) {
+        return chat.take_ready(-1);
+    }
+    // (Escape and Start close one thing at a time, which `menu` sees to.)
+    let fresh: Vec<Key> = fresh.iter().filter(|k| !matches!(k, Key::Escape)).cloned().collect();
+    let Some(text) = &mut chat.writing else { return };
+    match edit(text, chat::MOST_LETTERS, &fresh, pressed_ctrl(keys), |b| b != GamepadButton::Start && pushed(b)) {
+        Edit::Goes => {}
+        Edit::Done => chat.send(),
+        Edit::Left => drop(chat.close()),
+    }
 }
 
 /// What was typed since the last frame.
@@ -416,7 +461,7 @@ pub fn menu(
     if !game.paused {
         again.walked = true;
         // One thing closes at a time.
-        if stop && game.play.chore.take().is_none() && game.asks.take().is_none() && !game.bag.as_mut().is_some_and(Bag::stop_searching) && !game.book.as_mut().is_some_and(Reading::stop_searching) && game.bag.take().is_none() && game.book.take().is_none() {
+        if stop && !game.coop.chat.close() && game.play.chore.take().is_none() && game.asks.take().is_none() && !game.bag.as_mut().is_some_and(|b| b.sifts.take().is_some() || b.stop_searching()) && !game.book.as_mut().is_some_and(Reading::stop_searching) && game.bag.take().is_none() && game.book.take().is_none() {
             game.pause();
         }
         return;
@@ -435,6 +480,7 @@ pub fn menu(
     if game.asks.is_some() {
         match game.answer(&UiNav { back, ..nav }) {
             Some(Target::Save(slot, why)) => game.take_file(slot, why, &home),
+            Some(Target::Delete(slot)) => game.delete_file(slot, &home),
             Some(Target::Title) => game.go_to_title(&home),
             Some(Target::Leave) if game.may_leave() => drop(leave.write(Leave::Home)),
             _ => {}

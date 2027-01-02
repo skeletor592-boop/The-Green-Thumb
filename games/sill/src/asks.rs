@@ -15,6 +15,8 @@ pub enum Target {
     Shelf(u32),
     /// The game in a save file, which another is written over.
     Save(usize, Why),
+    /// A save file that is thrown away.
+    Delete(usize),
     /// The player: out of the game, or to the main menu.
     Leave,
     Title,
@@ -54,6 +56,7 @@ impl Asks {
             (Button::Yes, Target::Leave) if oz_shell::launched() => oz_shell::quit_label(),
             (Button::Yes, Target::Leave) => "SAVE AND QUIT",
             (Button::Yes, Target::Save(..)) => "REPLACE IT",
+            (Button::Yes, Target::Delete(_)) => "DELETE IT",
             (Button::Yes, _) => "REMOVE IT",
             (Button::No, Target::Letter) => "GO ON",
             (Button::No, Target::Leave) => "KEEP PLAYING",
@@ -84,7 +87,7 @@ impl Play {
         match what {
             Target::Pot(id) => self.aim == Some(id),
             Target::Shelf(id) => self.aim_shelf == Some(id),
-            Target::Save(..) | Target::Leave | Target::Title | Target::Letter => true,
+            Target::Save(..) | Target::Delete(_) | Target::Leave | Target::Title | Target::Letter => true,
         }
     }
 }
@@ -102,6 +105,15 @@ impl Game {
     /// A game should be written over another: asks first.
     pub fn ask_to_replace(&mut self, slot: usize, why: Why) {
         self.asks = Some(Asks { about: Target::Save(slot, why), title: format!("REPLACE {}?", self.file_name(slot)), text: "THE GAME THAT IS IN IT NOW IS LOST FOR GOOD.", chosen: Button::Yes });
+    }
+
+    /// A save file should go: asks first. Not the one that is played: it would be written again at once.
+    pub fn ask_to_delete(&mut self, slot: usize) {
+        if self.is_played(slot) {
+            self.said = "YOU ARE PLAYING THIS ONE. DELETE IT FROM THE MAIN MENU".into();
+            return self.play.heard_from_afar.push(Heard::Refuse);
+        }
+        self.asks = Some(Asks { about: Target::Delete(slot), title: format!("DELETE {}?", self.file_name(slot)), text: "THE HOUSE AND ALL THAT GROWS IN IT ARE LOST FOR GOOD.", chosen: Button::No });
     }
 
     /// Opens the last letter of the story.

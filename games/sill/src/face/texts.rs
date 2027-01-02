@@ -58,6 +58,8 @@ pub fn say(says: Says, g: &Game) -> String {
             let picking = if sick.can_pick() { format!(". OR PICK OFF SICK LEAVES: {}", g.prompt(Do::Harvest)) } else { String::new() };
             format!("{}: {}{picking}", sick.ail.def().name, sick.ail.def().fix)
         }
+        Says::Likes if p.can_cook(p.thing) => format!("[{}]  COOK WHAT YOU HAVE PICKED", g.prompt(Do::Harvest)),
+        Says::Likes if p.carried.is_none() && pot.and_then(|x| x.plant.as_ref()).is_some_and(|x| x.blooms()) => format!("[{}]  IN BLOOM: POLLINATE THE FLOWERS", g.prompt(Do::Harvest)),
         Says::Likes if p.has_dug() => format!("[{}]  PUT IT BACK", g.prompt(Do::Remove)),
         Says::Likes if p.tool == Tool::Gear && pot.is_none() => Gear::ALL[p.gear_kind].about().into(),
         Says::Likes if p.tool == Tool::Cuttings && p.carried.is_none() => if Species::ALL[p.cutting_kind].roots_in_water() { "ROOTS IN WATER OR IN DAMP SOIL" } else { "ROOTS IN DAMP SOIL ONLY" }.into(),
@@ -149,12 +151,13 @@ pub fn say(says: Says, g: &Game) -> String {
             Page::Files(Why::Save) => "FROM THEN ON, THE GAME KEEPS SAVING BY ITSELF IN THE FILE YOU CHOOSE",
             Page::Files(Why::Load) => "WHICH GAME DO YOU WANT TO GO ON WITH? THE ONE YOU PLAY NOW IS SAVED FIRST",
             Page::Names(_) => "UP TO 16 LETTERS. LEAVE IT EMPTY FOR NO NAME",
+            Page::Delete(_) => if g.saves.is_empty() { "THERE ARE NO SAVES LEFT" } else { "CHOOSE THE ONE TO DELETE. YOU ARE ASKED FIRST" },
             Page::Interface => match g.rows().get(g.row) {
                 Some(Row::UiSize) => "HOW LARGE THE WRITING AND BOXES ARE WHILE YOU PLAY. FULL PAGES ONLY GET SMALLER",
                 Some(Row::Toasts) => "WHAT COMES UP AT THE TOP RIGHT. URGENT IS WHAT CANNOT WAIT, LIKE A THIRSTY PLANT",
                 Some(Row::Bell) => "THE BELL AT THE TOP RIGHT, WITH HOW MANY NOTIFICATIONS YOU HAVE NOT READ. FADE AWAY SHOWS IT WHEN ONE COMES",
                 Some(Row::Tips) => "WHAT YOU CAN DO WITH THE THING BEFORE YOU, OVER THE BOXES AT THE BOTTOM",
-                Some(Row::Games) => "TRIMMING AND REMEDIES AS SMALL GAMES OF SKILL. OFF DOES THEM AT ONCE",
+                Some(Row::Games) => "TRIMMING, REMEDIES, WEEDS, FLOWERS AND COOKING AS SMALL GAMES. OFF DOES THEM AT ONCE",
                 Some(Row::KeysListed) => "THE LIST OF KEYS AT THE LEFT SIDE OF THE SCREEN",
                 Some(Row::Clock) => "HOW THE TIME OF DAY IS TOLD",
                 Some(Row::Units) => "FOR SOIL, WATER AND SIZES",
@@ -186,6 +189,9 @@ pub fn say(says: Says, g: &Game) -> String {
             }
             let others = [(Do::Jump, "JUMP"), (Do::Guide, "PLANT GUIDE"), (Do::Notices, "NOTIFICATIONS"), (Do::Harvest, "HARVEST"), (Do::Remove, "REMOVE"), (Do::Undo, "UNDO"), (Do::Snap, if g.settings.snap { "SNAP IS ON" } else { "SNAP IS OFF" }), (Do::Lamp, "LAMP"), (Do::Faster, "TIME")];
             all.extend(others.into_iter().filter(|x| !g.pad || g.settings.binds.pad(x.0).is_some()).map(|(what, word)| (g.prompt(what), word)));
+            if g.coop.together() && !g.pad {
+                all.push((g.prompt(Do::Chat), "CHAT"));
+            }
             all.push((if g.pad { "START" } else { "ESC" }.into(), "MENU"));
             // (All letters are equally wide: what they do stands in a column of its own.)
             let wide = all.iter().map(|x| x.0.chars().count()).max().unwrap_or(0);
@@ -198,7 +204,7 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::BagTitle => "BAG".into(),
         Says::BagMoney => format!("{}   {}", say(Says::Clock, g), p.purse()),
         Says::BagTab(i) => bag::TABS[i].map_or("ALL", |t| t.name()).into(),
-        Says::BagFind | Says::BagMany(_) | Says::BagMore | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagSorts | Says::BagOrder(_) => g.bag.as_ref().map_or(String::new(), |b| of_bag(says, g, b)),
+        Says::BagFind | Says::BagFilter | Says::BagTrait(_) | Says::BagValue(..) | Says::BagFits | Says::BagClear | Says::BagMany(_) | Says::BagMore | Says::BagName | Says::BagSort | Says::BagLeft | Says::BagAbout | Says::BagSorts | Says::BagOrder(_) => g.bag.as_ref().map_or(String::new(), |b| of_bag(says, g, b)),
         _ => g.book.as_ref().map_or(String::new(), |b| of_book(says, g, b)),
     }
 }
@@ -214,6 +220,20 @@ fn of_bag(says: Says, g: &Game, b: &Bag) -> String {
     let about = |i: usize| b.says(p)[i].clone();
     match says {
         Says::BagFind => b.search.says(search_key(g)),
+        Says::BagFilter => {
+            let key = if g.pad { g.family.label(GamepadButton::RightTrigger2) } else { "X" };
+            match b.sieved() {
+                0 => format!("[{key}]  FILTER"),
+                n => format!("[{key}]  FILTER: {n} ON"),
+            }
+        }
+        Says::BagTrait(t) => t.name().into(),
+        Says::BagValue(t, i) => t.values().get(i).copied().unwrap_or_default().into(),
+        Says::BagClear => "CLEAR".into(),
+        Says::BagFits => {
+            let many = b.things(p).iter().flatten().count();
+            format!("{many} {} HERE", if many == 1 { "THING" } else { "THINGS" })
+        }
         Says::BagMany(i) => b.things(p).get(b.top * bag::ACROSS + i).copied().flatten().map_or(String::new(), |item| if p.stock.count(item) == 0 { "NONE".into() } else { super::bar::many(g, item) }),
         Says::BagMore => {
             let (many, first) = (b.things(p).len(), b.top * bag::ACROSS);

@@ -246,6 +246,19 @@ fn save_files_have_names() {
     g.typed(home);
     assert!(!g.paused && g.play.name == "THIRD" && files::load(3, home).is_some_and(|p| p.name == "THIRD"));
     assert_eq!(files::load(1, home).expect("kept").name, "FIRST = ONE, TWO");
+    // Files can be thrown away, when one has said so twice, and not the one that is played.
+    g.pause();
+    g.press(Row::Open(Page::Files(Why::Load)), 0, home);
+    g.press(Row::Open(Page::Delete(Why::Load)), 0, home);
+    g.press(Row::File(3), 0, home);
+    assert!(g.asks.is_none() && g.said.contains("PLAYING"));
+    g.press(Row::File(1), 0, home);
+    assert!(g.asks.as_ref().is_some_and(|a| a.chosen == crate::asks::Button::No), "a slip of the thumb loses nothing");
+    g.asks = None;
+    g.delete_file(1, home);
+    assert!(g.said.contains("DELETED") && files::load(1, home).is_none() && g.saves.iter().all(|s| s.slot != 1) && g.saves.len() == 2);
+    g.back();
+    assert_eq!((g.page, g.rows()[g.row]), (Page::Files(Why::Load), Row::Open(Page::Delete(Why::Load))));
 }
 
 #[test]

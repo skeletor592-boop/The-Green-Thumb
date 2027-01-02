@@ -82,11 +82,11 @@ impl Species {
     pub fn way(self) -> Way {
         use Species::*;
         match self {
-            Parsley | Cilantro | Dill | Chili | Sunflower | Daisy | Marigold | Poppy | Zinnia | Pansy | Cosmos | MorningGlory | LivingStones | Pine | Palm | Ginkgo => Way::Seed,
+            Parsley | Cilantro | Dill | Chili | Sunflower | Daisy | Marigold | Poppy | Zinnia | Pansy | Cosmos | MorningGlory | LivingStones | Pine | Palm | Ginkgo | GoldenBarrel | Foxglove => Way::Seed,
             SnakePlant | Moonshine | Jade | TricolorJade | Echeveria => Way::Leaf,
             Aloe | Haworthia | Agave | Bromeliad | StaghornFern => Way::Offset,
             SpiderPlant | Strawberry | MothOrchid => Way::Plantlet,
-            Chives | Calathea | Alocasia | WhiteAlocasia | Anthurium | BatFlower | PrayerPlant | Stromanthe | PitcherPlant | VenusFlytrap | BirdOfParadise => Way::Division,
+            Chives | Calathea | Alocasia | WhiteAlocasia | Anthurium | BatFlower | PrayerPlant | Stromanthe | PitcherPlant | VenusFlytrap | BirdOfParadise | CorpseFlower | Peony => Way::Division,
             other => match other.entry().chapter {
                 Chapter::Vegetables => Way::Seed,
                 Chapter::Grasses | Chapter::Bulbs | Chapter::Ferns => Way::Division,

@@ -331,14 +331,14 @@ impl House {
                     wood.tube(&way, 6, None, |_| 0.052, |_| hex(0x8a745b) * (0.8 + dice_of(i, high) * 0.35));
                 }
             }
-            y.solids.push((v(a.x.min(b.x) - 0.08, LOW, a.y.min(b.y) - 0.08), v(a.x.max(b.x) + 0.08, LOW + 1.25, a.y.max(b.y) + 0.08)));
+            let rails = (v(a.x.min(b.x) - 0.08, LOW, a.y.min(b.y) - 0.08), v(a.x.max(b.x) + 0.08, LOW + 1.25, a.y.max(b.y) + 0.08));
+            y.solids.push(rails);
+            y.fences.push(rails);
         }
         // Steps down from the porch, and flat stones to a place for a fire.
         y.step(v(STEPS[0], LOW, PORCH), v(STEPS[1], LOW + 0.09, PORCH + 0.4));
-        for i in 0..8 {
-            let t = i as f32 / 7.0;
-            y.flagstone(Vec2::new(3.4 + t * t * 1.6 + (i as f32 * 1.7).sin() * 0.1, 9.25 + t * 3.0), 0.32, i as f32);
-        }
+        let way: Vec<Vec2> = (0..=12).map(|i| i as f32 / 12.0).map(|t| Vec2::new(3.4 + t * t * 1.44, 9.28 + t * 2.74)).collect();
+        y.flagstones(&way, 0.32);
         let fire = Vec2::new(5.9, 13.8);
         y.round_paving(fire, &[0.55, 1.05, 1.6]);
         for i in 0..11 {
@@ -357,7 +357,10 @@ impl House {
             logs.lathe(Vec3::ZERO, &[(0.2, 0.0), (0.2, long)], hex(0x6d543d), 16);
             logs.lathe(Vec3::Y * long, &[(0.2, 0.0), (0.0, 0.004)], hex(LOG_ENDS), 16);
             logs.stand = Stand::HERE;
-            y.solids.push((v(x - 0.19, LOW, z - long * 0.5), v(x + 0.19, LOW + 0.4, z + long * 0.5)));
+            let (lo, hi) = (v(x - 0.19, LOW, z - long * 0.5), v(x + 0.19, LOW + 0.4, z + long * 0.5));
+            y.solids.push((lo, hi));
+            y.seat(lo, hi, fire);
+            y.laid.push(Piece::slab("a log", Vec2::new(lo.x, lo.z), Vec2::new(hi.x, hi.z), lo.y, hi.y));
         }
         // Firewood, piled up against the west wall, and a block to split it on.
         for row in 0..6 {

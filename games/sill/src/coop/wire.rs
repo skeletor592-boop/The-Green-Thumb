@@ -81,7 +81,7 @@ impl Pen {
             None => self.u8(NONE),
             Some(y) => self.u8(place(&Stage::ALL, &y.stage)).share(y.far, 1.0).u8(y.left),
         };
-        self.share(p.over, 1.0)
+        self.share(p.over, 1.0).share(p.weeds, 1.0).u8(p.pollen)
     }
     fn pot(&mut self, p: &Pot) -> &mut Self {
         self.u32(p.id).u8(p.kind.number()).at(p.at).share(p.turn, TAU).share(p.soil, 1.0);
@@ -101,7 +101,7 @@ impl Pen {
     }
     fn body(&mut self, b: &Body) -> &mut Self {
         self.at(b.feet).f32(b.yaw).f32(b.pitch).u8(b.crouched as u8).u8(place(&Tool::ALL, &b.tool)).u8(place(&Pours::ALL, &b.pours));
-        self.u8(b.kind).share(b.can, 1.0).u8(b.typing as u8).u8(place(&Deed::ALL, &b.deed)).u8(b.deeds).at(b.onto).share(b.turn, TAU);
+        self.u8(b.kind).share(b.can, 1.0).u8(b.typing as u8 | (b.sits as u8) << 1).u8(place(&Deed::ALL, &b.deed)).u8(b.deeds).at(b.onto).share(b.turn, TAU);
         for part in Part::ALL {
             self.u8(b.outfit.which(part) as u8);
         }
@@ -251,6 +251,8 @@ impl Reader<'_> {
             n => Young { stage: Stage::ALL.get(n as usize).copied()?, far: self.share(1.0)?, left: self.u8()? }.sane(),
         };
         plant.over = self.share(1.0)?;
+        plant.weeds = self.share(1.0)?;
+        plant.pollen = self.u8()?.min(3);
         Some(plant)
     }
     fn mix(&mut self) -> Option<Mix> {
@@ -271,8 +273,8 @@ impl Reader<'_> {
     }
     fn body(&mut self) -> Option<Body> {
         let (feet, yaw, pitch, crouched, tool, pours) = (self.at()?, self.f32()?, self.f32()?.clamp(-1.6, 1.6), self.yes()?, self.one(&Tool::ALL)?, self.one(&Pours::ALL)?);
-        let (kind, can, typing) = (self.u8()?, self.share(1.0)?, self.yes()?);
-        Some(Body { feet, yaw, pitch, crouched, tool, kind, pours, can, typing, deed: self.one(&Deed::ALL)?, deeds: self.u8()?, onto: self.at()?, turn: self.share(TAU)?, outfit: self.outfit()? })
+        let (kind, can, sits) = (self.u8()?, self.share(1.0)?, self.u8()?);
+        Some(Body { feet, yaw, pitch, crouched, tool, kind, pours, can, typing: sits & 1 != 0, sits: sits & 2 != 0, deed: self.one(&Deed::ALL)?, deeds: self.u8()?, onto: self.at()?, turn: self.share(TAU)?, outfit: self.outfit()? })
     }
     fn outfit(&mut self) -> Option<Outfit> {
         let mut outfit = Outfit::default();
@@ -374,6 +376,9 @@ impl Reader<'_> {
             26 => Act::Renew { id: self.u32()?, earth: self.one(&Earth::ALL)? },
             27 => Act::Cut { id: self.u32()? },
             28 => Act::Stick { id: self.u32()?, species: self.one(&Species::ALL)?, seed: self.u32()? },
+            34 => Act::Weed { id: self.u32()?, out: self.u8()? },
+            35 => Act::Pollinate { id: self.u32()?, well: self.u8()? },
+            36 => Act::Cook { well: self.u8()?, what: (0..self.u8()?).map(|_| Some((self.one(&Species::ALL)?, self.u8()?))).collect::<Option<_>>()? },
             29 => Act::Trim { id: self.u32()?, clean: self.u8()? },
             30 => Act::Dig { id: self.u32()?, ball: self.u32()? },
             31 => Act::PlantIn { id: self.u32()?, to: self.u32()? },
@@ -391,6 +396,7 @@ impl Says {
         match self {
             Says::Hello { version, name, token } => p.u8(0).u16(*version).text(name).u32(*token as u32).u32((*token >> 32) as u32),
             Says::Body(body) => p.u8(1).body(body),
+            Says::Chat(text) => p.u8(3).text(text),
             Says::Acts { seq, acts } => {
                 p.u8(2).u32(*seq).u16(acts.len() as u16);
                 for act in acts {
@@ -419,6 +425,15 @@ impl Says {
                         Act::Treat { id, cure, well } => p.u8(18).u32(*id).u8(place(&Cure::ALL, cure)).share(*well, 1.0),
                         Act::Cut { id } => p.u8(27).u32(*id),
                         Act::Stick { id, species, seed } => p.u8(28).u32(*id).u8(place(&Species::ALL, species)).u32(*seed),
+                        Act::Weed { id, out } => p.u8(34).u32(*id).u8(*out),
+                        Act::Pollinate { id, well } => p.u8(35).u32(*id).u8(*well),
+                        Act::Cook { what, well } => {
+                            p.u8(36).u8(*well).u8(what.len() as u8);
+                            for (species, n) in what {
+                                p.u8(place(&Species::ALL, species)).u8(*n);
+                            }
+                            &mut p
+                        }
                         Act::Trim { id, clean } => p.u8(29).u32(*id).u8(*clean),
                         Act::Dig { id, ball } => p.u8(30).u32(*id).u32(*ball),
                         Act::PlantIn { id, to } => p.u8(31).u32(*id).u32(*to),
@@ -445,6 +460,7 @@ impl Says {
             0 => Says::Hello { version: r.u16()?, name: r.text()?, token: r.u32().unwrap_or(0) as u64 | (r.u32().unwrap_or(0) as u64) << 32 },
             1 => Says::Body(r.body()?),
             2 => Says::Acts { seq: r.u32()?, acts: (0..r.u16()?).map(|_| r.act()).collect::<Option<_>>()? },
+            3 => Says::Chat(r.text()?),
             _ => return None,
         })
     }
@@ -458,6 +474,7 @@ impl Hears {
             Hears::No(why) => p.u8(1).text(why),
             Hears::World(world) => p.u8(2).world(world),
             Hears::News(kind, news) => p.u8(3).u8(place(&Kind::ALL, kind)).text(news),
+            Hears::Chat { seat, name, text } => p.u8(5).u8(*seat).text(name).text(text),
             Hears::People(people, busy) => p.u8(4).people(people).busy(busy),
         };
         p.0
@@ -471,6 +488,7 @@ impl Hears {
             2 => Hears::World(r.world()?),
             3 => Hears::News(r.one(&Kind::ALL)?, r.text()?),
             4 => Hears::People(r.people()?, r.busy()?),
+            5 => Hears::Chat { seat: r.u8()?, name: r.text()?, text: r.text()? },
             _ => return None,
         })
     }

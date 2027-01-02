@@ -3,7 +3,7 @@
 //! No server and no account: `oz_net` finds the way from one machine to the other.
 
 use crate::{
-    coop::{Hears, Hosting, MOST_PEOPLE, Says, VERSION, Visiting, World},
+    coop::{Hears, Hosting, MOST_PEOPLE, Says, VERSION, Visiting, World, name_of},
     game::{Ask, Company, Game, Home, Near},
     menu::Page,
     notices::Kind,
@@ -161,6 +161,7 @@ fn frame(game: &mut Game, net: &mut Net, home: &Home, dt: f32) {
     if let Some(ask) = game.coop.ask.take() {
         asked(ask, game, net, home);
     }
+    game.coop.chat.pass(dt);
     let token = net.token;
     let line = net.line.get();
     let next = match line {
@@ -214,6 +215,7 @@ enum Next {
 fn home_again(game: &mut Game, home: &Home, why: String) {
     let visited = game.coop.state == Company::Visiting;
     (game.coop.state, game.coop.code, game.coop.says) = (Company::Alone, None, why);
+    game.coop.chat.clear();
     if visited {
         game.go_home(home);
     } else if game.leaving {
@@ -285,6 +287,7 @@ fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
     // (What the house said itself, the host knows already.)
     let own = std::mem::take(&mut game.play.spread);
     let mut news = Vec::new();
+    let mut written: Vec<(u8, String)> = game.coop.chat.outgoing().into_iter().map(|text| (0, text)).collect();
     let mut gone = Vec::new();
     for event in h.door.poll() {
         match event {
@@ -293,7 +296,10 @@ fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
             HostEvent::Message(peer, words) => {
                 let Some(says) = Says::read(&words) else { continue };
                 if let Some((_, seat)) = h.seats.iter().find(|s| s.0 == peer) {
-                    h.hosting.hear(*seat, says, &mut game.play, house, light);
+                    match says {
+                        Says::Chat(text) => written.push((*seat, text)),
+                        says => h.hosting.hear(*seat, says, &mut game.play, house, light),
+                    }
                 } else if let Says::Hello { version, name, token } = says {
                     let back = h.hosting.known(version, token);
                     if let Some(i) = h.seats.iter().position(|s| Some(s.1) == back) {
@@ -338,6 +344,15 @@ fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
     for (kind, line) in own.into_iter().chain(news) {
         for (peer, _) in &h.seats {
             h.door.host().send(*peer, &Hears::News(kind, line.clone()).write());
+        }
+    }
+    // (Everybody reads it in the order in which it came to the host.)
+    for (seat, text) in written {
+        let name = if seat == 0 { name_of(&game.shared.name) } else { h.hosting.name(seat).to_string() };
+        if game.hears_from(seat, &name, &text) {
+            for (peer, _) in &h.seats {
+                h.door.host().send(*peer, &Hears::Chat { seat, name: name.clone(), text: text.clone() }.write());
+            }
         }
     }
     h.hosting.watch(&game.play, dt);
@@ -480,6 +495,7 @@ fn hears(way: &mut Way, me: &mut Visiting, game: &mut Game, home: &Home) -> bool
                 Some(Hears::World(world)) => me.hear(world, &mut game.play, &home.house, &home.light),
                 Some(Hears::People(people, busy)) => me.see(people, busy, &mut game.play, &home.house, &home.light),
                 Some(Hears::News(kind, news)) => game.play.noted(kind, &news),
+                Some(Hears::Chat { seat, name, text }) => drop(game.hears_from(seat, &name_of(&name), &text)),
                 _ => {}
             },
             ClientEvent::Disconnected => stays = false,
@@ -512,7 +528,10 @@ fn guest(way: &mut Way, me: &mut Visiting, clock: &mut f32, game: &mut Game, hom
     None
 }
 
-fn say(client: &mut Client<Words, Words>, me: &mut Visiting, game: &Game) {
+fn say(client: &mut Client<Words, Words>, me: &mut Visiting, game: &mut Game) {
+    for text in game.coop.chat.outgoing() {
+        client.send(&Says::Chat(text).write());
+    }
     client.send_latest(&Says::Body(game.play.body()).write());
     if let Some(acts) = me.say() {
         client.send(&acts.write());
@@ -597,6 +616,18 @@ mod tests {
         play(&mut a, &mut an, &mut b, &mut bn, Wish { pick: Some(Pick { tool: Tool::Water, kind: None }), using: true, used: true, ..Wish::default() }, 60);
         play(&mut a, &mut an, &mut b, &mut bn, Wish::default(), 60);
         assert!(wet(&a) > before + 0.05 && (wet(&a) - wet(&b)).abs() < 0.03, "{before} {} {}", wet(&a), wet(&b));
+        // What either writes both can read, in the same order, and as tidy as names are.
+        for (guest, text) in [(true, " water this one "), (false, "I DO")] {
+            let who = if guest { &mut b } else { &mut a };
+            who.coop.chat.open();
+            who.coop.chat.writing = Some(text.into());
+            who.coop.chat.send();
+            play(&mut a, &mut an, &mut b, &mut bn, Wish::default(), 40);
+        }
+        for g in [&a, &b] {
+            let lines: Vec<_> = g.coop.chat.lines.iter().map(|l| (l.seat, l.name.as_str(), l.text.as_str())).collect();
+            assert_eq!(lines, [(1, "BEN", "WATER THIS ONE"), (0, "ANN", "I DO")]);
+        }
         // The host closes the house: the guest is back in their own.
         a.coop.ask = Some(Ask::Part);
         play(&mut a, &mut an, &mut b, &mut bn, Wish::default(), 100);

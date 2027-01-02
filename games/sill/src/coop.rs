@@ -22,7 +22,7 @@ mod wire;
 pub use wire::rounded;
 
 /// Both sides must speak the same. Raise it whenever a message changes.
-pub const VERSION: u16 = 15;
+pub const VERSION: u16 = 17;
 /// With the host.
 pub const MOST_PEOPLE: usize = 4;
 /// Letters of a name.
@@ -79,6 +79,12 @@ pub enum Act {
     Stick { id: u32, species: Species, seed: u32 },
     /// What is overgrown is trimmed, with so many clean cuts.
     Trim { id: u32, clean: u8 },
+    /// So many weeds are pulled out around a plant.
+    Weed { id: u32, out: u8 },
+    /// Its flowers are pollinated, so well, up to 3.
+    Pollinate { id: u32, well: u8 },
+    /// A meal is cooked of what was picked, so well, up to 5, and sold.
+    Cook { what: Vec<(Species, u8)>, well: u8 },
     /// A plant is dug up, and carried from then on by a number of its own.
     Dig { id: u32, ball: u32 },
     /// It is planted in a pot, or in the earth,
@@ -91,7 +97,7 @@ pub enum Act {
 impl Act {
     fn pot(&self) -> Option<u32> {
         match self {
-            Act::Put { id, .. } | Act::Soil { id, .. } | Act::Renew { id, .. } | Act::Water { id, .. } | Act::Sow { id, .. } | Act::Feed { id, .. } | Act::Treat { id, .. } | Act::Prune { id } | Act::Lift { id } | Act::Down { id, .. } | Act::Root { id, .. } | Act::Harvest { id } | Act::Remove { id } | Act::Sell { id } | Act::RestorePlant(id, _) | Act::Cut { id } | Act::Stick { id, .. } | Act::Trim { id, .. } | Act::Dig { id, .. } | Act::PlantOut { id, .. } | Act::PlantIn { to: id, .. } | Act::PutBack { home: id, .. } => Some(*id),
+            Act::Put { id, .. } | Act::Soil { id, .. } | Act::Renew { id, .. } | Act::Water { id, .. } | Act::Sow { id, .. } | Act::Feed { id, .. } | Act::Treat { id, .. } | Act::Prune { id } | Act::Lift { id } | Act::Down { id, .. } | Act::Root { id, .. } | Act::Harvest { id } | Act::Remove { id } | Act::Sell { id } | Act::RestorePlant(id, _) | Act::Cut { id } | Act::Stick { id, .. } | Act::Trim { id, .. } | Act::Weed { id, .. } | Act::Pollinate { id, .. } | Act::Dig { id, .. } | Act::PlantOut { id, .. } | Act::PlantIn { to: id, .. } | Act::PutBack { home: id, .. } => Some(*id),
             Act::RestorePot(pot) => Some(pot.id),
             _ => None,
         }
@@ -99,7 +105,7 @@ impl Act {
 
     /// Whether it takes something out of the storage room or puts something in.
     fn trades(&self) -> bool {
-        !matches!(self, Act::Water { .. } | Act::Prune { .. } | Act::Lift { .. } | Act::Down { .. } | Act::Lamp(..) | Act::Fitting(..) | Act::RestorePlant(..) | Act::Dig { .. } | Act::PlantIn { .. } | Act::PlantOut { .. } | Act::PutBack { .. })
+        !matches!(self, Act::Water { .. } | Act::Prune { .. } | Act::Weed { .. } | Act::Pollinate { .. } | Act::Lift { .. } | Act::Down { .. } | Act::Lamp(..) | Act::Fitting(..) | Act::RestorePlant(..) | Act::Dig { .. } | Act::PlantIn { .. } | Act::PlantOut { .. } | Act::PutBack { .. })
     }
 }
 
@@ -163,6 +169,8 @@ pub enum Says {
     Hello { version: u16, name: String, token: u64 },
     Body(Body),
     Acts { seq: u32, acts: Vec<Act> },
+    /// Something they wrote to everybody.
+    Chat(String),
 }
 
 /// And what they hear.
@@ -175,6 +183,8 @@ pub enum Hears {
     People(Vec<Person>, Busy),
     /// Something happened in the house.
     News(Kind, String),
+    /// Somebody wrote something: where they sit, their name, and what.
+    Chat { seat: u8, name: String, text: String },
 }
 
 /// A name that can be written with our letters.
@@ -258,7 +268,8 @@ impl Hosting {
     pub fn hear(&mut self, seat: u8, says: Says, play: &mut Play, house: &House, light: &Light) {
         let Some(guest) = self.guests.iter_mut().find(|g| g.seat == seat) else { return };
         match says {
-            Says::Hello { .. } => {}
+            // (`net.rs` passes on what is written.)
+            Says::Hello { .. } | Says::Chat(_) => {}
             Says::Body(body) => guest.body = Some(body),
             Says::Acts { seq, acts } => {
                 guest.ack = seq;

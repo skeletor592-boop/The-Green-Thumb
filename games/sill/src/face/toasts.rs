@@ -2,7 +2,7 @@
 //! can be read later, on a page of their own (`books::Book::Notices`).
 
 use super::{CLAY, CREAM, PLATE, QUIET, SHADOW, Says, Shows, words_of};
-use crate::{game::Game, notices::{AT_ONCE, Toast}, settings::Tips};
+use crate::{game::Game, notices::{AT_ONCE, Shown, Toast}, settings::Tips};
 use bevy::prelude::*;
 
 /// One of the places for them, from the top.
@@ -66,7 +66,9 @@ pub fn ring(time: Res<Time>, game: Res<Game>, mut last: Local<(usize, f32)>, mut
         last.1 = 0.0;
     }
     last.0 = unread;
-    let there = rung(game.settings.bell, unread, last.1);
+    // (Who wants no notifications wants no number of them either.)
+    let how = if game.settings.notices == Shown::None { Tips::Off } else { game.settings.bell };
+    let there = rung(how, unread, last.1);
     for (part, mut colour) in &mut plates {
         colour.set_if_neq(BackgroundColor(colour.0.with_alpha(part.0 * there)));
     }

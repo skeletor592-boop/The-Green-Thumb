@@ -192,8 +192,14 @@ pub fn labels(rows: &[Row], g: &Game) -> Vec<Label> {
         }
     }
     for (n, i) in under.iter().enumerate() {
+        /// From the middle of one to that of the next, and how much of that is between them.
         const APART: f32 = 214.0;
-        all[*i].at = Rect::from_center_size(Vec2::new((n as f32 - (under.len() as f32 - 1.0) * 0.5) * APART, UNDER), LABEL);
+        const BETWEEN: f32 = 6.0;
+        const ALL: f32 = 1276.0;
+        // (Closer together if there are many.)
+        let apart = APART.min(ALL / under.len() as f32);
+        let wide = LABEL.x.min(apart - BETWEEN);
+        all[*i].at = Rect::from_center_size(Vec2::new((n as f32 - (under.len() as f32 - 1.0) * 0.5) * apart, UNDER), LABEL.with_x(wide));
     }
     all
 }

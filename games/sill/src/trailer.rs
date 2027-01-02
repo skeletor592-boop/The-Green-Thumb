@@ -322,7 +322,7 @@ fn spring(g: &mut Game, t: f32, over: f32) {
 
 /// Three friends at work in the sunroom: one waters, one walks through with a plant, one sows.
 fn friends(g: &mut Game, t: f32) {
-    let still = Body { feet: Vec3::ZERO, yaw: PI, pitch: -0.3, crouched: false, tool: Tool::Hands, can: 0.6, pours: Pours::Nothing, typing: false, deed: Deed::Nothing, deeds: 0, ..g.play.body() };
+    let still = Body { feet: Vec3::ZERO, yaw: PI, pitch: -0.3, crouched: false, tool: Tool::Hands, can: 0.6, pours: Pours::Nothing, typing: false, sits: false, deed: Deed::Nothing, deeds: 0, ..g.play.body() };
     let waters = Body { feet: v(10.6, 0.0, 1.95), yaw: 0.0, tool: Tool::Water, pours: if (0.3..3.4).contains(&t) { Pours::Water } else { Pours::Nothing }, onto: v(10.65, 0.5, 1.15), ..still };
     let along = mix(3.6, 1.9, smooth((t / 2.6).min(1.0)));
     let carries = Body { feet: v(9.75, 0.0, along), yaw: 0.2, pitch: -0.1, ..still };

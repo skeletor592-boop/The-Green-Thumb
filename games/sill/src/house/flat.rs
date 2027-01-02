@@ -215,9 +215,8 @@ impl House {
         }
         parapet(&mut y, [w, n, e, s]);
         y.step(v(6.2, LOW, DECK_SOUTH), v(8.8, LOW + 0.09, DECK_SOUTH + 0.4));
-        for i in 0..2 {
-            y.flagstone(Vec2::new(7.45 + i as f32 * 0.12, 10.72 + i as f32 * 0.66), 0.34, i as f32 * 1.3);
-        }
+        // (There is only room for one between the step and the paving.)
+        y.flagstones(&[Vec2::new(7.5, 10.72), Vec2::new(7.5, 10.78)], 0.34);
         let fire = Vec2::new(FIRE_BOWL.x, FIRE_BOWL.z);
         y.round_paving(fire, &[0.5, 1.05, 1.6, 2.1]);
         // The bowl for the fire, of iron on a foot of stone.
@@ -241,7 +240,9 @@ impl House {
             for z in [-0.6, 0.5] {
                 y.pile.entry(Look::Metal).or_default().block(v(x - 0.19, LOW + 0.04, fire.y + z), v(x + 0.2, LOW + 0.4, fire.y + z + 0.06), hex(DARK), 0.004, false);
             }
-            y.solids.push((v(x - 0.2, LOW, fire.y - 0.8), v(x + 0.22, LOW + 0.44, fire.y + 0.8)));
+            let (lo, hi) = (v(x - 0.2, LOW, fire.y - 0.8), v(x + 0.22, LOW + 0.44, fire.y + 0.8));
+            y.solids.push((lo, hi));
+            y.seat(lo, hi, fire);
         }
         for at in [Vec2::new(6.0, 10.4), Vec2::new(9.1, 10.4), Vec2::new(5.3, 15.4), Vec2::new(9.9, 15.4)] {
             y.lantern(at);
@@ -272,6 +273,7 @@ fn parapet(y: &mut Yard, [w, n, e, s]: [f32; 4]) {
         let over = v(0.04, 0.0, 0.04);
         y.pile.entry(Look::Stone).or_default().block(lo.with_y(WALL) - over, hi.with_y(WALL + 0.06) + over, hex(COPING), 0.008, false);
         y.solids.push((lo, hi.with_y(LOW + 1.25)));
+        y.fences.push((lo, hi.with_y(LOW + 1.25)));
         let (a, b) = (lo.midpoint(hi), hi - lo);
         let half = if b.x > b.z { v(b.x * 0.5, 0.0, 0.0) } else { v(0.0, 0.0, b.z * 0.5) };
         let (from, to) = ((a - half).with_y(0.0), (a + half).with_y(0.0));

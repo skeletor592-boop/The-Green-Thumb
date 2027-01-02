@@ -3,6 +3,7 @@
 //! planted; old ones stand only beyond it. Its beds are in `house/garden.rs`.
 
 use super::*;
+use oz_engine::clash::{Piece, lay};
 
 const EDGING: u32 = 0x9d978c;
 const PAVING: [u32; 4] = [0xb9b1a3, 0xaaa397, 0xc4bcad, 0xa39a8b];
@@ -24,6 +25,11 @@ pub(super) struct Yard {
     pub strips: Vec<Strip>,
     /// What is in the way.
     pub solids: Vec<(Vec3, Vec3)>,
+    /// All that lies or stands on the ground, to see that none of it is in another.
+    pub laid: Vec<Piece>,
+    /// What goes around the yard: nothing is put on it.
+    pub fences: Vec<(Vec3, Vec3)>,
+    pub seats: Vec<Seat>,
 }
 
 /// How high paving lies on the ground.
@@ -48,7 +54,7 @@ pub(super) fn lay_out() -> Yard {
 impl Yard {
     /// Nothing yet, to be laid out by somebody else.
     pub fn plain(seed: u32) -> Self {
-        Self { pile: Pile::new(), dice: Dice::new(seed), lights: Vec::new(), strips: Vec::new(), solids: Vec::new() }
+        Self { pile: Pile::new(), dice: Dice::new(seed), lights: Vec::new(), strips: Vec::new(), solids: Vec::new(), laid: Vec::new(), fences: Vec::new(), seats: Vec::new() }
     }
 
     /// A step of stone, from corner to corner.
@@ -56,12 +62,34 @@ impl Yard {
         self.of(Look::Stone).block(lo, hi, hex(SLATE), 0.008, false);
         let half = (hi.z - lo.z) * 0.5;
         self.strips.push(Strip { line: vec![Vec2::new(lo.x + half, lo.z + half), Vec2::new(hi.x - half, lo.z + half)], half, high: hi.y });
+        self.laid.push(Piece::slab("a step", Vec2::new(lo.x, lo.z), Vec2::new(hi.x, hi.z), lo.y, hi.y));
     }
 
-    /// A flat stone to walk on.
-    pub fn flagstone(&mut self, at: Vec2, r: f32, turn: f32) {
-        self.flag(at, r, turn);
-        self.strips.push(Strip { line: vec![at], half: r * 0.9, high: LOW + 0.035 });
+    /// Flat stones to walk on, from one place to another: as many as there is room for, and never one on another.
+    pub fn flagstones(&mut self, way: &[Vec2], r: f32) {
+        const GAP: f32 = 0.05;
+        const THICK: f32 = 0.035;
+        let (mut turn, mut dice) = (0.0, Dice::new(way.len() as u32 + 31));
+        let stones = lay(way, GAP, || {
+            turn += 1.0;
+            outline(r, turn, &mut dice)
+        });
+        for rim in stones {
+            let colour = self.pick(&PAVING);
+            self.plate(&rim, THICK, colour);
+            let (lo, hi) = rim.iter().fold((Vec2::MAX, Vec2::MIN), |(lo, hi), p| (lo.min(*p), hi.max(*p)));
+            let (middle, half) = ((lo + hi) * 0.5, (hi.y - lo.y) * 0.5);
+            let along = Vec2::X * ((hi.x - lo.x) * 0.5 - half).max(0.0);
+            self.strips.push(Strip { line: vec![middle - along, middle + along], half, high: LOW + THICK });
+            self.laid.push(Piece { name: "a stone", rim, low: LOW, high: LOW + THICK });
+        }
+    }
+
+    /// Something to sit on, between two corners: whoever does looks to `to`.
+    pub fn seat(&mut self, lo: Vec3, hi: Vec3, to: Vec2) {
+        let middle = (lo + hi) * 0.5;
+        let way = (to - Vec2::new(middle.x, middle.z)).normalize_or(Vec2::X);
+        self.seats.push(Seat { lo, hi, at: v(middle.x + way.x * 0.1, lo.y, middle.z + way.y * 0.1), yaw: (-way.x).atan2(-way.y) });
     }
 
     /// Paving about a middle, that far out.
@@ -69,6 +97,7 @@ impl Yard {
         self.paving(middle, rings);
         let half = rings.last().copied().unwrap_or(0.0);
         self.strips.push(Strip { line: vec![middle], half, high: PAVED });
+        self.laid.push(Piece::round("paving", middle, half, LOW, PAVED));
     }
 
     fn of(&mut self, look: Look) -> &mut Shape {
@@ -140,12 +169,14 @@ impl Yard {
             }
         };
         const THICK: f32 = 0.12;
-        self.solids.extend([
+        let boards = [
             (v(w, LOW, s - THICK), v(e, HIGH, s + THICK)),
             (v(w, LOW, n - THICK), v(e, HIGH, n + THICK)),
             (v(w - THICK, LOW, n), v(w + THICK, HIGH, s)),
             (v(e - THICK, LOW, n), v(e + THICK, HIGH, s)),
-        ]);
+        ];
+        self.solids.extend(boards);
+        self.fences.extend(boards);
         run(Vec2::new(w, s), Vec2::new(e, s));
         run(Vec2::new(w, n), Vec2::new(w, s));
         run(Vec2::new(e, n), Vec2::new(e, s));
@@ -167,17 +198,6 @@ impl Yard {
         for y in [0.1, 0.72] {
             p.block(v(GATE[0] + 0.08, y, n + 0.012), v(GATE[1] - 0.08, y + 0.07, n + 0.035), white, 0.0, false);
         }
-    }
-
-    /// A flat stone with an irregular outline.
-    fn flag(&mut self, at: Vec2, r: f32, turn: f32) {
-        const CORNERS: usize = 7;
-        let colour = self.pick(&PAVING);
-        let rim: Vec<Vec2> = (0..CORNERS).map(|i| {
-            let (sin, cos) = (turn + i as f32 * TAU / CORNERS as f32).sin_cos();
-            at + Vec2::new(cos * 1.15, sin * 0.9) * r * (0.88 + self.dice.roll() * 0.24)
-        }).collect();
-        self.plate(&rim, 0.035, colour);
     }
 
     /// A level piece of stone, a little above the ground, with its edge.
@@ -228,6 +248,7 @@ impl Yard {
             self.plate(&[on(a, R + 0.02), on(a, R + 0.17), on(b, R + 0.17), on(b, R + 0.02)], 0.075, hex(EDGING));
         }
         self.strips.push(Strip { line: vec![middle], half: R + 0.1, high: PAVED });
+        self.laid.push(Piece::round("the terrace", middle, R + 0.17, LOW, PAVED));
         let foot = v(middle.x, LOW, middle.y);
         self.solids.push((foot - v(0.55, 0.0, 0.55), foot + v(0.55, 0.9, 0.55)));
         self.of(Look::Stone).lathe(foot, &[(0.62, 0.0), (0.62, 0.05), (0.3, 0.09), (0.17, 0.2), (0.14, 0.42), (0.22, 0.5), (0.62, 0.66), (0.72, 0.74), (0.72, 0.79), (0.65, 0.79), (0.6, 0.72), (0.0, 0.66)], hex(0xb5aea2), 48);
@@ -236,7 +257,9 @@ impl Yard {
         // Curved benches, facing one another over the water.
         for side in [0.0, PI] {
             let far = if side == 0.0 { [1.7, 2.2] } else { [-2.2, -1.7] };
-            self.solids.push((v(middle.x + far[0], LOW, middle.y - 1.0), v(middle.x + far[1], LOW + 0.5, middle.y + 1.0)));
+            let (lo, hi) = (v(middle.x + far[0], LOW, middle.y - 1.0), v(middle.x + far[1], LOW + 0.5, middle.y + 1.0));
+            self.solids.push((lo, hi));
+            self.seat(lo, hi, middle);
             const PARTS: usize = 9;
             let on = |t: f32, r: f32| { let (sin, cos) = (side + (t - 0.5) * 1.15).sin_cos(); v(middle.x + cos * r, 0.0, middle.y + sin * r) };
             for k in 0..3 {
@@ -252,11 +275,8 @@ impl Yard {
         }
         // A step down from the deck, and stones from there in a line that swings a little.
         self.step(v(DOWN[0], LOW, 13.5), v(DOWN[1], LOW + 0.09, 13.88));
-        for i in 0..5 {
-            let z = 14.2 + i as f32 * 0.57;
-            let at = Vec2::new(6.5 + (i as f32 * 1.3).sin() * 0.1, z);
-            self.flagstone(at, 0.3, i as f32);
-        }
+        let way: Vec<Vec2> = (0..=8).map(|i| i as f32 / 8.0).map(|t| Vec2::new(6.5 + (t * 5.2).sin() * 0.1, 14.24 + t * 1.94)).collect();
+        self.flagstones(&way, 0.3);
         // Lights around it.
         for a in [0.95_f32, 2.19, 3.9, 5.52] {
             let at = middle + Vec2::new(a.cos(), a.sin()) * (R + 0.42);
@@ -271,6 +291,10 @@ impl Yard {
         let middle = |t: f32| Vec2::new(14.2 + (t * TAU).sin() * 0.55, 1.2 - t * 10.9);
         const ROWS: usize = 22;
         self.strips.push(Strip { line: (0..=ROWS).map(|i| middle(i as f32 / ROWS as f32)).collect(), half: 0.66, high: LOW + 0.04 });
+        for i in 0..ROWS {
+            let (a, b) = (middle(i as f32 / ROWS as f32), middle((i + 1) as f32 / ROWS as f32));
+            self.laid.push(Piece::slab("the path", a.min(b) - Vec2::X * 0.66, a.max(b) + Vec2::X * 0.66, LOW, LOW + 0.04));
+        }
         for i in 0..ROWS {
             let t = |k: f32| (i as f32 + k) / ROWS as f32;
             let across = |t: f32| { let d = middle(t + 0.01) - middle(t - 0.01); Vec2::new(-d.y, d.x).normalize_or(Vec2::X) };
@@ -317,6 +341,7 @@ impl Yard {
         let (a, b) = (v(lo.x, LOW, lo.y), v(hi.x, LOW + high, hi.y));
         self.of(Look::Leaf).block(a, b, hex(0x33582a), 0.03, false);
         self.solids.push((a, b));
+        self.fences.push((a, b));
         let size = b - a;
         // On its top and on its two long sides.
         let area = size.x * size.z + size.y * size.x.max(size.z) * 2.0;
@@ -339,7 +364,17 @@ impl Yard {
         self.of(Look::Metal).lathe(foot, &[(0.03, 0.0), (0.016, 0.03), (0.016, 0.34), (0.045, 0.35), (0.045, 0.36), (0.0, 0.36)], hex(IRON), 12);
         self.of(Look::Metal).lathe(foot + Vec3::Y * 0.44, &[(0.0, 0.05), (0.075, 0.0), (0.07, -0.006), (0.0, 0.03)], hex(IRON), 16);
         self.lights.push(foot + Vec3::Y * 0.4);
+        self.laid.push(Piece::round("a lantern", at, 0.045, LOW, LOW + 0.49));
     }
+}
+
+/// A flat stone with an irregular outline, around nothing.
+fn outline(r: f32, turn: f32, dice: &mut Dice) -> Vec<Vec2> {
+    const CORNERS: usize = 7;
+    (0..CORNERS).map(|i| {
+        let (sin, cos) = (turn + i as f32 * TAU / CORNERS as f32).sin_cos();
+        Vec2::new(cos * 1.15, sin * 0.9) * r * (0.88 + dice.roll() * 0.24)
+    }).collect()
 }
 
 const IRON: u32 = 0x35383a;

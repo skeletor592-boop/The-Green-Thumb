@@ -3,7 +3,7 @@
 use super::{Gear, HEAD_START};
 use crate::{
     plants::{self, Medium, Pile, PotKind, Species},
-    shape::{Cut, Dice, Look, Shape, curve, hex},
+    shape::{Cut, Dice, Look, Shape, curve, hex, mix},
     soils::Mix,
 };
 use glam::{Vec2, Vec3};
@@ -60,7 +60,7 @@ pub fn sprig() -> Pile {
 /// A cutting of its own kind, for its picture.
 pub fn cutting(species: Species) -> Pile {
     let ground = |_: Vec3| -1.0;
-    plants::plant(&plants::State { species, age: HEAD_START + 0.1, seed: 5, wilt: 0.0, leggy: 0.0, dead: false, soil: 0.0, rim: 0.0, wide: 0.06, toward: Vec3::Z, ground: &ground, spread: 1.0, trunk: 0.0, over: 0.0 })
+    plants::plant(&plants::State { species, age: HEAD_START + 0.1, seed: 5, wilt: 0.0, leggy: 0.0, brown: 0.0, on: None, dead: false, soil: 0.0, rim: 0.0, wide: 0.06, toward: Vec3::Z, ground: &ground, spread: 1.0, trunk: 0.0, over: 0.0 })
 }
 
 /// What a pot or a jar is filled with.
@@ -120,6 +120,45 @@ pub fn plantlets(one: &Pile, n: u8, high: f32, room: f32, tall: f32) -> Pile {
         }
     }
     all
+}
+
+/// Weeds in the earth around a plant: tufts of grass, and flat stars of toothed leaves, some with a yellow flower.
+pub fn weeds(pile: &mut Pile, much: f32, seed: u32, soil: f32) {
+    const TUFTS: usize = 9;
+    /// Metres from the plant.
+    const NEAR: f32 = 0.05;
+    const FAR: f32 = 0.19;
+    let mut dice = Dice::new(seed.wrapping_add(401));
+    let (mut leaves, mut petals) = (Shape::default(), Shape::default());
+    for i in 0..TUFTS {
+        let (yaw, far, size) = (i as f32 * 2.4 + dice.roll(), mix(NEAR, FAR, dice.roll().sqrt()), (0.6 + 0.6 * dice.roll()) * much);
+        // (They come one after the other.)
+        if i as f32 / TUFTS as f32 > much {
+            continue;
+        }
+        let at = Vec3::new(yaw.cos() * far, soil, yaw.sin() * far);
+        if i % 3 == 0 {
+            for k in 0..8 {
+                let turn = k as f32 * 0.785 + dice.roll() * 0.3;
+                leaves.leaf(at, turn, 0.35, 0.055 * size, 0.011 * size, Cut { droop: 0.5, fold: 0.1, pieces: 5, ..Cut::new(|t| oval(t) * (0.7 + 0.3 * (t * 26.0).cos())) }, |t, _| hex(0x5f7a34).lerp(hex(0x3f5a26), t));
+            }
+            if much > 0.8 {
+                for k in 0..10 {
+                    petals.leaf(at + Vec3::Y * 0.045 * size, k as f32 * 0.628, 0.5, 0.012 * size, 0.0035 * size, Cut { pieces: 3, ..Cut::new(oval) }, |_, _| hex(0xf2c62a));
+                }
+                leaves.tube(&[at, at + Vec3::Y * 0.046 * size], 5, None, |_| 0.0012, |_| hex(0x8a9a54));
+            }
+        } else {
+            for _ in 0..7 {
+                let long = (0.06 + 0.07 * dice.roll()) * size;
+                leaves.leaf(at + Vec3::new(dice.roll() - 0.5, 0.0, dice.roll() - 0.5) * 0.02, dice.roll() * TAU, 1.25, long, 0.0028, Cut { droop: 1.1, pieces: 4, ..Cut::new(|t| 1.0 - t * t) }, |t, _| hex(0x6f8a3c).lerp(hex(0xa4b25a), t));
+            }
+        }
+    }
+    pile.entry(Look::Leaf).or_default().join(leaves);
+    if !petals.pos.is_empty() {
+        pile.entry(Look::Petal).or_default().join(petals);
+    }
 }
 
 /// Long thin shoots all over a plant that nobody has trimmed, in the colours of its leaves.

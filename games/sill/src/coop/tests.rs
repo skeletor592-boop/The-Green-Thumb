@@ -529,3 +529,30 @@ fn a_guest_moves_a_plant_with_the_shovel() {
     t.host.put_back(1, t.house, t.light);
     assert!(t.host.pot(to.id).is_some_and(|p| p.plant.is_some()));
 }
+
+/// A guest weeds, pollinates and cooks: the host's house has it all, and the money.
+#[test]
+fn what_a_guest_does_in_the_small_games_counts_for_everybody() {
+    use crate::{plants::{PotKind, Species}, play::Plant};
+    let mut t = Table::new(2);
+    t.host.pots.clear();
+    let mut pot = t.host.fresh(PotKind::Terracotta, Vec3::new(10.6, 0.62, 0.5));
+    (pot.soil, pot.wet) = (1.0, 0.7);
+    let mut tomato = Plant::new(Species::Tomato, 0.9, 5);
+    tomato.weeds = 1.0;
+    pot.plant = Some(tomato);
+    t.host.stand(pot, t.house, t.light);
+    *t.host.stock.goods_of(Species::Tomato) = 2;
+    t.wait(40);
+    let (id, had) = (t.host.pots[0].id, t.host.stock.money);
+    assert_eq!(t.guests[0].1.pot(id).and_then(|p| p.plant.as_ref()).map(|p| p.pollen), Some(0));
+    t.guests[0].1.acts.extend([Act::Weed { id, out: 6 }, Act::Pollinate { id, well: 3 }, Act::Cook { what: vec![(Species::Tomato, 2)], well: 5 }]);
+    // (As the end of a frame does it.)
+    let (me, play) = &mut t.guests[0];
+    me.did(play);
+    t.wait(40);
+    t.same();
+    let now = t.host.pots[0].plant.as_ref().expect("it");
+    assert!((now.pollen, now.weeds < 0.1, *t.host.stock.clone().goods_of(Species::Tomato), t.host.stock.money > had) == (3, true, 0, true), "{now:?} {had} {}", t.host.stock.money);
+    assert!(t.guests.iter().all(|g| g.1.pot(id).and_then(|p| p.plant.as_ref()).is_some_and(|p| p.pollen == 3 && p.weeds < 0.1)));
+}

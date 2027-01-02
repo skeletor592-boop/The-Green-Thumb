@@ -5,7 +5,7 @@ use super::{Falling, Kit, Places, dress, mesh, people::Folk, spigot::THICK, visi
 use crate::{
     cans::{CanKind, HOSE, HOSE_ENDS},
     game::{Game, Home},
-    house::{House, Site},
+    house::{House, LOW, Site},
     play::{Body, Play, Pours, Sprinklers, Tool},
     plants::{Pile, PotKind},
     shape::{Dice, Look, Shape, curve, hex, mix},
@@ -49,12 +49,35 @@ fn flat(p: Vec3) -> Vec2 {
     Vec2::new(p.x, p.z)
 }
 
+/// What stands on the ground of a yard and is in the way of a hose, seen from above: beds, benches, logs.
+fn in_the_way(play: &Play, house: &House, site: Site) -> Vec<[f32; 4]> {
+    /// Lower than this it goes over it; and what begins higher it goes under.
+    const OVER: f32 = 0.09;
+    /// Longer than that are walls and fences, which it is never pulled through.
+    const LONG: f32 = 6.0;
+    let all = house.solids.iter().chain(play.built.iter().map(|b| &b.1));
+    all.filter(|s| !s.flat && s.lo.y < LOW + OVER && s.hi.y > LOW + OVER && (s.hi - s.lo).with_y(0.0).max_element() < LONG && Site::at(s.lo) == site && !site.covers((s.lo + s.hi) * 0.5)).map(|s| [s.lo.x, s.lo.z, s.hi.x, s.hi.z]).collect()
+}
+
+/// Out of a box that it is in, by the nearest side.
+fn out_of([w, n, e, s]: [f32; 4], off: f32, p: Vec2) -> Vec2 {
+    let ([w, n], [e, s]) = ([w - off, n - off], [e + off, s + off]);
+    if p.x <= w || p.x >= e || p.y <= n || p.y >= s {
+        return p;
+    }
+    let ways = [(p.x - w, Vec2::new(w, p.y)), (e - p.x, Vec2::new(e, p.y)), (p.y - n, Vec2::new(p.x, n)), (s - p.y, Vec2::new(p.x, s))];
+    ways.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map_or(p, |x| x.1)
+}
+
 /// Lays it anew after its end has moved. It lies where it lay, until it is pulled.
-fn pull(points: &mut [Vec2], long: &mut f32, from: Vec2, to: Vec2, site: Site) {
+fn pull(points: &mut [Vec2], long: &mut f32, from: Vec2, to: Vec2, walls: &[[f32; 4]], things: &[[f32; 4]]) {
     /// How much longer than the straight way it always is.
     const SLACK: f32 = 1.06;
     /// Metres it stays away from a wall.
     const OFF: f32 = 0.12;
+    /// And from a bed or a bench. The first and the last of it are where the tap and the feet are.
+    const BESIDE: f32 = 0.04;
+    const FREE: f32 = 0.35;
     *long = long.max(from.distance(to) * SLACK);
     let piece = *long / (points.len() - 1) as f32;
     let last = points.len() - 1;
@@ -72,13 +95,12 @@ fn pull(points: &mut [Vec2], long: &mut f32, from: Vec2, to: Vec2, site: Site) {
             if off.length() > piece {
                 points[i] = points[i - 1] + off.normalize() * piece;
             }
-            for [w, n, e, s] in site.roofed() {
-                let ([w, n], [e, s]) = ([w - OFF, n - OFF], [e + OFF, s + OFF]);
-                let p = &mut points[i];
-                if p.x > w && p.x < e && p.y > n && p.y < s {
-                    // Out by the nearest side.
-                    let ways = [(p.x - w, Vec2::new(w, p.y)), (e - p.x, Vec2::new(e, p.y)), (p.y - n, Vec2::new(p.x, n)), (s - p.y, Vec2::new(p.x, s))];
-                    *p = ways.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).map_or(*p, |x| x.1);
+            for wall in walls {
+                points[i] = out_of(*wall, OFF, points[i]);
+            }
+            if points[i].distance(from) > FREE && points[i].distance(to) > FREE {
+                for thing in things {
+                    points[i] = out_of(*thing, BESIDE, points[i]);
                 }
             }
         }
@@ -88,17 +110,22 @@ fn pull(points: &mut [Vec2], long: &mut f32, from: Vec2, to: Vec2, site: Site) {
 /// How it runs: down from the tap, over the ground, and up to the hand.
 fn runs(rope: &Rope, house: &House) -> Shape {
     let lies = |p: Vec2| {
-        let at = Vec3::new(p.x, 0.0, p.y);
-        at.with_y(house.ground(at) + THICK)
+        /// It is stiff: it does not fall into the joint between two stones, but lies over both.
+        const STIFF: f32 = 0.05;
+        let high = |x: f32, z: f32| house.ground(Vec3::new(p.x + x, 0.0, p.y + z));
+        let top = [(0.0, 0.0), (STIFF, 0.0), (-STIFF, 0.0), (0.0, STIFF), (0.0, -STIFF)].into_iter().map(|(x, z)| high(x, z)).fold(f32::MIN, f32::max);
+        Vec3::new(p.x, top + THICK, p.y)
     };
     let mut way = vec![rope.tap, rope.tap - Vec3::Y * 0.14];
-    way.extend(rope.points.iter().skip(1).map(|p| lies(*p)));
+    /// Each piece is laid on the ground at so many places, for it may go over the edge of a stone.
+    const PLACES: usize = 3;
+    way.extend(rope.points.windows(2).flat_map(|w| (1..=PLACES).map(|k| w[0].lerp(w[1], k as f32 / PLACES as f32))).map(lies));
     let (foot, end) = (lies(rope.points[PIECES]), rope.end);
     way.push(foot.lerp(end, 0.4) - Vec3::Y * 0.12);
     way.push(end - Vec3::Y * 0.1);
     way.push(end);
     let mut s = Shape::default();
-    s.tube(&curve(&way, 3), 8, None, |_| THICK, |_| hex(HOSE));
+    s.tube(&curve(&way, 2), 8, None, |_| THICK, |_| hex(HOSE));
     s
 }
 
@@ -143,7 +170,8 @@ pub fn hoses(mut commands: Commands, home: Res<Home>, game: Res<Game>, folk: Res
         }
         rope.end = end;
         let from = flat(rope.tap);
-        pull(&mut rope.points, &mut rope.long, from, foot, Site::at(feet));
+        let site = Site::at(feet);
+        pull(&mut rope.points, &mut rope.long, from, foot, site.roofed(), &in_the_way(p, &home.house, site));
         let _ = meshes.insert(&rope.mesh, mesh(runs(rope, &home.house)));
     }
 }
@@ -397,7 +425,7 @@ mod tests {
         let mut long = 0.0;
         for i in 0..=200 {
             let to = from + Vec2::new(-(i as f32) * 0.05, i as f32 * 0.03);
-            pull(&mut points, &mut long, from, to, Site::House);
+            pull(&mut points, &mut long, from, to, Site::House.roofed(), &[]);
             assert!(points[0] == from && points[PIECES] == to);
             assert!(points[1..PIECES].iter().all(|p| !Site::House.covers(Vec3::new(p.x, 0.0, p.y))));
         }

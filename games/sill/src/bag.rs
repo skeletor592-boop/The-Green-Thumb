@@ -5,6 +5,7 @@ use crate::{
     books::{By, Goods, Sort, describe, in_hand},
     play::{DRY, Pick, Play, SOIL_FOR_SEED, Tool},
     search::Search,
+    sieve::{Sieve, Trait},
     stock::Item,
 };
 use oz_input::nav::UiNav;
@@ -26,6 +27,10 @@ pub enum Press {
     Search,
     /// Another order.
     Sort(By),
+    /// The panel that says what is left out, and a value in it; and all of them off again.
+    Filter,
+    Value(Trait, usize),
+    Clear,
     /// A box, counted from the first of the page.
     Thing(usize),
 }
@@ -49,6 +54,10 @@ pub struct Bag {
     pub sort: Sort,
     /// While anything is looked for, all that fits is shown, from every page.
     pub search: Search,
+    /// What is left out.
+    pub sieve: Sieve,
+    /// The row of the panel for that, while it is open.
+    pub sifts: Option<usize>,
 }
 
 impl Bag {
@@ -58,6 +67,7 @@ impl Bag {
         if let Some(left) = left {
             let mut bag = left.clone();
             bag.stop_searching();
+            bag.sifts = None;
             bag.choose(bag.at.min(bag.ready(p).saturating_sub(1)));
             return bag;
         }
@@ -83,14 +93,15 @@ impl Bag {
     /// What lies on a page: first what there is, then what has run out.
     pub fn things(&self, p: &Play) -> Vec<Held> {
         let have = |i: &Item| p.stock.count(*i) > 0;
+        let passes = |i: &Item| self.sieve.lets(*i, p, self.goods(), self.search.on());
         if self.search.on() {
-            let (there, gone): (Vec<Item>, Vec<Item>) = self.sorted(TABS.into_iter().flatten().flat_map(Goods::all).filter(|i| i.fits(&self.search)), p).into_iter().partition(have);
+            let (there, gone): (Vec<Item>, Vec<Item>) = self.sorted(TABS.into_iter().flatten().flat_map(Goods::all).filter(|i| i.fits(&self.search) && passes(i)), p).into_iter().partition(have);
             return there.into_iter().chain(gone).map(Some).collect();
         }
         match TABS[self.tab] {
-            None => std::iter::once(None).chain(TABS.into_iter().flatten().flat_map(|g| self.sorted(g.all().filter(have), p).into_iter().map(Some))).collect(),
+            None => std::iter::once(None).filter(|_| self.sieved() == 0).chain(TABS.into_iter().flatten().flat_map(|g| self.sorted(g.all().filter(|i| have(i) && passes(i)), p).into_iter().map(Some))).collect(),
             Some(goods) => {
-                let (there, gone): (Vec<Item>, Vec<Item>) = self.sorted(goods.all(), p).into_iter().partition(have);
+                let (there, gone): (Vec<Item>, Vec<Item>) = self.sorted(goods.all().filter(passes), p).into_iter().partition(have);
                 there.into_iter().chain(gone).map(Some).collect()
             }
         }
@@ -126,7 +137,7 @@ impl Bag {
 
     /// Opens a page at its beginning.
     pub fn go(&mut self, tab: usize) {
-        *self = Self { tab: tab % TABS.len(), sort: self.sort, ..Self::default() };
+        *self = Self { tab: tab % TABS.len(), sort: self.sort, sieve: self.sieve, ..Self::default() };
     }
 
     fn sorted(&self, items: impl Iterator<Item = Item>, p: &Play) -> Vec<Item> {
@@ -138,6 +149,27 @@ impl Bag {
     /// What sort of things is shown. Nothing for all of them.
     fn goods(&self) -> Option<Goods> {
         TABS[self.tab].filter(|_| !self.search.on())
+    }
+
+    /// What the things that are shown can be told apart by.
+    pub fn sifts_by(&self) -> Vec<Trait> {
+        Trait::ALL.into_iter().filter(|t| t.suits(self.goods(), self.search.on())).collect()
+    }
+
+    /// How many filters are at work on this page.
+    pub fn sieved(&self) -> usize {
+        self.sieve.many(self.goods(), self.search.on())
+    }
+
+    /// Opens or closes the panel for that.
+    pub fn open_filter(&mut self) {
+        self.sifts = if self.sifts.is_some() { None } else { Some(0) };
+    }
+
+    /// Asks for something else. What is shown begins at the top again.
+    pub fn sift(&mut self, to: impl FnOnce(&mut Sieve)) {
+        to(&mut self.sieve);
+        (self.at, self.top) = (0, 0);
     }
 
     /// Whether what is shown can be in the order of that.
@@ -172,6 +204,14 @@ impl Bag {
 
     /// One frame of keys or a controller.
     pub fn turn(&mut self, nav: &UiNav, p: &Play) -> Outcome {
+        if let Some(row) = self.sifts && !nav.tab_next && !nav.tab_prev {
+            let (was, rows) = (self.sieve, self.sifts_by());
+            self.sifts = self.sieve.turn(nav, row, &rows);
+            if self.sieve != was {
+                (self.at, self.top) = (0, 0);
+            }
+            return Outcome::Stays;
+        }
         let many = self.ready(p);
         self.at = self.at.min(many.saturating_sub(1));
         if nav.back || nav.alt {
@@ -185,7 +225,9 @@ impl Bag {
             return Outcome::Takes(self.pick(p));
         }
         if nav.tab_next || nav.tab_prev {
+            let sifts = self.sifts;
             self.go(self.tab + if nav.tab_next { 1 } else { TABS.len() - 1 });
+            self.sifts = sifts.map(|_| 0);
             return Outcome::Stays;
         }
         let at = self.at;
@@ -210,6 +252,9 @@ impl Bag {
 
     /// Its name, what sort of thing it is, how much there is of it, and what it is good for.
     pub fn says(&self, p: &Play) -> [String; 4] {
+        if self.things(p).is_empty() && self.sieved() > 0 {
+            return ["NOTHING FOUND".into(), String::new(), String::new(), "NOTHING HERE FITS THE FILTER. CLEAR IT TO SEE EVERYTHING AGAIN.".into()];
+        }
         if self.things(p).is_empty() {
             return ["NOTHING FOUND".into(), String::new(), String::new(), "TRY FEWER LETTERS, OR A SORT OF THING: HERBS, SPRAY, POT, LIGHT.".into()];
         }

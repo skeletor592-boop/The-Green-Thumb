@@ -78,6 +78,7 @@ scene of its own made from its real models, and so runs from the one `opnix_zone
 | The picture, creatures, words on the screen, frame pacing, levels of detail, testing by picture | `crates/oz_engine` |
 | The right size in any window; whether writing can be read; names for what would be bare numbers | `oz_shell::fit`, `oz_core::legible`, `oz_core::named` |
 | Quicker light, a smaller world under sharp words, lamp shadows that take turns | `oz_engine::{swift, small, turns}` |
+| Whether things that stand in a place lie in each other | `oz_engine::clash` |
 | Instruments, songs, sound effects, the mixer | `crates/oz_sound` |
 | Shooter simulation, bots, weapons, replay | `crates/oz_sim` |
 | Shooter rendering, HUD, menus, settings, audio | `crates/oz_client` |

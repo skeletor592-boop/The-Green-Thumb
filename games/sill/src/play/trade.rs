@@ -41,7 +41,9 @@ impl Play {
         let own = house.computers.iter().map(|c| (Thing::Computer, *c)).chain(house.racks.iter().map(|r| (Thing::Storage, *r))).chain(house.beds.iter().map(|b| (Thing::Bed, *b)));
         let parcels = self.parcels.iter().filter(|p| p.open.is_none()).filter_map(|p| Some((Thing::Parcel(p.id), p.reach(self.site())?)));
         let fittings = Fitting::ALL.into_iter().filter(|x| x.site() == self.site()).map(|x| (Thing::Fitting(x), x.reach()));
-        own.chain(parcels).chain(fittings).filter_map(|(thing, (lo, hi))| Some((seen(lo, hi)?, thing))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
+        // (Something in the hand can be put down on a bench.)
+        let seats = house.seats.iter().enumerate().filter(|_| self.tool == super::Tool::Hands && self.sitting.is_none()).map(|(i, s)| (Thing::Seat(i), (s.lo, s.hi)));
+        own.chain(parcels).chain(fittings).chain(seats).filter_map(|(thing, (lo, hi))| Some((seen(lo, hi)?, thing))).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1)
     }
 
     pub(super) fn use_thing(&mut self, thing: Thing, w: &Wish) {
@@ -60,7 +62,11 @@ impl Play {
             Thing::Parcel(_) => "OPEN THE PARCEL",
             Thing::Fitting(what) => what.hint(self.on.contains(&what)),
             Thing::Bed => bed.as_deref().unwrap_or("SLEEP TILL MORNING"),
+            Thing::Seat(_) => "SIT DOWN",
         }.into();
+        if let Thing::Fitting(what) = thing && w.harvest && what.burns() && self.on.contains(&what) {
+            return self.begin_cooking(what);
+        }
         if !w.used {
             return;
         }

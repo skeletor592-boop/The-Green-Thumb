@@ -3,6 +3,7 @@
 
 mod packets;
 mod mirror;
+mod birds;
 mod people;
 mod ready;
 mod things;
@@ -25,7 +26,7 @@ use crate::{
     grain,
     house::{Room, Site, Tap},
     light::{Light, Sky},
-    plants::{self, Pile, PotKind, Species, State},
+    plants::{self, Pile, PotKind, Species, State, Support},
     play::{Deed, Pot, Pours, Tool, seen},
     shape::{Cut, Dice, Look, Shape, hex, mix, smooth},
 };
@@ -44,6 +45,7 @@ use bevy::{
     },
 };
 
+pub use birds::Flock;
 pub use things::picture_of;
 use people::Folk;
 use std::f32::consts::{PI, TAU};
@@ -177,6 +179,8 @@ struct Drawn {
     next: Option<Task<Vec<(Look, Mesh)>>>,
     /// Where it stood: its light, and what hangs from it, depend on that.
     at: Vec3,
+    /// What it can climb up there.
+    on: Option<Support>,
 }
 
 #[derive(Resource, Default)]
@@ -589,13 +593,13 @@ fn moved_on(was: &Option<Looks>, now: &Option<Looks>) -> bool {
 }
 
 /// The plant in a pot that stands there, turned so.
-fn plant_in(pot: &Pot, x: &Plant, at: Vec3, turn: f32, house: &House) -> Pile {
+fn plant_in(pot: &Pot, x: &Plant, at: Vec3, turn: f32, house: &House, on: Option<Support>) -> Pile {
     /// What grows at the foot of a tree keeps close to it, as if it were still in a pot.
     const TRUNK: f32 = 0.12;
     let high = pot.kind.soil_height(pot.soil);
     let about = Quat::from_rotation_y(turn);
     let ground = |q: Vec3| crate::house::cast(&house.solids, at + about * q + Vec3::Y * 0.02, Vec3::NEG_Y, 3.0).map_or(-3.0, |h| h.at.y - at.y);
-    let mut pile = plants::plant(&State { species: x.species, age: x.age, seed: x.seed, wilt: pot.wilt(), leggy: x.leggy, dead: x.dead, soil: high, rim: pot.kind.def().height, wide: if pot.kind == PotKind::Tree { TRUNK } else { pot.kind.inside(high) }, spread: x.species.spreads(pot.kind, x.age), trunk: x.species.trunk(pot.kind, x.age), over: x.over, toward: about.inverse() * pot.toward, ground: &ground });
+    let mut pile = plants::plant(&State { species: x.species, age: x.age, seed: x.seed, wilt: pot.wilt(), leggy: x.leggy, dead: x.dead, soil: high, rim: pot.kind.def().height, wide: if pot.kind == PotKind::Tree { TRUNK } else { pot.kind.inside(high) }, spread: x.species.spreads(pot.kind, x.age), trunk: x.species.trunk(pot.kind, x.age), over: x.over, brown: pot.brown(), on, toward: about.inverse() * pot.toward, ground: &ground });
     match (pot.kind.medium(), x.young) {
         (Medium::Water, y) => pile.entry(Look::Petal).or_default().join(looks::roots(y.map_or(1.0, |y| y.far), high, x.seed)),
         (Medium::Gel, y) => {
@@ -606,6 +610,9 @@ fn plant_in(pot: &Pot, x: &Plant, at: Vec3, turn: f32, house: &House) -> Pile {
             pile = looks::plantlets(&pile, n, high, pot.kind.inside(high) * 0.9, pot.kind.def().height * FREE);
         }
         _ => {}
+    }
+    if x.weeds > 0.1 {
+        looks::weeds(&mut pile, x.weeds, x.seed, high);
     }
     ails::mark(&mut pile, x.sick, x.guard, x.seed, high, pot.kind.inside(high));
     pile
@@ -666,7 +673,7 @@ fn pots(
         let d = drawn.0.entry(pot.id).or_insert_with(|| {
             let root = commands.spawn((Transform::from_translation(pot.at), Visibility::Inherited, there.here())).id();
             dress(&mut commands, &mut meshes, &kit, light, pot.at, pot.turn, root, plants::pot(pot.kind));
-            Drawn { root, soil: None, plant: None, turn: pot.turn, turning: pot.turn, was_soil: Default::default(), was_plant: None, next: None, at: pot.at }
+            Drawn { root, soil: None, plant: None, turn: pot.turn, turning: pot.turn, was_soil: Default::default(), was_plant: None, next: None, at: pot.at, on: None }
         });
         // A notch at a time, but not in jerks, and the short way round.
         d.turning += ((pot.turn - d.turning + PI).rem_euclid(TAU) - PI) * (1.0 - (-14.0 * time.delta_secs()).exp());
@@ -694,7 +701,14 @@ fn pots(
                 d.soil = Some(dress(&mut commands, &mut meshes, &kit, light, d.at, d.turn, d.root, pile));
             }
         }
-        let now = pot.plant.as_ref().map(|x| (x.species, x.age, pot.wilt(), x.dead, ails::step(x.sick, x.guard), ((x.over * 5.0) as i32, x.young.map_or(0, |y| (y.far * 5.0) as i32), x.young.map_or(0, |y| y.left))));
+        let now = pot.plant.as_ref().map(|x| (x.species, x.age, pot.wilt() + pot.brown(), x.dead, ails::step(x.sick, x.guard), (((x.over * 5.0) as i32) * 8 + (x.weeds * 4.0) as i32, x.young.map_or(0, |y| (y.far * 5.0) as i32), x.young.map_or(0, |y| y.left))));
+        // What climbs looks about for something to climb, one of them in each frame: whatever stands there may be moved.
+        if !held && (i == 0 || d.was_plant.is_none()) && pot.kind.medium() == Medium::Soil && pot.plant.as_ref().is_some_and(|x| x.species.climbs()) {
+            let on = Support::near(home.house.solids.iter().chain(p.built.iter().map(|b| &b.1)), d.at, d.turn, pot.kind.soil_height(pot.soil));
+            if d.on != on {
+                (d.on, d.was_plant) = (on, None);
+            }
+        }
         // What was begun is finished first. Until then one sees the plant as it was.
         let ready = match &mut d.next {
             Some(task) => match check_ready(task) {
@@ -716,8 +730,8 @@ fn pots(
             // One that changes is shaped beside the game, which goes on meanwhile: a plant that gets up again after it
             // was watered is shaped two dozen times within a second. (Pictures and films wait for nothing.)
             if d.plant.is_some() && !dark && !game.filmed && let Some(plant) = pot.plant.clone() {
-                let (home, pot, at, turn) = (Home::clone(&home), pot.clone(), d.at, d.turn);
-                d.next = Some(AsyncComputeTaskPool::get().spawn(async move { shaped(&home.light, at, turn, plant_in(&pot, &plant, at, turn, &home.house)) }));
+                let (home, pot, at, turn, on) = (Home::clone(&home), pot.clone(), d.at, d.turn, d.on);
+                d.next = Some(AsyncComputeTaskPool::get().spawn(async move { shaped(&home.light, at, turn, plant_in(&pot, &plant, at, turn, &home.house, on)) }));
                 continue;
             }
         }
@@ -727,7 +741,7 @@ fn pots(
         if let Some(x) = &pot.plant {
             let swarm = x.sick.filter(|s| s.ail == Ail::Gnats).map_or(0, |s| (ails::GNATS as f32 * s.much).ceil() as usize);
             let high = pot.kind.soil_height(pot.soil);
-            let all = ready.unwrap_or_else(|| shaped(light, d.at, d.turn, plant_in(pot, x, d.at, d.turn, &home.house)));
+            let all = ready.unwrap_or_else(|| shaped(light, d.at, d.turn, plant_in(pot, x, d.at, d.turn, &home.house, d.on)));
             d.plant = Some(put_on(&mut commands, &mut meshes, &kit, d.root, all));
             if let (Some(under), 1..) = (d.plant, swarm) {
                 let body = meshes.add(mesh(ails::gnat()));
@@ -1040,12 +1054,13 @@ fn picture(
 pub fn plugin(app: &mut App) {
     app.init_resource::<Pots>()
         .init_resource::<Folk>()
+        .init_resource::<Flock>()
         .init_resource::<water::Ropes>()
         .init_resource::<stores::Fitted>()
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(ClearColor(Color::BLACK))
         .add_systems(Startup, build)
-        .add_systems(Update, ((maps, picture, widen).chain(), day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, (fittings::shows, fittings::flames, fittings::waters, fittings::doors), people::people, mirror::mirror, pots, ghosts, stores::ghost, hand, (things::model, things::show).chain(), pour, spray::pull, (spray::mist, water::hoses, spigot::hang, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
+        .add_systems(Update, ((maps, picture, widen).chain(), day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, (fittings::shows, fittings::flames, fittings::waters, fittings::doors), people::people, birds::fly, mirror::mirror, pots, ghosts, stores::ghost, hand, (things::model, things::show).chain(), pour, spray::pull, (spray::mist, water::hoses, spigot::hang, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
         .add_systems(Update, (ready::dismiss, gnats, packets::print))
         .add_systems(Update, (keep_smooth, oz_engine::small::keep_pace.run_if(|game: Res<Game>| !game.paused)).chain());
 }
@@ -1067,7 +1082,7 @@ mod tests {
             let x = Plant::new(s, 1.0, 3);
             pot.plant = Some(x.clone());
             let t = std::time::Instant::now();
-            std::hint::black_box(shaped(&home.light, at, 0.0, plant_in(&pot, &x, at, 0.0, &home.house)));
+            std::hint::black_box(shaped(&home.light, at, 0.0, plant_in(&pot, &x, at, 0.0, &home.house, None)));
             (t.elapsed().as_micros(), s)
         }).collect();
         all.sort_by_key(|x| std::cmp::Reverse(x.0));

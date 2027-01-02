@@ -11,6 +11,7 @@
 //! * [`rig`], [`skeleton`] - creatures in six pieces, given two dozen springy joints and poses.
 //! * [`surfaces`] - one material for every kind of ground, wall and metal.
 //! * [`canvas`], [`typeface`] - words, bars and maps drawn in real pixels; [`omens`] - what says that somebody is about to strike.
+//! * [`clash`] - finds what lies in something else, and lays stones so that none does.
 //!
 //! Showing them, quickly:
 //! * [`eye`] - a camera that looks after its own size and detail.
@@ -30,6 +31,7 @@
 pub mod art;
 pub mod canvas;
 pub mod capture;
+pub mod clash;
 pub mod clipboard;
 pub mod cost;
 pub mod eye;

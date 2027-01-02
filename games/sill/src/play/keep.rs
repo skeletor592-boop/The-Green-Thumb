@@ -69,6 +69,9 @@ impl Play {
             if let Some(over) = p.plant.as_ref().map(|x| x.over).filter(|x| *x > 0.0) {
                 out += &format!("over={over}\n");
             }
+            if let Some(x) = p.plant.as_ref().filter(|x| x.weeds > 0.0 || x.pollen > 0) {
+                out += &format!("weeds={},{}\n", x.weeds, x.pollen);
+            }
             if p.turn != 0.0 {
                 out += &format!("turned={}\n", p.turn);
             }
@@ -177,6 +180,11 @@ impl Play {
                 ("young", [stage, far, left]) => {
                     if let (Some(x), Some(stage)) = (p.pots.last_mut().and_then(|p| p.plant.as_mut()), Stage::ALL.get(*stage as usize)) {
                         x.young = Young { stage: *stage, far: *far, left: *left as u8 }.sane();
+                    }
+                }
+                ("weeds", [weeds, pollen]) => {
+                    if let Some(x) = p.pots.last_mut().and_then(|p| p.plant.as_mut()) {
+                        (x.weeds, x.pollen) = (weeds.clamp(0.0, 1.0), (*pollen as u8).min(3));
                     }
                 }
                 ("over", [much]) => {

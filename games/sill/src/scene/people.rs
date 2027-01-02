@@ -35,8 +35,9 @@ pub struct Figure {
     /// How fast they go, and how far along in their stride.
     pace: f32,
     stride: f32,
-    /// How far they sit at the computer, their tool is tipped, and their can stands in a sink: 0 to 1.
+    /// How far they sit, type at the computer, their tool is tipped, and their can stands in a sink: 0 to 1.
     seated: f32,
+    types: f32,
     tipped: f32,
     sunk: f32,
     /// How full their can is.
@@ -83,8 +84,10 @@ impl Figure {
         self.feet = if was.distance(to) > LEAP { to } else { was + (to - was) * soon };
         // The short way round.
         self.yaw += ((yaw - self.yaw + PI).rem_euclid(TAU) - PI) * soon;
+        // (Who sits by the fire has their hands in their lap.)
+        self.types += (b.typing as u8 as f32 - self.types) * part(7.0);
         self.pitch += (if b.typing { -0.15 } else { b.pitch } - self.pitch) * soon;
-        self.seated += (b.typing as u8 as f32 - self.seated) * part(7.0);
+        self.seated += ((b.typing || b.sits) as u8 as f32 - self.seated) * part(7.0);
         let pace = if dt > 0.0 { (was.with_y(0.0).distance(self.feet.with_y(0.0)) / dt).min(4.0) } else { 0.0 };
         self.pace += (pace - self.pace) * soon;
         self.stride += self.pace * dt * 5.2;
@@ -155,7 +158,13 @@ impl Figure {
         if carries {
             (left, right) = (1.0, 1.0);
         }
-        [mix(left, keys(0.0), self.seated), mix(right, keys(2.4), self.seated)]
+        /// Forward and down, onto the knees.
+        const LAP: f32 = 0.62;
+        let rests = (self.seated - self.types).clamp(0.0, 1.0);
+        if b.tool == Tool::Hands && !carries {
+            (left, right) = (mix(left, LAP, rests), mix(right, LAP, rests));
+        }
+        [mix(left, keys(0.0), self.types), mix(right, keys(2.4), self.types)]
     }
 
     /// How a tool is held by a hand whose arm is lifted so far: as upright as its holder would.
@@ -234,7 +243,7 @@ fn enters(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, seat: u
     }
     let stream = commands.spawn((TheirStream(seat), Mesh3d(meshes.add(mesh(super::running()))), MeshMaterial3d(kit.drop.clone()), Transform::default(), Visibility::Hidden, NotShadowCaster)).id();
     Figure {
-        root, stream, wears: b.outfit, feet: b.feet, yaw: b.yaw, pitch: b.pitch, low: 0.0, pace: 0.0, stride: 0.0, seated: 0.0, tipped: 0.0, sunk: 0.0, size: 1.0, can: b.can,
+        root, stream, wears: b.outfit, feet: b.feet, yaw: b.yaw, pitch: b.pitch, low: 0.0, pace: 0.0, stride: 0.0, seated: 0.0, types: 0.0, tipped: 0.0, sunk: 0.0, size: 1.0, can: b.can,
         // (What they did before they were seen is over.)
         onto: b.onto, tap: None, hosed: false, deeds: b.deeds, since: Deed::TAKES, spout: b.feet, hose: b.feet,
     }

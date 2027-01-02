@@ -19,7 +19,7 @@ impl Play {
     }
 
     pub fn body(&self) -> Body {
-        Body { feet: self.feet, yaw: self.yaw, pitch: self.pitch, crouched: self.crouched > 0.5, tool: if self.carried.is_some() { Tool::Hands } else { self.tool }, kind: self.kind_in_hand() as u8, pours: self.pours, can: self.can, typing: self.typing, deed: self.deed, deeds: self.deeds, onto: self.onto, turn: self.carried.as_ref().map_or(0.0, |c| c.pot.turn), outfit: self.outfit }
+        Body { feet: self.feet, yaw: self.yaw, pitch: self.pitch, crouched: self.crouched > 0.5, tool: if self.carried.is_some() { Tool::Hands } else { self.tool }, kind: self.kind_in_hand() as u8, pours: self.pours, can: self.can, typing: self.typing, sits: self.sitting.is_some(), deed: self.deed, deeds: self.deeds, onto: self.onto, turn: self.carried.as_ref().map_or(0.0, |c| c.pot.turn), outfit: self.outfit }
     }
 
     /// Which can, soil, seeds or fertilizer is in the hand, by its place among all. 0 for anything else.
@@ -157,6 +157,9 @@ impl Play {
             }
             Act::Cut { id } => drop(self.cut(id)),
             Act::Stick { id, species, seed } => drop(self.stick(id, species, seed)),
+            Act::Weed { id, out } => self.clear_weeds(id, out),
+            Act::Pollinate { id, well } => drop(self.pollinate(id, well)),
+            Act::Cook { what, well } => drop(self.serve(&what, well)),
             Act::Trim { id, clean } => drop(self.trim(id, clean)),
             Act::Dig { id, ball } => {
                 if ball >> SEAT_SHIFT == seat as u32 && !taken(self, ball) && self.held_by(seat).is_none() && let Some(from) = self.pot(id).map(|p| p.at) && let Some(pot) = self.dig(id, ball) {

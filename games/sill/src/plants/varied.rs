@@ -9,7 +9,7 @@ use glam::Vec3;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// The colour of a leaf at a place: along it, across it from -1 to 1, and by what is its own, 0 to 1.
-type Paint = fn(f32, f32, f32) -> Vec3;
+pub(super) type Paint = fn(f32, f32, f32) -> Vec3;
 
 const CREAM: u32 = 0xf2eec6;
 const WHITE: u32 = 0xf6f6ea;
@@ -82,7 +82,7 @@ impl Grower<'_> {
     }
 
     /// A fruit at a place on a short stalk, from green to ripe.
-    fn fruit_on(&mut self, at: Vec3, r: f32, high: f32, young: u32, old: u32, ripe: f32) {
+    pub(super) fn fruit_on(&mut self, at: Vec3, r: f32, high: f32, young: u32, old: u32, ripe: f32) {
         let end = at - Vec3::Y * r * 0.8;
         self.stem(&[at, at.lerp(end, 0.5), end], 5, |_| 0.0011, STEM.colour());
         let c = self.flower(hex(young).lerp(hex(old), ripe));
@@ -90,7 +90,7 @@ impl Grower<'_> {
     }
 
     /// A flower of petals in rings, each ring wider than the one in it, facing `up`.
-    fn double_flower(&mut self, at: Vec3, up: Vec3, open: f32, long: f32, petals: usize, inner: u32, outer: u32) {
+    pub(super) fn double_flower(&mut self, at: Vec3, up: Vec3, open: f32, long: f32, petals: usize, inner: u32, outer: u32) {
         let (inner, outer, w) = (self.flower(hex(inner)), self.flower(hex(outer)), self.s.wilt);
         self.petals.stand = Stand::along(at, up);
         for m in 0..petals {
@@ -103,7 +103,7 @@ impl Grower<'_> {
     }
 
     /// Flower stems out of the soil: gives where each ends, which way it points, and how far it is open.
-    fn flower_stems(&mut self, many: usize, long: f32, spread: f32, began: f32) -> Vec<(Vec3, Vec3, f32, f32)> {
+    pub(super) fn flower_stems(&mut self, many: usize, long: f32, spread: f32, began: f32) -> Vec<(Vec3, Vec3, f32, f32)> {
         let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         let mut ends = Vec::new();
         for i in 0..many {
@@ -260,7 +260,7 @@ impl Grower<'_> {
     // Herbs.
 
     /// Many thin stems with a pair of leaves every so often.
-    fn herb(&mut self, stems: usize, long: f32, leaf: f32, wide: f32, lies: f32, outline: fn(f32) -> f32, paint: Paint) -> Vec<(Vec3, f32)> {
+    pub(super) fn herb(&mut self, stems: usize, long: f32, leaf: f32, wide: f32, lies: f32, outline: fn(f32) -> f32, paint: Paint) -> Vec<(Vec3, f32)> {
         let (seed, w, tall, thin) = (self.s.turn(), self.s.wilt, self.tall(), 1.0 - self.s.leggy * 0.3);
         let mut ends = Vec::new();
         for i in 0..stems {

@@ -24,10 +24,12 @@ pub enum Kind {
     Overgrown,
     /// A cutting has roots, or plants in a jar are ready for soil.
     Rooted,
+    /// Weeds in a bed.
+    Weeds,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 14] = [Kind::Thirst, Kind::Sick, Kind::Dead, Kind::Grown, Kind::Well, Kind::Money, Kind::Parcel, Kind::People, Kind::House, Kind::Sleep, Kind::Story, Kind::Light, Kind::Overgrown, Kind::Rooted];
+    pub const ALL: [Kind; 15] = [Kind::Thirst, Kind::Sick, Kind::Dead, Kind::Grown, Kind::Well, Kind::Money, Kind::Parcel, Kind::People, Kind::House, Kind::Sleep, Kind::Story, Kind::Light, Kind::Overgrown, Kind::Rooted, Kind::Weeds];
 
     /// In a word. A save calls it that too: never change one.
     pub fn name(self) -> &'static str {
@@ -46,6 +48,7 @@ impl Kind {
             Kind::Light => "LIGHT",
             Kind::Overgrown => "OVERGROWN",
             Kind::Rooted => "NEW PLANTS",
+            Kind::Weeds => "WEEDS",
         }
     }
 
@@ -64,6 +67,7 @@ impl Kind {
             Kind::Light => 0xf4dc5a,
             Kind::Overgrown => 0xb8d84a,
             Kind::Rooted => 0x8fe0b4,
+            Kind::Weeds => 0xa89a5c,
         }
     }
 
@@ -74,7 +78,7 @@ impl Kind {
 
     /// Whether the list shows it among the plants.
     pub fn of_plants(self) -> bool {
-        matches!(self, Kind::Thirst | Kind::Light | Kind::Sick | Kind::Dead | Kind::Grown | Kind::Well | Kind::Overgrown | Kind::Rooted)
+        matches!(self, Kind::Thirst | Kind::Light | Kind::Sick | Kind::Dead | Kind::Grown | Kind::Well | Kind::Overgrown | Kind::Rooted | Kind::Weeds)
     }
 
     /// What is said of several at once, rather than one line for each.
@@ -86,6 +90,7 @@ impl Kind {
             Kind::Dead => format!("{many} PLANTS HAVE DIED"),
             Kind::Grown => format!("{many} PLANTS ARE FULLY GROWN"),
             Kind::Overgrown => format!("{many} PLANTS ARE OVERGROWN"),
+            Kind::Weeds => format!("WEEDS GROW AROUND {many} PLANTS"),
             _ => return None,
         })
     }
@@ -249,6 +254,12 @@ mod tests {
         assert!(n.toasts.is_empty() && n.unread() == 4, "opening the list is not reading all of it");
         n.read_all();
         assert!(n.unread() == 0 && n.list.len() == 4);
+    }
+
+    /// Off is off: nothing comes up, not even what cannot wait. It can still be read in the list.
+    #[test]
+    fn off_shows_nothing_at_all() {
+        assert!(Kind::ALL.iter().all(|k| !Shown::None.shows(*k) && Shown::All.shows(*k) && Shown::Urgent.shows(*k) == k.urgent()));
     }
 
     #[test]

@@ -228,3 +228,118 @@ fn tools_are_always_there_and_not_for_sale() {
     assert!(Gear::ALL.iter().all(|g| p.stock.count(Item::Gear(*g)) == 1 && p.stock.take(Item::Gear(*g)) && p.stock.count(Item::Gear(*g)) == 1));
     assert!(p.order(vec![(Item::Gear(Gear::Shovel), 1), (Item::Cutting(Species::Monstera), 5)]).is_err() && p.stock.money == 100);
 }
+
+/// Somebody in the yard of the garden house, before a tomato that grows in the ground.
+fn in_the_yard(age: f32) -> (Play, u32) {
+    let (mut p, _) = before(&[]);
+    let at = Vec3::new(3.0, crate::house::LOW, 14.3);
+    let mut pot = p.fresh(PotKind::Ground, at);
+    (pot.soil, pot.wet, pot.light, pot.plant) = (1.0, 0.8, 1.0, Some(Plant::new(Species::Tomato, age, 7)));
+    let id = pot.id;
+    p.pots.push(pot);
+    (p, id)
+}
+
+#[test]
+fn weeds_come_up_in_beds_and_are_pulled_in_a_small_game() {
+    let (mut p, id) = in_the_yard(1.0);
+    days(&mut p, 6.0);
+    assert!(plant(&p, id).weedy() && p.notices.list.iter().filter(|n| n.kind == Kind::Weeds).count() == 1);
+    // What grows in a pot in the house has none.
+    let (mut q, ids) = before(&[PotKind::Terracotta]);
+    grows(&mut q, ids[0], Species::Basil);
+    days(&mut q, 6.0);
+    assert!(plant(&q, ids[0]).weeds == 0.0);
+    p.games = true;
+    p.begin_weeds(id);
+    for _ in 0..4000 {
+        let Some(Chore { work: Work::Weed { sprouts, aim, .. }, .. }) = &p.chore else { break };
+        let goal = sprouts.iter().find(|s| s.weed && !s.out).map_or(*aim, |s| s.at);
+        let way = goal - *aim;
+        let w = if way.length() < 0.03 { Wish { using: true, ..Default::default() } } else { Wish { walk: Vec2::new(way.x, -way.y).normalize() * 0.5, ..Default::default() } };
+        go(&mut p, w, 1);
+    }
+    assert!(p.chore.is_none() && plant(&p, id).weeds == 0.0);
+    assert!(p.acts.iter().any(|a| matches!(a, Act::Weed { out: 6, .. })), "{:?}", p.acts);
+}
+
+/// Whoever pulls everything out has pulled out the wrong ones too.
+#[test]
+fn a_seedling_that_is_torn_out_counts_against_the_weeds() {
+    let mut chore = Chore::weed(9);
+    let Work::Weed { sprouts, .. } = &mut chore.work else { panic!() };
+    assert_eq!((sprouts.iter().filter(|s| s.weed).count(), sprouts.iter().filter(|s| !s.weed).count()), (WEEDS, SEEDLINGS));
+    sprouts.iter_mut().for_each(|s| s.out = true);
+    assert_eq!(chore.score(), (WEEDS - SEEDLINGS, WEEDS));
+}
+
+#[test]
+fn flowers_that_are_pollinated_bear_more() {
+    let (mut p, id) = in_the_yard(0.8);
+    let plain = p.pot(id).expect("it").picks();
+    p.games = true;
+    assert!(p.begin_pollen(id));
+    for _ in 0..6000 {
+        let Some(Chore { work, .. }) = &p.chore else { break };
+        let Work::Pollinate { order, touched, aim, .. } = work else { panic!() };
+        let way = order.get(*touched).map_or(Vec2::ZERO, |f| FLOWERS[*f] - *aim);
+        let w = if work.watches() { Wish::default() } else if way.length() < 0.05 { press() } else { Wish { walk: Vec2::new(way.x, -way.y).normalize() * 0.5, ..Default::default() } };
+        go(&mut p, w, 1);
+    }
+    assert!(p.chore.is_none() && plant(&p, id).pollen == 3, "{:?}", plant(&p, id).pollen);
+    assert_eq!(p.pot(id).expect("it").picks(), plain + 2);
+    assert!(!p.begin_pollen(id), "once is enough, until it was picked");
+    p.pots[0].plant.as_mut().expect("it").picked(0.3);
+    assert_eq!(plant(&p, id).pollen, 0);
+}
+
+/// Somebody who keeps the heat where it should be gets more for the same food than who lets it burn.
+#[test]
+fn a_good_cook_earns_more() {
+    use crate::house::fittings::Fitting;
+    let cooked = |well: bool| {
+        let (mut p, _) = before(&[]);
+        p.games = true;
+        p.on = vec![Fitting::Stove];
+        *p.stock.goods_of(Species::Tomato) = 5;
+        *p.stock.goods_of(Species::Rose) = 5;
+        let had = p.stock.money;
+        assert!(p.can_cook(Some(Thing::Fitting(Fitting::Stove))) && !p.can_cook(Some(Thing::Fitting(Fitting::WoodStove))));
+        p.begin_cooking(Fitting::Stove);
+        for _ in 0..1200 {
+            let Some(Chore { work: Work::Cook { heat, rises, good, .. }, .. }) = &p.chore else { break };
+            let using = !well || heat + rises * 0.25 < *good;
+            go(&mut p, Wish { using, ..Default::default() }, 1);
+        }
+        assert!(p.chore.is_none());
+        assert_eq!((*p.stock.goods_of(Species::Tomato), *p.stock.goods_of(Species::Rose)), (3, 5), "nobody eats roses");
+        p.stock.money - had
+    };
+    let (well, badly) = (cooked(true), cooked(false));
+    let raw = 2 * Species::Tomato.def().harvest_sells;
+    assert!(well > badly && badly >= raw, "{well} {badly} {raw}");
+}
+
+#[test]
+fn a_stove_that_is_turned_off_cooks_nothing() {
+    use crate::house::fittings::Fitting;
+    let (mut p, _) = before(&[]);
+    p.games = true;
+    p.on = vec![Fitting::Stove];
+    *p.stock.goods_of(Species::Tomato) = 1;
+    p.begin_cooking(Fitting::Stove);
+    p.on.clear();
+    go(&mut p, Wish::default(), 1);
+    assert!(p.chore.is_none() && *p.stock.goods_of(Species::Tomato) == 1);
+}
+
+#[test]
+fn weeds_and_pollen_are_kept_in_a_save() {
+    let Home { house, light } = home();
+    let (mut p, id) = in_the_yard(0.9);
+    let x = p.pots[0].plant.as_mut().expect("it");
+    (x.weeds, x.pollen) = (0.5, 2);
+    let back = Play::load(&p.save(), house, light).expect("a save");
+    let x = back.pots[0].plant.as_ref().expect("kept");
+    assert_eq!((x.weeds, x.pollen, x.species), (0.5, 2, plant(&p, id).species));
+}

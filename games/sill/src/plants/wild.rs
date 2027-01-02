@@ -513,7 +513,7 @@ impl Grower<'_> {
 
     // Grasses, and a sedge.
 
-    fn tufted(&mut self, g: Tufted) {
+    pub(super) fn tufted(&mut self, g: Tufted) {
         let (seed, w, tall) = (self.s.turn(), self.s.wilt, self.tall());
         for i in 0..g.many {
             let k = i as f32 / g.many as f32;

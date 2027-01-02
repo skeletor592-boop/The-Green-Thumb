@@ -51,6 +51,8 @@ struct Clips {
     till: Takes,
     /// Something came up that can wait, and something that cannot.
     notice: Takes,
+    chat: Takes,
+    sizzle: Takes,
     urgent: Takes,
     spray: Takes,
     sit: Takes,
@@ -235,6 +237,30 @@ fn chime(urgent: bool) -> Vec<f32> {
     let (first, second) = if urgent { (392.0, 392.0) } else { (587.3, 880.0) };
     knock(&mut out, 0.0, first, 0.42);
     knock(&mut out, 0.085, second, 0.46);
+    faded(out)
+}
+
+/// Something in a hot pan: a soft hiss with small cracks in it. Each goes over into the next.
+fn sizzle(seed: u32) -> Vec<f32> {
+    let mut out = blank(0.75);
+    let mut dice = Dice::new(seed);
+    let (mut low, mut crack) = (0.0_f32, 0.0_f32);
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let noise = dice.roll() * 2.0 - 1.0;
+        low += (noise - low) * 0.35;
+        crack = if dice.roll() > 0.9994 { 1.0 } else { crack * 0.985 };
+        // (Highest notes only: the lower ones are wind.)
+        *x = ((noise - low) * 0.16 + noise * crack * 0.3) * smooth(t / 0.15) * smooth((0.75 - t) / 0.3);
+    }
+    faded(out)
+}
+
+/// Something was written: one small drop of a sound, that goes up.
+fn blip() -> Vec<f32> {
+    let mut out = blank(0.3);
+    knock(&mut out, 0.0, 740.0, 0.3);
+    knock(&mut out, 0.045, 1108.7, 0.34);
     faded(out)
 }
 
@@ -473,6 +499,8 @@ fn make(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
         spray: Takes { all: vec![sources.add(wav(&puffs(31), 1)), sources.add(wav(&puffs(32), 1))], last: 0 },
         sit: Takes { all: vec![sources.add(wav(&creak(3), 1)), sources.add(wav(&creak(8), 1))], last: 0 },
         till: Takes { all: vec![sources.add(wav(&till(), 1))], last: 0 },
+        sizzle: Takes { all: (0..3).map(|i| sources.add(wav(&sizzle(40 + i), 1))).collect(), last: 0 },
+        chat: Takes { all: vec![sources.add(wav(&blip(), 1))], last: 0 },
         notice: Takes { all: vec![sources.add(wav(&chime(false), 1))], last: 0 },
         urgent: Takes { all: vec![sources.add(wav(&chime(true), 1))], last: 0 },
     };
@@ -547,6 +575,8 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, home: 
         let (takes, loud) = match heard {
             // (A parcel has a bell of its own.)
             Heard::Notice(kind) if kind == Kind::Parcel || !game.settings.notices.shows(kind) => continue,
+            Heard::Sizzle => (&mut clips.sizzle, 0.3),
+            Heard::Chat => (&mut clips.chat, 0.3),
             Heard::Notice(kind) => (if kind.urgent() { &mut clips.urgent } else { &mut clips.notice }, 0.32),
             Heard::Thud => (&mut clips.set_down, 0.40),
             Heard::Lift => (&mut clips.lift, 0.35),
@@ -642,7 +672,7 @@ mod tests {
 
     #[test]
     fn made_sounds_begin_and_end_in_silence_and_do_not_clip() {
-        for (name, s) in [("bell", bell()), ("chime", chime(false)), ("urgent", chime(true)), ("till", till()), ("tear", tear(5))] {
+        for (name, s) in [("bell", bell()), ("chime", chime(false)), ("urgent", chime(true)), ("blip", blip()), ("sizzle", sizzle(40)), ("till", till()), ("tear", tear(5))] {
             let most = s.iter().fold(0.0_f32, |m, x| m.max(x.abs()));
             assert!(most > 0.1 && most < 1.0, "{name}: {most}");
             assert!(s[0].abs() < 0.02 && s[s.len() - 1].abs() < 0.01, "{name}");

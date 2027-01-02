@@ -20,6 +20,7 @@ use crate::{
     shape::{Cut, Dice, Look, Shape, Stand, hex, smooth},
 };
 use glam::{Vec2, Vec3};
+use oz_engine::clash::{self, Piece};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// From floor to ceiling.
@@ -223,6 +224,12 @@ pub struct House {
     pub racks: Vec<(Vec3, Vec3)>,
     /// The paving in the yards.
     pub strips: Vec<Strip>,
+    /// What lies and stands on the ground of the yards, to see that none of it is in another.
+    pub laid: Vec<Piece>,
+    /// What goes around the yards: nothing is put on it.
+    pub fences: Vec<(Vec3, Vec3)>,
+    /// What one can sit down on out there.
+    pub seats: Vec<Seat>,
     /// While it is built: what its roof is covered with, and whether its walls are of logs.
     roofing: Roofing,
     logs: bool,
@@ -263,6 +270,17 @@ impl Strip {
             (w[0] + along * ((p - w[0]).dot(along) / along.length_squared().max(1e-6)).clamp(0.0, 1.0)).distance(p)
         }).fold(one, f32::min)
     }
+}
+
+/// Something to sit on, out in a yard.
+#[derive(Clone, Copy, Debug)]
+pub struct Seat {
+    /// What has to be looked at.
+    pub lo: Vec3,
+    pub hi: Vec3,
+    /// Where the feet of whoever sits there are, and which way they look.
+    pub at: Vec3,
+    pub yaw: f32,
 }
 
 /// Where a can is filled.
@@ -394,7 +412,7 @@ const fn v(x: f32, y: f32, z: f32) -> Vec3 {
 impl House {
     fn empty() -> Self {
         Self {
-            solids: Vec::new(), openings: Vec::new(), looks: Pile::new(), garden: Pile::new(), roof: Pile::new(), cabin: Piles::default(), flat: Piles::default(), city: City::default(), bulbs: Vec::new(), doorways: Vec::new(), taps: Vec::new(), sprinklers: Vec::new(), computers: Vec::new(), screens: Vec::new(), beds: Vec::new(), racks: Vec::new(), strips: Vec::new(),
+            solids: Vec::new(), openings: Vec::new(), looks: Pile::new(), garden: Pile::new(), roof: Pile::new(), cabin: Piles::default(), flat: Piles::default(), city: City::default(), bulbs: Vec::new(), doorways: Vec::new(), taps: Vec::new(), sprinklers: Vec::new(), computers: Vec::new(), screens: Vec::new(), beds: Vec::new(), racks: Vec::new(), strips: Vec::new(), laid: Vec::new(), fences: Vec::new(), seats: Vec::new(),
             roofing: Roofing { tiles: 0x8f5743, ridge: 0x8f5743, gable: (Look::Plaster, WALL), trim: TRIM }, logs: false,
         }
     }
@@ -469,10 +487,13 @@ impl House {
             (t.lo, t.hi, t.spout, t.stand) = (t.lo + by, t.hi + by, t.spout + by, t.stand + by);
             t.hose = t.hose.map(|post| post + by);
         }
-        for b in self.computers.iter_mut().chain(&mut self.beds).chain(&mut self.racks) {
+        for s in &mut self.seats {
+            (s.lo, s.hi, s.at) = (s.lo + by, s.hi + by, s.at + by);
+        }
+        for b in self.computers.iter_mut().chain(&mut self.beds).chain(&mut self.racks).chain(&mut self.fences) {
             *b = (b.0 + by, b.1 + by);
         }
-        for p in self.strips.iter_mut().flat_map(|s| &mut s.line) {
+        for p in self.strips.iter_mut().flat_map(|s| &mut s.line).chain(self.laid.iter_mut().flat_map(|p| &mut p.rim)) {
             *p += flat;
         }
     }
@@ -495,11 +516,39 @@ impl House {
         self.beds.append(&mut other.beds);
         self.racks.append(&mut other.racks);
         self.strips.append(&mut other.strips);
+        self.laid.append(&mut other.laid);
+        self.fences.append(&mut other.fences);
+        self.seats.append(&mut other.seats);
     }
 
     /// Whether a place is on the floor of the house, the deck or the porch.
     pub fn indoors(p: Vec3) -> bool {
         Site::at(p).floors().iter().any(|[w, n, e, s]| p.x >= *w && p.x <= *e && p.z >= *n && p.z <= *s)
+    }
+
+    /// Everything on the ground of the yards that is in something else, in words: there should be nothing. The beds
+    /// that come with the houses are looked at as well.
+    pub fn clashes(&self) -> Vec<String> {
+        /// Metres that are taken for touching.
+        const TOUCHES: f32 = 0.005;
+        let flat = |p: Vec3| Vec2::new(p.x, p.z);
+        let beds = Site::ALL.into_iter().flat_map(garden::beds).map(|(kind, at, turn)| {
+            let (lo, hi) = kind.hull(at, turn);
+            let (lo2, hi2) = (flat(lo), flat(hi));
+            if kind.is_round() { Piece::round("a round bed", (lo2 + hi2) * 0.5, (hi2.x - lo2.x) * 0.5, lo.y, hi.y) } else { Piece::slab("a bed", lo2, hi2, lo.y, hi.y) }
+        });
+        let all: Vec<Piece> = self.laid.iter().cloned().chain(beds).collect();
+        // (The rows of the path are one thing, and so is what they belong to.)
+        clash::report(&all, TOUCHES).into_iter().filter(|line| line.matches("the path").count() < 2).collect()
+    }
+
+    /// Whether something at a place would be on a fence, a hedge or the wall around a yard, or hang on it.
+    pub fn on_fence(&self, at: Vec3, hangs: bool, r: f32) -> bool {
+        let near = if hangs { r + 0.1 } else { 0.02 };
+        self.fences.iter().any(|(lo, hi)| {
+            let off = at - at.clamp(*lo, *hi);
+            off.x.abs().max(off.z.abs()) < near && at.y < hi.y + 0.1 && (hangs || at.y > hi.y - 0.1)
+        })
     }
 
     /// How high the ground is there, indoors and out.
@@ -1151,6 +1200,7 @@ impl House {
         self.put(v(at.x - 0.045, LOW, at.y - 0.045), v(at.x + 0.045, TOP, at.y + 0.045), WALNUT, Look::Wood, Is::Slight);
         self.put(stand - v(0.15, 0.07, 0.13), stand + v(0.15, 0.0, 0.13), 0x9d978c, Look::Stone, Is::Slight);
         let foot = v(at.x, TOP, at.y);
+        self.laid.push(Piece::slab("a spigot", Vec2::new(stand.x - 0.15, stand.z - 0.13), Vec2::new(stand.x + 0.15, stand.z + 0.13), LOW, TOP));
         self.tap(foot, spout, TOP + 0.1, 0.012);
         let half = v(0.16, 0.0, 0.2);
         self.taps.push(Tap { lo: stand.min(foot.with_y(LOW)) - half, hi: stand.max(foot) + half + Vec3::Y * 0.14, spout, stand, turn: if to.y > 0.0 { FRAC_PI_2 } else { -FRAC_PI_2 }, hose: Some(foot) });
@@ -1169,6 +1219,9 @@ impl House {
     fn settle_into(&mut self, yard: yard::Yard, porch: Room) {
         self.garden = yard.pile;
         self.strips = yard.strips;
+        self.laid.extend(yard.laid);
+        self.fences.extend(yard.fences);
+        self.seats.extend(yard.seats);
         for (lo, hi) in yard.solids {
             self.solid(lo, hi, 0x64853d, Is::Slight);
         }
@@ -1192,6 +1245,13 @@ mod tests {
         let up = cast(&h.solids, v(4.5, 1.6, 9.0), Vec3::Y, 5.0).expect("the ceiling");
         assert!((up.at.y - HIGH).abs() < 0.001 && up.normal == Vec3::NEG_Y);
         assert!(cast(&h.solids, v(4.0, 1.6, 9.0), Vec3::Z, 3.0).is_none(), "out through the open door");
+    }
+
+    #[test]
+    fn nothing_on_the_ground_lies_in_something_else() {
+        let h = &crate::testing::home().house;
+        assert!(h.laid.len() > 40 && h.seats.len() == 6);
+        assert_eq!(h.clashes(), Vec::<String>::new());
     }
 
     #[test]
