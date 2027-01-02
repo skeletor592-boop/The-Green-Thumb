@@ -11,8 +11,8 @@ use crate::{
 };
 use bevy::{prelude::*, render::view::ColorGrading};
 
-/// Metres from the eye.
-const FAR: f32 = 0.55;
+/// Metres from the eye: nearer than anybody can stand to a wall, for otherwise it stands in that.
+const FAR: f32 = 0.15;
 /// How high somebody is with a hat on, and how much of the picture's height that fills.
 const TALL: f32 = 1.84;
 const FILLS: f32 = 0.78;
@@ -82,8 +82,10 @@ pub fn mirror(
     }
     // (The eye gets used to dark places: there it needs less light.)
     /// Lumens that are right where the eye has nothing to get used to.
-    const LUMENS: f32 = 1300.0;
+    const LUMENS: f32 = 97.0;
     let lumens = LUMENS * 2f32.powf(-grade.global.exposure);
+    /// The lamp stood well when the figure was this far away: it has come nearer with it.
+    const NEARER: f32 = FAR / 0.55;
     for mut light in &mut lights {
         light.intensity = lumens;
     }
@@ -101,5 +103,5 @@ pub fn mirror(
         let part = commands.spawn((Transform::from_translation(which.at()).with_rotation(Quat::from_rotation_z(arm)), Visibility::Inherited, ChildOf(stand))).id();
         wear(&mut commands, &mut meshes, &kit, folk::piece(which, &wears), part, false);
     }
-    commands.spawn((Lit, PointLight { intensity: lumens, range: 1.6, color: Color::srgb(1.0, 0.94, 0.86), shadow_maps_enabled: false, ..default() }, Transform::from_xyz(0.05, 0.35, 0.05), ChildOf(root)));
+    commands.spawn((Lit, PointLight { intensity: lumens, range: 1.6 * NEARER, color: Color::srgb(1.0, 0.94, 0.86), shadow_maps_enabled: false, ..default() }, Transform::from_translation(Vec3::new(0.05, 0.35, 0.05) * NEARER), ChildOf(root)));
 }

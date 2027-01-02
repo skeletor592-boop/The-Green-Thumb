@@ -1,6 +1,6 @@
 //! Buying and selling on the computer, and the parcels that come of it.
 
-use super::{Act, Deed, Heard, List, Parcel, Play, REACH, Thing, Wish};
+use super::{Act, Deed, Heard, Light, List, Moved, Parcel, Play, Pot, REACH, Thing, Wish, rounded};
 use crate::{
     notices::Kind,
     house::{fittings::Fitting, House, Site, Solid, enters},
@@ -243,27 +243,75 @@ impl Play {
         site.rung() <= self.bought.rung()
     }
 
-    /// Sets out for the other house. It gets dark, and then one is there. False if it is not theirs.
+    /// Sets out for the other house, and everybody with them. It gets dark, and then one is there. False if it is not
+    /// theirs.
     pub fn travel(&mut self, to: Site) -> bool {
         if !self.owns(to) || to == self.site() || self.asleep() {
             return false;
         }
         self.trip = Some((to, 0.0));
         self.heard.push(Heard::Sit);
+        if self.guest {
+            self.acts.push(Act::Travel(to));
+        } else {
+            self.moved = Moved { number: self.moved.number + 1, to };
+        }
         true
     }
 
+    /// As the host: somebody at another seat has set out, so everybody does.
+    pub(super) fn all_travel(&mut self, to: Site) {
+        if self.owns(to) {
+            self.moves_too(Moved { number: self.moved.number + 1, to });
+        }
+    }
+
+    /// Goes along to another house, unless one has heard of that already or is there.
+    pub(crate) fn moves_too(&mut self, moved: Moved) {
+        if moved.number <= self.moved.number {
+            return;
+        }
+        self.moved = moved;
+        if self.trip.map_or(self.site(), |t| t.0) != moved.to {
+            self.trip = Some((moved.to, 0.0));
+            self.heard.push(Heard::Sit);
+        }
+    }
+
     /// Lets a little of the way go by. False if nobody is on it.
-    pub(super) fn go_on(&mut self, dt: f32) -> bool {
+    pub(super) fn go_on(&mut self, house: &House, light: &Light, dt: f32) -> bool {
         let Some((to, before)) = self.trip else { return false };
         // (Nobody opens their eyes before all is there.)
         let now = if self.settles && before >= TRIP * 0.5 { before } else { before + dt };
         self.trip = (now < TRIP).then_some((to, now));
         if before < TRIP * 0.5 && now >= TRIP * 0.5 {
+            // What one was at stays where it is. (In that order: a game for the remedies has the eye elsewhere.)
+            self.chore = None;
+            if let Some(was) = self.near.take() {
+                (self.lens, self.yaw, self.pitch) = was;
+            }
+            (self.sitting, self.sunk, self.renews) = (None, 0.0, None);
+            self.hand_back(house, light);
             self.arrive(to);
+            // Everybody has a place of their own behind the door.
+            let door = self.feet;
+            if let Some(at) = (self.seat as usize).checked_sub(1).and_then(|i| self.free_around(door, house).get(i).copied()) {
+                self.feet = at;
+            }
             self.tell(to.name());
         }
         true
+    }
+
+    /// Whatever is carried goes back to where it was taken from.
+    fn hand_back(&mut self, house: &House, light: &Light) {
+        if self.has_dug() {
+            return self.back_into_the_earth(house, light);
+        }
+        let Some(c) = self.carried.take() else { return };
+        let at = self.home_for(c.pot.kind, c.from, house);
+        self.acts.push(Act::Down { id: c.pot.id, at: rounded(at), turn: c.pot.turn });
+        self.stand(Pot { at, ..c.pot }, house, light);
     }
 
     /// Stands behind the front door of a house.

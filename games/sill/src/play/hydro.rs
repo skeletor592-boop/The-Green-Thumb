@@ -1,7 +1,7 @@
 //! Plants without soil: hydroponic systems, the net cups in them, and the tank that feeds them.
 
 use super::{Act, FRESH_EARTH, Ghost, Heard, Item, Play, Plant, Pours, Wish, rounded};
-use crate::{house::{House, called}, light::Light, notices::Kind, plants::{PotKind, Species}, shelves::{Family, Shelf}};
+use crate::{house::{House, called}, light::Light, notices::{Kind, News}, plants::{PotKind, Species}, shelves::{Family, Shelf}};
 use glam::Vec3;
 
 /// How many times faster than in soil they grow: water and food are always there.
@@ -124,12 +124,15 @@ impl Play {
             s.tank = (before - litres / d.tank - EVAPORATES * days).max(0.0);
             // (With nothing in it nobody has to hurry.)
             if *litres > 0.0 && before >= LOW_TANK && s.tank < LOW_TANK {
-                told.push(format!("THE {} IN THE {} NEEDS WATER: ITS TANK IS NEARLY EMPTY", d.name, called(s.at)));
+                // (What is pointed out is one of the plants in it.)
+                let sites: Vec<Vec3> = s.sites().collect();
+                let plant = self.pots.iter().filter(|p| sites.iter().any(|at| at.distance(p.at) < SAME)).find_map(|p| Some(p.plant.as_ref()?.seed));
+                told.push(News { about: plant, ..News::of(Kind::Thirst, format!("THE {} IN THE {} NEEDS WATER: ITS TANK IS NEARLY EMPTY", d.name, called(s.at))) });
             }
         }
-        for text in told {
-            self.speed = 0;
-            self.note(Kind::Thirst, text);
+        for news in told {
+            self.slow_down();
+            self.announce(news);
         }
     }
 }

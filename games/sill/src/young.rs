@@ -204,17 +204,31 @@ pub enum Gear {
     Shovel,
     /// Takes cuttings, and trims what is overgrown.
     Shears,
+    /// Nothing: what is in the hand is put away. It is among the tools so that it can lie in a box like them.
+    Hands,
+    /// Takes the weeds out of a bed.
+    Rake,
 }
 
 impl Gear {
+    /// Radians that what goes into the earth is tipped forward in the hand: level, and a little towards the ground.
+    pub const POINTS: f32 = -(std::f32::consts::FRAC_PI_2 + 0.22);
+
+    /// Whether it goes into the earth, and so is held with its point away from whoever has it.
+    pub fn digs(self) -> bool {
+        matches!(self, Gear::Shovel | Gear::Rake)
+    }
+
     /// (Their order goes over the wire. New ones go last.)
-    pub const ALL: [Gear; 2] = [Gear::Shovel, Gear::Shears];
+    pub const ALL: [Gear; 4] = [Gear::Shovel, Gear::Shears, Gear::Hands, Gear::Rake];
 
     /// What a save calls it. Never change one.
     pub fn id(self) -> &'static str {
         match self {
             Gear::Shovel => "shovel",
             Gear::Shears => "shears",
+            Gear::Hands => "hands",
+            Gear::Rake => "rake",
         }
     }
 
@@ -222,6 +236,8 @@ impl Gear {
         match self {
             Gear::Shovel => "HAND SHOVEL",
             Gear::Shears => "SHEARS",
+            Gear::Hands => "HANDS",
+            Gear::Rake => "RAKE",
         }
     }
 
@@ -230,6 +246,8 @@ impl Gear {
         match self {
             Gear::Shovel => "DIGS UP A PLANT WITH ITS ROOTS, TO MOVE IT TO ANOTHER POT OR BED",
             Gear::Shears => "TAKES CUTTINGS, AND TRIMS WHAT IS OVERGROWN",
+            Gear::Hands => "MOVE POTS AND SHELVES, HARVEST, AND OPEN THINGS",
+            Gear::Rake => "TAKES THE WEEDS OUT OF FLOWER BEDS",
         }
     }
 }

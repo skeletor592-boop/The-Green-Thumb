@@ -1,5 +1,7 @@
-//! The intro: a short film of the game itself, played in the cabin by the game's own rules of
-//! what is drawn. A pot is set out, filled, sown and watered, and the plant comes up.
+//! The intro and the cut scenes of the story (`film/tales.rs`). The intro is a short film of the game itself, played
+//! in the cabin by the game's own rules of what is drawn. A pot is set out, filled, sown and watered, and the plant comes up.
+
+mod tales;
 
 use crate::{
     house::{CABIN, House},
@@ -77,8 +79,15 @@ pub struct Film {
     /// Seconds since it began.
     at: f32,
     pot: u32,
+    /// The chapter of the story that it tells, if it is not the intro.
+    pub tells: Option<usize>,
     /// The player's own house, which waits meanwhile.
     pub kept: Play,
+}
+
+/// How dark it is that far after one cut and before the next.
+fn smooth_cut(opens: f32, closes: f32) -> f32 {
+    1.0 - smooth(opens.min(closes))
 }
 
 /// How far `t` is between two moments, 0 to 1.
@@ -91,6 +100,26 @@ impl Film {
         SHOTS[SHOTS.len() - 1].ends
     }
 
+    /// The scene before a letter, and the houses it plays in.
+    pub fn tell(tale: usize, kept: Play, house: &House, light: &Light) -> (Self, Play) {
+        let mut film = Self { at: -DARK, pot: 0, tells: Some(tale), kept };
+        let mut stage = tales::stage(tale, house, light);
+        film.advance(&mut stage, house, light, 0.0);
+        (film, stage)
+    }
+
+    /// Whether a key may end it. (A scene begins in the middle of a game, where keys are pressed all the time.)
+    pub fn can_be_skipped(&self) -> bool {
+        self.tells.is_none() || self.at > 0.0
+    }
+
+    /// How loud its tune is, 0 to 1: it goes out with the last picture.
+    pub fn loud(&self) -> f32 {
+        const FADES: f32 = 1.6;
+        let length = self.tells.map_or(Self::length(), tales::length);
+        part(self.at, [length, length - FADES])
+    }
+
     /// The film, and the house it plays in, to be shown in place of `kept`.
     pub fn begin(kept: Play, house: &House, light: &Light) -> (Self, Play) {
         let mut stage = Play::new(house, light);
@@ -100,7 +129,7 @@ impl Film {
             (pot.soil, pot.wet, pot.plant) = (1.0, 0.7, Some(Plant::new(species, 1.0, 11 + i as u32 * 5)));
             stage.stand(pot, house, light);
         }
-        let mut film = Self { at: -DARK, pot: 0, kept };
+        let mut film = Self { at: -DARK, pot: 0, tells: None, kept };
         film.advance(&mut stage, house, light, 0.0);
         (film, stage)
     }
@@ -113,22 +142,29 @@ impl Film {
 
     /// What is written under the picture.
     pub fn says(&self) -> &'static str {
-        SHOTS[self.shot().0].says
+        self.tells.map_or_else(|| SHOTS[self.shot().0].says, |tale| tales::says(tale, self.at))
     }
 
-    /// Whether the name of the game stands over the picture.
-    pub fn title(&self) -> bool {
-        self.at > 0.6 && self.at < SHOTS[0].ends - 0.4
+    /// What stands over the picture at the beginning: the name of the game, or of the chapter.
+    pub fn title(&self) -> &'static str {
+        match self.tells {
+            Some(tale) => tales::title(tale, self.at),
+            None if self.at > 0.6 && self.at < SHOTS[0].ends - 0.4 => crate::game::NAME_OF_GAME,
+            None => "",
+        }
     }
 
     /// How dark the picture is, 0 to 1: at every cut, and at both ends.
     pub fn dark(&self) -> f32 {
+        if let Some(tale) = self.tells {
+            return tales::dark(tale, self.at);
+        }
         let (i, _) = self.shot();
         let from = if i == 0 { 0.0 } else { SHOTS[i - 1].ends };
         let (since, left) = (self.at - from, SHOTS[i].ends - self.at);
         let opens = if GOES_ON.contains(&i) { 1.0 } else { since / if i == 0 { CUT * 3.0 } else { CUT } };
         let closes = if GOES_ON.contains(&(i + 1)) { 1.0 } else { left / CUT };
-        1.0 - smooth(opens.min(closes))
+        smooth_cut(opens, closes)
     }
 
     /// Goes on to a moment of it, to look at that.
@@ -142,6 +178,10 @@ impl Film {
         let before = self.at;
         self.at += dt;
         let t = self.at;
+        if let Some(tale) = self.tells {
+            tales::show(tale, t, stage, self.kept.outfit, house);
+            return t < tales::length(tale);
+        }
         let now = |moment: f32| before < moment && t >= moment;
         stage.heard.clear();
         (stage.pours, stage.ghost, stage.aim, stage.tool) = (Pours::Nothing, None, Some(self.pot).filter(|id| *id != 0), Tool::Hands);

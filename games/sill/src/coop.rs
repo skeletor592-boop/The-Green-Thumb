@@ -7,8 +7,8 @@ use crate::{
     house::{fittings::Fitting, House, Room, Site},
     light::Light,
     plants::{PotKind, Species},
-    notices::Kind,
-    play::{Mode, Night, Body, Play, Plant, Pot, Pours, Water},
+    notices::News,
+    play::{Mode, Moved, Night, Body, Play, Plant, Pot, Pours, Water},
     shelves::Shelf,
     stock::{List, Parcel, Stock},
 };
@@ -22,7 +22,7 @@ mod wire;
 pub use wire::rounded;
 
 /// Both sides must speak the same. Raise it whenever a message changes.
-pub const VERSION: u16 = 17;
+pub const VERSION: u16 = 19;
 /// With the host.
 pub const MOST_PEOPLE: usize = 4;
 /// Letters of a name.
@@ -68,6 +68,8 @@ pub enum Act {
     /// The plant in a pot.
     Sell { id: u32 },
     /// The house with the garden.
+    /// To another house that is theirs, and everybody with them.
+    Travel(Site),
     BuyHome(Site),
     /// Sprinklers for a house, and whether they are on.
     BuySprinklers(Site),
@@ -105,7 +107,7 @@ impl Act {
 
     /// Whether it takes something out of the storage room or puts something in.
     fn trades(&self) -> bool {
-        !matches!(self, Act::Water { .. } | Act::Prune { .. } | Act::Weed { .. } | Act::Pollinate { .. } | Act::Lift { .. } | Act::Down { .. } | Act::Lamp(..) | Act::Fitting(..) | Act::RestorePlant(..) | Act::Dig { .. } | Act::PlantIn { .. } | Act::PlantOut { .. } | Act::PutBack { .. })
+        !matches!(self, Act::Water { .. } | Act::Prune { .. } | Act::Weed { .. } | Act::Pollinate { .. } | Act::Lift { .. } | Act::Down { .. } | Act::Lamp(..) | Act::Fitting(..) | Act::RestorePlant(..) | Act::Dig { .. } | Act::PlantIn { .. } | Act::PlantOut { .. } | Act::PutBack { .. } | Act::Travel(_))
     }
 }
 
@@ -160,6 +162,8 @@ pub struct World {
     pub people: Vec<Person>,
     /// While everybody sleeps.
     pub night: Option<Night>,
+    /// The last house that everybody went to together.
+    pub moved: Moved,
 }
 
 /// What a guest says.
@@ -171,6 +175,8 @@ pub enum Says {
     Acts { seq: u32, acts: Vec<Act> },
     /// Something they wrote to everybody.
     Chat(String),
+    /// They point at something.
+    Ping(Vec3),
 }
 
 /// And what they hear.
@@ -182,9 +188,11 @@ pub enum Hears {
     /// Only the people and what they are at, which is said much more often: they move.
     People(Vec<Person>, Busy),
     /// Something happened in the house.
-    News(Kind, String),
+    News(News),
     /// Somebody wrote something: where they sit, their name, and what.
     Chat { seat: u8, name: String, text: String },
+    /// Somebody points at something.
+    Ping { seat: u8, at: Vec3 },
 }
 
 /// A name that can be written with our letters.
@@ -268,8 +276,8 @@ impl Hosting {
     pub fn hear(&mut self, seat: u8, says: Says, play: &mut Play, house: &House, light: &Light) {
         let Some(guest) = self.guests.iter_mut().find(|g| g.seat == seat) else { return };
         match says {
-            // (`net.rs` passes on what is written.)
-            Says::Hello { .. } | Says::Chat(_) => {}
+            // (`net.rs` passes on what is written and pointed at.)
+            Says::Hello { .. } | Says::Chat(_) | Says::Ping(_) => {}
             Says::Body(body) => guest.body = Some(body),
             Says::Acts { seq, acts } => {
                 guest.ack = seq;
@@ -355,6 +363,7 @@ impl Hosting {
             stock: play.stock.clone(),
             people: self.people(own_name, play),
             night: play.night,
+            moved: play.moved,
         }
     }
 }
@@ -384,7 +393,10 @@ impl Visiting {
     pub fn enter(seat: u8, world: World, house: &House, light: &Light) -> (Self, Play) {
         let mut play = Play::bare();
         // To whichever house the host is in.
-        play.arrive(world.people.iter().find(|p| p.seat == 0).map_or(Site::Cabin, |p| Site::at(p.body.feet)));
+        // (Or is on the way to.)
+        let with_host = world.people.iter().find(|p| p.seat == 0).map_or(Site::Cabin, |p| Site::at(p.body.feet));
+        play.moved = world.moved;
+        play.arrive(if world.moved.number > 0 && world.night.is_none() { world.moved.to } else { with_host });
         play.visit(seat);
         let mut me = Self { seat, seq: 0, waiting: Vec::new(), said: Vec::new(), heard: None, acked: 0, later: HashMap::new(), touched: HashMap::new(), lamps_touched: 0, parcels_touched: 0, stock_touched: 0, carried: 0 };
         play.time = world.time;
@@ -402,6 +414,7 @@ impl Visiting {
             self.seat = seat;
         }
         // (The host counts anew if it is another evening.)
+        play.moved = Moved::default();
         self.said.clear();
         self.later.clear();
         (self.heard, self.acked) = (None, 0);
@@ -612,6 +625,7 @@ impl Visiting {
         if (play.time - world.time).abs() > OFF * crate::play::SPEEDS[play.speed.min(2)] {
             play.time = world.time;
         }
+        play.moves_too(world.moved);
         if let Some(night) = world.night {
             play.sleeps_too(night);
         }

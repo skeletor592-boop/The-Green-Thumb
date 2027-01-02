@@ -1,10 +1,9 @@
-//! What is left out of the bag: only seeds for the shade, only large pots, only what there is any of. The bag
-//! (`crate::bag`) asks it about each thing, and `face/bag.rs` draws it.
+//! What is left out of the bag: only seeds for the shade, only large pots. The bag (`crate::bag`) asks it about
+//! each thing, and `face/bag.rs` draws it.
 
 use crate::{
     books::Goods,
     plants::{Chapter, PotKind},
-    play::Play,
     stock::Item,
 };
 use oz_input::nav::UiNav;
@@ -12,7 +11,6 @@ use oz_input::nav::UiNav;
 /// What things are told apart by. Each is a row of the panel.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Trait {
-    Have,
     /// What sort of plant it is.
     Kind,
     Light,
@@ -23,16 +21,15 @@ pub enum Trait {
 }
 
 impl Trait {
-    pub const ALL: [Trait; 6] = [Trait::Have, Trait::Kind, Trait::Light, Trait::Water, Trait::Place, Trait::Size];
+    pub const ALL: [Trait; 5] = [Trait::Kind, Trait::Light, Trait::Water, Trait::Place, Trait::Size];
 
     pub fn name(self) -> &'static str {
-        ["SHOW", "TYPE", "LIGHT", "WATER", "WHERE IT GOES", "SIZE"][self as usize]
+        ["TYPE", "LIGHT", "WATER", "WHERE IT GOES", "SIZE"][self as usize]
     }
 
     /// What can be chosen. The first lets everything through.
     pub fn values(self) -> Vec<&'static str> {
         match self {
-            Trait::Have => vec!["ALL", "ONLY WHAT I HAVE"],
             Trait::Kind => std::iter::once("ANY").chain(Chapter::ALL.map(Chapter::name)).collect(),
             Trait::Light => vec!["ANY", "SHADE", "SOME SUN", "FULL SUN"],
             Trait::Water => vec!["ANY", "LITTLE", "SOME", "LOTS"],
@@ -42,17 +39,15 @@ impl Trait {
     }
 
     /// Whether it makes sense for what is on a page. (Nothing stands for the page with everything.)
-    pub fn suits(self, goods: Option<Goods>, searched: bool) -> bool {
+    pub fn suits(self, goods: Option<Goods>) -> bool {
         match self {
-            // (On that page there is only what one has anyhow, unless something is looked for.)
-            Trait::Have => goods.is_some() || searched,
             Trait::Kind | Trait::Light | Trait::Water => goods.is_none_or(|g| matches!(g, Goods::Seeds | Goods::Cuttings)),
             Trait::Place | Trait::Size => goods == Some(Goods::Pots),
         }
     }
 
     /// Which of the values a thing has. None if this says nothing about such a thing.
-    fn of(self, item: Item, p: &Play) -> Option<usize> {
+    fn of(self, item: Item) -> Option<usize> {
         /// The least light that is no shade any more, and that is full sun.
         const SOME_SUN: f32 = 0.35;
         const FULL_SUN: f32 = 0.6;
@@ -69,7 +64,6 @@ impl Trait {
         };
         let pot: Option<PotKind> = if let Item::Pot(k) = item { Some(k) } else { None };
         match self {
-            Trait::Have => Some((p.stock.count(item) > 0) as usize),
             Trait::Kind => plant.and_then(|s| Chapter::ALL.iter().position(|c| *c == s.entry().chapter)).map(|i| i + 1),
             Trait::Light => plant.map(|s| step(s.def().light.0, SOME_SUN, FULL_SUN)),
             Trait::Water => plant.map(|s| step(s.def().drinks, SOME, LOTS)),
@@ -94,12 +88,12 @@ impl Sieve {
     }
 
     /// How many traits of what is on a page something is asked of.
-    pub fn many(&self, goods: Option<Goods>, searched: bool) -> usize {
-        Trait::ALL.into_iter().filter(|t| t.suits(goods, searched) && self.value(*t) > 0).count()
+    pub fn many(&self, goods: Option<Goods>) -> usize {
+        Trait::ALL.into_iter().filter(|t| t.suits(goods) && self.value(*t) > 0).count()
     }
 
-    pub fn lets(&self, item: Item, p: &Play, goods: Option<Goods>, searched: bool) -> bool {
-        Trait::ALL.into_iter().filter(|t| t.suits(goods, searched) && self.value(*t) > 0).all(|t| t.of(item, p) == Some(self.value(t)))
+    pub fn lets(&self, item: Item, goods: Option<Goods>) -> bool {
+        Trait::ALL.into_iter().filter(|t| t.suits(goods) && self.value(*t) > 0).all(|t| t.of(item) == Some(self.value(t)))
     }
 
     /// One frame of keys in the open panel: up and down the rows, left and right through what can be chosen. Gives
@@ -118,6 +112,7 @@ impl Sieve {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::play::Play;
     use crate::{bag::{Bag, TABS}, stock::Stock};
 
     #[test]
@@ -140,10 +135,6 @@ mod tests {
         // What is asked of pots says nothing about seeds.
         bag.go(TABS.iter().position(|t| *t == Some(Goods::Seeds)).expect("it"));
         assert!(bag.sieve.value(Trait::Size) > 0 && bag.things(&p).len() == all && bag.sieved() == 0);
-        // Only what there is.
-        p.stock = Stock::starter();
-        bag.sieve.press(Trait::Have, 1);
-        assert!(bag.things(&p).len() == bag.ready(&p) && bag.sieved() == 1);
         // Two at once; and when nothing is left that is said.
         bag.sieve.press(Trait::Kind, 1 + Chapter::ALL.iter().position(|c| *c == Chapter::Succulents).expect("it"));
         bag.sieve.press(Trait::Water, 3);
@@ -162,12 +153,12 @@ mod tests {
         let press = |f: fn(&mut UiNav)| { let mut nav = UiNav::default(); f(&mut nav); nav };
         bag.turn(&press(|n| n.down = true), &p);
         assert_eq!(bag.sifts, Some(1));
+        bag.turn(&press(|n| n.up = true), &p);
         bag.turn(&press(|n| n.right = true), &p);
         assert_eq!((bag.sieve.value(Trait::Kind), bag.at), (1, 0));
         bag.turn(&press(|n| n.left = true), &p);
         bag.turn(&press(|n| n.left = true), &p);
         assert_eq!(bag.sieve.value(Trait::Kind), Chapter::ALL.len());
-        bag.turn(&press(|n| n.up = true), &p);
         bag.turn(&press(|n| n.up = true), &p);
         assert_eq!(bag.sifts, Some(bag.sifts_by().len() - 1), "round again");
         // Back closes the panel and not the bag.

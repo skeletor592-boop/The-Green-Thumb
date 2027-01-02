@@ -6,10 +6,10 @@ use crate::{
     ails::{self, Ail, Cure, Guard, Sick},
     foods::{Fed, Food, MOST_DAYS},
     house::{fittings::Fitting, Room, Site},
-    notices::Kind,
+    notices::{Kind, News},
     outfit::{Outfit, Part},
     plants::{PotKind, Species},
-    play::{Mode, Night, Tally, BRIMFUL, Body, Deed, Plant, Pot, Pours, Sprinklers, Tool, Water},
+    play::{Mode, Moved, Night, Tally, BRIMFUL, Body, Deed, Plant, Pot, Pours, Sprinklers, Tool, Water},
     shelves::{Shelf, ShelfKind},
     soils::{Earth, Mix, SOILS},
     stock::{CLEARED, DOORSTEP_HOLDS, Item, List, Parcel, Stock},
@@ -153,6 +153,7 @@ impl Pen {
         for p in &w.parcels {
             self.parcel(p);
         }
+        self.u32(w.moved.number).u8(place(&Site::ALL, &w.moved.to));
         self.stock(&w.stock).people(&w.people).u8(w.night.is_some() as u8);
         if let Some(n) = &w.night {
             self.u32(n.number).u8(n.who).at(n.at).f32(n.gone).u8(n.tally.is_some() as u8);
@@ -319,10 +320,11 @@ impl Reader<'_> {
         let pots = (0..self.u32()?).map(|_| self.pot()).collect::<Option<_>>()?;
         let shelves = (0..self.u32()?).map(|_| self.shelf()).collect::<Option<_>>()?;
         let parcels = (0..self.u8()?).map(|_| self.parcel()).collect::<Option<_>>()?;
+        let moved = Moved { number: self.u32()?, to: self.one(&Site::ALL)? };
         let stock = self.stock()?;
         let people = self.people()?;
         let night = if self.yes()? { Some(self.night()?) } else { None };
-        Some(World { number, ack, time, speed, lamps, on, mode, tale, bought, water, harvests, pots, shelves, parcels, stock, people, night })
+        Some(World { number, ack, time, speed, lamps, on, mode, tale, bought, water, harvests, pots, shelves, parcels, stock, people, night, moved })
     }
     fn night(&mut self) -> Option<Night> {
         let (number, who, at, gone) = (self.u32()?, self.u8()?, self.at()?, self.f32()?.max(0.0));
@@ -370,6 +372,7 @@ impl Reader<'_> {
             18 => Act::Treat { id: self.u32()?, cure: self.one(&Cure::ALL)?, well: self.share(1.0)? },
             19 => Act::Prune { id: self.u32()? },
             20 => Act::BuyHome(self.one(&Site::ALL)?),
+            37 => Act::Travel(self.one(&Site::ALL)?),
             21 => Act::BuySprinklers(self.one(&Site::ALL)?),
             22 => Act::Sprinklers(self.one(&Site::ALL)?, self.yes()?),
             23 => Act::Root { id: self.u32()?, at: self.at()? },
@@ -397,6 +400,7 @@ impl Says {
             Says::Hello { version, name, token } => p.u8(0).u16(*version).text(name).u32(*token as u32).u32((*token >> 32) as u32),
             Says::Body(body) => p.u8(1).body(body),
             Says::Chat(text) => p.u8(3).text(text),
+            Says::Ping(at) => p.u8(4).at(*at),
             Says::Acts { seq, acts } => {
                 p.u8(2).u32(*seq).u16(acts.len() as u16);
                 for act in acts {
@@ -441,6 +445,7 @@ impl Says {
                         Act::PutBack { id, home } => p.u8(33).u32(*id).u32(*home),
                         Act::Prune { id } => p.u8(19).u32(*id),
                         Act::BuyHome(site) => p.u8(20).u8(place(&Site::ALL, site)),
+                        Act::Travel(site) => p.u8(37).u8(place(&Site::ALL, site)),
                         Act::BuySprinklers(site) => p.u8(21).u8(place(&Site::ALL, site)),
                         Act::Sprinklers(site, on) => p.u8(22).u8(place(&Site::ALL, site)).u8(*on as u8),
                         Act::SellGoods(species) => p.u8(16).u8(place(&Species::ALL, species)),
@@ -461,6 +466,7 @@ impl Says {
             1 => Says::Body(r.body()?),
             2 => Says::Acts { seq: r.u32()?, acts: (0..r.u16()?).map(|_| r.act()).collect::<Option<_>>()? },
             3 => Says::Chat(r.text()?),
+            4 => Says::Ping(r.at()?),
             _ => return None,
         })
     }
@@ -473,8 +479,9 @@ impl Hears {
             Hears::Welcome { seat, host, world } => p.u8(0).u8(*seat).text(host).world(world),
             Hears::No(why) => p.u8(1).text(why),
             Hears::World(world) => p.u8(2).world(world),
-            Hears::News(kind, news) => p.u8(3).u8(place(&Kind::ALL, kind)).text(news),
+            Hears::News(News { kind, text, about }) => p.u8(3).u8(place(&Kind::ALL, kind)).text(text).u8(about.is_some() as u8).u32(about.unwrap_or(0)),
             Hears::Chat { seat, name, text } => p.u8(5).u8(*seat).text(name).text(text),
+            Hears::Ping { seat, at } => p.u8(6).u8(*seat).at(*at),
             Hears::People(people, busy) => p.u8(4).people(people).busy(busy),
         };
         p.0
@@ -486,9 +493,13 @@ impl Hears {
             0 => Hears::Welcome { seat: r.u8()?, host: r.text()?, world: r.world()? },
             1 => Hears::No(r.text()?),
             2 => Hears::World(r.world()?),
-            3 => Hears::News(r.one(&Kind::ALL)?, r.text()?),
+            3 => {
+                let (kind, text, has, plant) = (r.one(&Kind::ALL)?, r.text()?, r.yes()?, r.u32()?);
+                Hears::News(News { kind, text, about: has.then_some(plant) })
+            }
             4 => Hears::People(r.people()?, r.busy()?),
             5 => Hears::Chat { seat: r.u8()?, name: r.text()?, text: r.text()? },
+            6 => Hears::Ping { seat: r.u8()?, at: r.at()? },
             _ => return None,
         })
     }

@@ -477,9 +477,10 @@ fn a_pot_takes_one_package_at_a_time_and_is_kept_with_it() {
     assert_eq!(*p.stock.goods_of(Species::Tomato), 2);
     // None left, nothing sown: both are said, and nothing is used.
     (p.pots[0].fed, p.stock.foods) = (None, [0; Food::ALL.len()]);
-    go(&mut p, HOLD, 1);
-    assert!(p.pots[0].fed.is_none() && p.hint.contains("ORDER"), "{}", p.hint);
+    go(&mut p, Wish::default(), 1);
+    assert!(p.pots[0].fed.is_none() && p.tool == Tool::Hands && !p.bar.boxes.contains(&Some(Item::Food(Food::Bloom))), "the last of it is gone, and so is its box");
     p.stock.add(Item::Food(Food::Bloom), 1);
+    p.take(Pick { tool: Tool::Food, kind: Some(Food::Bloom as usize) });
     p.pots[0].plant = None;
     go(&mut p, HOLD, 1);
     assert_eq!((p.pots[0].fed, p.stock.count(Item::Food(Food::Bloom))), (None, 1));
@@ -1355,15 +1356,23 @@ fn a_pot_that_is_too_wet_gets_fresh_soil() {
     let earth = Earth::ALL.iter().position(|e| *e == Earth::Compost);
     let hands = |p: &mut Play| {
         p.take(Pick { tool: Tool::Soil, kind: earth });
-        for _ in 0..2 {
-            p.step(&Wish::default(), h, l, 0.05);
-            p.step(&HOLD, h, l, 0.05);
+        p.step(&HOLD, h, l, 0.05);
+        for _ in 0..59 {
+            p.step(&Wish { used: false, ..HOLD }, h, l, 0.05);
         }
+        p.step(&Wish::default(), h, l, 0.05);
     };
+    *p.stock.litres_of(Earth::Compost) = 0.1;
     hands(&mut p);
     assert!(p.pot(id).is_some_and(Pot::soggy) && p.hint.contains("TAKES"), "{}", p.hint);
     *p.stock.litres_of(Earth::Compost) = 10.0;
     let needs = p.pot(id).map_or(0.0, Pot::renews);
+    // It takes a while: whoever lets go too soon begins again.
+    for hold in [true, false] {
+        p.take(Pick { tool: Tool::Soil, kind: earth });
+        p.step(&Wish { using: hold, used: hold, ..Default::default() }, h, l, 0.3);
+    }
+    assert!(p.pot(id).is_some_and(Pot::soggy) && (p.stock.litres(Earth::Compost) - 10.0).abs() < 1e-3);
     hands(&mut p);
     let pot = p.pot(id).expect("it");
     assert!(!pot.soggy() && (DRY..SWAMP).contains(&pot.wet) && pot.mix == crate::soils::Mix::of(Earth::Compost, 0.0), "{} {}", pot.wet, p.hint);

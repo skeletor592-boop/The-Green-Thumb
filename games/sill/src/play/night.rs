@@ -176,9 +176,9 @@ impl Play {
         self.count();
     }
 
-    /// Stands near whoever went to bed, looking at them: every seat in a place of its own.
-    fn gets_up_beside(&mut self, night: &Night, house: &House) {
-        /// Whoever gets up stands that far from the bed's sleeper, or a little further where it is narrow.
+    /// Places to stand beside another, each with nothing in it and nothing between, and apart from one another.
+    pub(super) fn free_around(&self, middle: Vec3, house: &House) -> Vec<Vec3> {
+        /// How far from it, or a little further where it is narrow.
         const AWAY: [f32; 3] = [0.7, 1.1, 1.5];
         const WAYS: usize = 8;
         /// At the height of the belt nothing may be between them, such as a wall.
@@ -186,18 +186,24 @@ impl Play {
         let free = |at: Vec3| {
             let flat = Vec2::new(at.x, at.z);
             let clear = self.solids(house).filter(|s| s.hi.y > at.y + STEP && s.lo.y < at.y + HEAD).all(|s| push_out(flat, BODY, s.lo, s.hi).is_none());
-            let way = at - night.at;
-            clear && self.cast(house, night.at + Vec3::Y * BELT, way.normalize_or(Vec3::X), way.length()).is_none()
+            let way = at - middle;
+            clear && self.cast(house, middle + Vec3::Y * BELT, way.normalize_or(Vec3::X), way.length()).is_none()
         };
-        let around = AWAY.iter().flat_map(|far| (0..WAYS).map(move |i| (far, i as f32 / WAYS as f32 * std::f32::consts::TAU))).map(|(far, a)| night.at + Vec3::new(a.sin(), 0.0, a.cos()) * *far);
-        // (Counted without the sleeper, and all count the same.)
-        let turn = if self.seat < night.who { self.seat } else { self.seat - 1 } as usize;
+        let around = AWAY.iter().flat_map(|far| (0..WAYS).map(move |i| (far, i as f32 / WAYS as f32 * std::f32::consts::TAU))).map(|(far, a)| middle + Vec3::new(a.sin(), 0.0, a.cos()) * *far);
         let mut places: Vec<Vec3> = Vec::new();
         for at in around.filter(|at| free(*at)) {
             if places.iter().all(|p| p.distance(at) > BODY * 2.0) {
                 places.push(at);
             }
         }
+        places
+    }
+
+    /// Stands near whoever went to bed, looking at them: every seat in a place of its own.
+    fn gets_up_beside(&mut self, night: &Night, house: &House) {
+        // (Counted without the sleeper, and all count the same.)
+        let turn = if self.seat < night.who { self.seat } else { self.seat - 1 } as usize;
+        let places = self.free_around(night.at, house);
         self.feet = places.get(turn).or(places.last()).copied().unwrap_or(night.at);
         let to = night.at - self.feet;
         (self.yaw, self.pitch, self.going, self.crouched) = ((-to.x).atan2(-to.z).rem_euclid(std::f32::consts::TAU), -0.1, Vec2::ZERO, 0.0);

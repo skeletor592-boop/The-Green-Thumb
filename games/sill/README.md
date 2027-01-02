@@ -29,7 +29,8 @@ cargo run --release -p sill
 | In the bag: the same | click on the buttons, or R | LT |
 | Jump | Space | LT |
 | Cook on a stove or fire that burns, pollinate flowers | H | X |
-| Chat, in co-op | Enter or Y; Tab for ready words | Menu: WRITE TO FRIENDS, LB and RB for ready words |
+| Chat, in co-op | Enter or Y; Tab for ready words | Menu: CO-OP, LB and RB for ready words |
+| Ping: show friends where you look | Q | View |
 | Crouch, hurry | C, Shift | right stick, left stick |
 | Menu | Escape | Start |
 
@@ -71,22 +72,25 @@ cans too; the bill comes in the morning, and is never more than there is.
 **Notifications** (`notices.rs`): thirsty, sick and grown plants, bills, parcels and friends show up at the top right.
 The last forty can be read in a list, a page for plants, one for money and parcels, and one for house and friends. New ones are bright with a full dot and
 counted on their page; what one has looked at for a moment is read, and steps back with a ring. MARK ALL AS READ sees to all at once, and then clears the list.
-UI SETTINGS says whether all of them come up, only the urgent ones, or none; off takes the bell away too.
+Click on one, or choose it in the list, and a marker points to where it is for a few seconds, through walls as well (`play/marks.rs`, `face/marks.rs`). Resting the pointer on one reads it.
+UI SETTINGS says whether all of them come up, only the urgent ones, or none; off takes the bell away too, and then nothing slows a fast clock down.
 A bell at the top right counts the ones not read yet; UI SETTINGS has it on, fading away, or off.
 
 **Ten boxes** at the bottom hold what you want at hand; an empty one is your bare hands. The key of the box you
 hold puts it away and leaves your hands free; once more takes it out again. What is written over the boxes goes away
-after a few seconds, and comes back when there is something new to say. The **bag** opens where you left it, the first time on what the pot before
-you needs. ALL has everything there is; the other pages also show what you do not have, faint and red, with NONE. That cannot be chosen.
-FILTER (`sieve.rs`) shows only some: what you have, a type of plant, the light or water it likes, where a pot goes and how large it is. CLEAR takes it away.
+after a few seconds, and comes back when there is something new to say. A box is empty again once the last of what was in it is used up, and HANDS can be put in one like any tool. The **bag** opens where you left it, the first time on what the pot before
+you needs. It only shows what you have; ALL has all of it, and TOOLS has the hands, shovel, shears and rake.
+FILTER (`sieve.rs`) shows only some: a type of plant, the light or water it likes, where a pot goes and how large it is. CLEAR takes it away.
 
 **Soils** (`soils.rs`): potting soil suits everything, cactus mix dries quickly, rich compost makes plants grow
 faster, coconut coir stays damp. They can be mixed: fill a pot partly with one and the rest with another, or click
-again on a full pot to work another soil into it. A mix does a bit of what each of its soils does. Perlite can go into any, up to
+again on a full pot to work another soil into it. New soil for a pot that is too wet takes a moment: hold the button. A mix does a bit of what each of its soils does. Perlite can go into any, up to
 two fifths: it lets water through and air to the roots. Looking at a plant tells every soil on a line of its own, then
 what it was fed (green) and treated with (purple). Exotic plants have their names in gold.
 **Fire** dries: what stands within two and a half metres of one that burns gets dry up to four times as fast. **Cans** (`cans.rs`) differ in what they hold, how
 fast they pour and how wide; each keeps its own water, and one of a kind is enough for the house.
+
+**Heavy pots** are carried slowly: the larger one is, and the more soil and water it holds, the slower you walk (`Pot::weighs`).
 
 **Trees** begin in a pot like everything else, but a pot only holds them until they are saplings (a little under
 half grown). Then they ask to go outside: carry one out, look at a bed or the lawn and put it down. It takes root,
@@ -126,20 +130,28 @@ A CULTURE JAR makes three plantlets of one piece in some days. Each is taken out
 air for a few days, in a greenhouse or the propagator without harm, elsewhere with some, and out of the sun.
 
 **Overgrown** plants: about six days after it is grown, whatever nobody picks or trims gets long shoots and sells for less. The shears trim it in a **small game**: press while the line is in the green,
-five times. Clean cuts do the plant good and give cuttings. A **remedy** for something sick is a small game too: aim and hit the bugs or spots before the puffs
-or the time run out; the more are hit, the sooner it is over, and it always helps. Right click, B or Escape leave a game with nothing lost. **MINI GAMES** under
-UI SETTINGS turns them off, and then it is done at once (`play/chores.rs`, `face/chore.rs`).
+five times. Clean cuts do the plant good and give cuttings.
 
-Three more small games (`play/tasks.rs`): **Weeds** fill a bed in the open in four or five days and slow down what grows there; with empty hands one pulls them, each held until it
-is out, and leaves the seedlings alone. **Flowers** of fruit plants can be pollinated while they bloom: they light up one after the other, and are touched in the same order, three
-times; the next harvest is two or three times as large. **Cooking**: on a stove or fire that burns, up to six pieces of what was picked
+**Remedies** are small games too, each another one. They always help, and the better they are done, the sooner it is over:
+
+* **Insect soap** (`play/hunt.rs`, `scene/swarm.rs`): the eye goes up to the plant itself, where the bugs run about on leaves and stems. Aim, spray them off, and walk round the plant for those behind it.
+* **Neem oil** (`play/wipe.rs`): wipe a whole leaf with an oiled cloth, its bad spots longer. Let go to take new oil.
+* **Sticky traps** (`play/swat.rs`): hold a yellow card among gnats. They come to it while it is still, and flee when it is fast.
+* **Copper spray, root rescue and the others**: hit the spots on a leaf before the puffs run out.
+
+**Flowers** of fruit plants can be pollinated while they bloom (`play/bee.rs`): you are the bee. Steer from flower to flower and round the spiders' webs; several in a row give more pollen,
+and the more there is, the larger the next harvest, up to three times. **Cooking** (`play/tasks.rs`): on a stove or fire that burns, up to six pieces of what was picked
 become a meal. Keep the heat in the green by holding and letting go; the better, the more it sells for.
+
+Right click, B or Escape leave a game with nothing lost. **MINI GAMES** under UI SETTINGS turns them off, and then it is done at once (`play/chores.rs`, `face/chore.rs`, `face/sheets.rs`).
+
+**Weeds** fill a bed in the open in four or five days and slow down what grows there. Take the **rake** from TOOLS and hold the button: every stroke brings some out.
 
 **Climbers** (`plants/wall.rs`) grow up a wall, shelf or fence that they stand close to, as high as there is room.
 **Plants turn brown** from the edges in when they dry out or have little health left, more the worse it is, and green again when they are well.
 **Trees** by the side of a bed stay small, as their roots have no room: the card says so. **Birds** pass over the yards now and then by day (`scene/birds.rs`).
 
-The **yard** can be walked, and seeds go straight into the soil of its beds. Pots stand on the lawn too.
+The **yard** can be walked, and seeds go straight into the soil of its beds. Pots stand on the lawn too. Each part of it has a name, which stands under the clock.
 
 **TUTORIAL** in the menu walks through everything in a house to practise in (`lesson.rs`).
 
@@ -148,7 +160,10 @@ as it goes, of a house made for them (`gallery.rs`). **EXIT GAME** in the middle
 quit or to go to the main menu; both save.
 
 The intro is not a video: `film.rs` plays it in the cabin itself. Any key ends it, and it can be turned
-off under **GRAPHICS SETTINGS**.
+off under **UI SETTINGS**. In **STORY** every chapter begins with a **cut scene** of the same kind (`film/tales.rs`), before its letter:
+Ida, Wren, Tomas and Rosa in the houses it tells of. Any key ends that too. With friends in the house only the letter comes, as their game goes on.
+
+**STATS** in the pause menu tells everything that was done in this game (`menu/stats.rs`).
 
 **CHARACTER** in the menu (`outfit.rs`, `folk.rs`, `scene/mirror.rs`) is how friends see you: a male or a female body, skin, hair, face, hat and the
 colors of the clothes, with the figure beside the page. **SURPRISE ME** picks something at random.
@@ -213,8 +228,8 @@ building, with a kitchen open to the living room, a bedroom, a bathroom with a s
 and a garden on the roof with the city around it. The **garden house** is for sale on the
 computer, under **HOUSES**, for $1400, once the apartment is bought. Whoever has one keeps the others, and goes from one to another
 on any computer. Plants go on growing in all; storage, money and parcels are the same in all. Saves from before
-there was a cabin or an apartment, with the garden house, have all three. In co-op a house is bought for everybody, and each goes
-where they like.
+there was a cabin or an apartment, with the garden house, have all three. In co-op a house is bought for everybody, and
+whoever goes to another takes everybody along (`Moved` in `play.rs`); what somebody carried goes back to its place.
 
 Each is a map of its own. Only the one a player is in is loaded (`scene.rs`, `maps`), with what stands in it; the one they left
 is taken out of memory in the dark of the way, so a full garden in one house does not slow down another. For the rules they
@@ -252,11 +267,12 @@ A guest's own house waits for them untouched.
   poured into, also if several pour into the same one. The names of friends are seen through walls.
 * Everybody needs the same version. Only the host can speed up time. Anybody can go to bed:
   then everybody sleeps, reads what was done since the last night, and gets up beside that bed (`play/night.rs`).
-* **Chat** (`chat.rs`, `face/chat.rs`): what friends write stands at the lower left for a while. Ready words need no keyboard.
+* **Chat** (`chat.rs`, `face/chat.rs`): what friends write stands at the lower left for a while. Ready words need no keyboard. It is also on the CO-OP page while friends are there.
+* **Ping** (Q, or the left middle button of a controller): a marker where you look, which everybody sees through walls for a few seconds.
 
 It saves by itself to `opnix-zone/sill/` in the user's config folder, and whenever asked under **SAVE GAME**.
 There can be ten save files; a new game asks for a new one or for one to replace.
-A new file is asked for its name, and **NAME YOUR SAVES** under **LOAD GAME** and **SAVE GAME** changes the names. **DELETE A SAVE** under **LOAD GAME** deletes one; it asks first.
+A new file is asked for its name, and **RENAME A SAVE** under **LOAD GAME** and **SAVE GAME** changes the names. **DELETE A SAVE** under **LOAD GAME** deletes one; it asks first.
 
 The menu says at the bottom which **build** this is: how many commits it was made from (`build.rs`), so a higher number is a
 newer one, and friends can see whether they have the same.
@@ -274,7 +290,7 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | **The rules, without a picture** | |
 | `play.rs` | walking, pots, soil, seeds, water, and how plants fare; `play/guests.rs`: what others do in the house; `play/keep.rs`: the house as text; `play/shelving.rs`, `play/trade.rs`: putting up shelves, and selling, ordering and parcels; `play/garden.rs`, `play/hydro.rs`: what grows in the earth and in water |
 | `shelves.rs` (`shelves/beds.rs`, `shelves/hydro.rs`, `shelves/glass.rs`, `shelves/outdoors.rs`), `soils.rs`, `cans.rs`, `stock.rs` | the kinds of shelves, hooks, lights, raised beds and water systems, of soil and of cans; what is owned, what it costs, and parcels |
-| `young.rs` (`young/looks.rs`: how they look), `play/young.rs`, `play/chores.rs` | cuttings, culture jars, shovel and shears, and the small games (`face/chore.rs` draws them); `play/tasks.rs`: weeds, pollen and cooking |
+| `young.rs` (`young/looks.rs`: how they look), `play/young.rs`, `play/chores.rs` | cuttings, culture jars, shovel and shears, and the small games (`face/chore.rs` draws them); `play/hunt.rs`, `play/wipe.rs`, `play/swat.rs`, `play/bee.rs`: one of them each; `play/tasks.rs`: raking and cooking |
 | `units.rs` | amounts and sizes in words, metric or US |
 | `foods.rs` | the kinds of fertilizer: what each does and for how long |
 | `ails.rs` | bugs and diseases, when they come, how they look, and the remedies |
@@ -284,7 +300,7 @@ For Linux as one file: `packaging/build-appimage.sh sill` makes `dist/TheGreenTh
 | `asks.rs` | the box that asks before something is removed or the game is left (`face/asks.rs` draws it) |
 | `search.rs` | the field that the bag and the books are searched by |
 | `bag.rs`, `bar.rs` | the bag that everything is chosen from, and the ten boxes (`face/bag.rs` and `face/bar.rs` draw them) |
-| `lesson.rs`, `film.rs`, `gallery.rs` | the tutorial, the intro, and the pictures of the main menu |
+| `lesson.rs`, `film.rs`, `gallery.rs` | the tutorial, the intro and the cut scenes (`film/tales.rs`), and the pictures of the main menu |
 | **The game around them** | |
 | `game.rs` | whose house is played in, and going from one to another |
 | `menu.rs`, `settings.rs`, `files.rs`, `keys.rs` | the menu, what can be set, what is kept on disk, and what can be done with which keys |

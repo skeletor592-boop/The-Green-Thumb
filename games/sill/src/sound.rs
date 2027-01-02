@@ -52,6 +52,10 @@ struct Clips {
     /// Something came up that can wait, and something that cannot.
     notice: Takes,
     chat: Takes,
+    ping: Takes,
+    rake: Takes,
+    buzz: Takes,
+    wipe: Takes,
     sizzle: Takes,
     urgent: Takes,
     spray: Takes,
@@ -237,6 +241,61 @@ fn chime(urgent: bool) -> Vec<f32> {
     let (first, second) = if urgent { (392.0, 392.0) } else { (587.3, 880.0) };
     knock(&mut out, 0.0, first, 0.42);
     knock(&mut out, 0.085, second, 0.46);
+    faded(out)
+}
+
+/// Somebody points at something: two clear high notes, the second of which rings on.
+fn ping() -> Vec<f32> {
+    let mut out = blank(0.9);
+    strike(&mut out, 0.0, 1174.7, 0.24, 0.16);
+    strike(&mut out, 0.11, 1760.0, 0.26, 0.34);
+    faded(out)
+}
+
+/// A bee's wings, for as long as it takes until they are heard again: each goes over into the next.
+fn buzz(seed: u32) -> Vec<f32> {
+    let mut out = blank(0.48);
+    let (mut dice, mut turn) = (Dice::new(seed), 0.0_f32);
+    let (pitch, bend) = (176.0 + dice.roll() * 16.0, 9.0 + dice.roll() * 9.0);
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        turn += (pitch + (t * 13.0).sin() * bend) / RATE as f32;
+        let a = turn * std::f32::consts::TAU;
+        let swells = (std::f32::consts::PI * (t / 0.48)).sin().max(0.0).sqrt();
+        *x = (a.sin() * 0.5 + (a * 2.0).sin() * 0.28 + (a * 3.0).sin() * 0.16 + (a * 5.0).sin() * 0.06) * 0.5 * swells;
+    }
+    faded(out)
+}
+
+/// A wet cloth on a leaf: one soft stroke.
+fn wipe(seed: u32) -> Vec<f32> {
+    let mut out = blank(0.34);
+    let (mut dice, mut low, mut lower) = (Dice::new(seed), 0.0_f32, 0.0_f32);
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let noise = dice.roll() * 2.0 - 1.0;
+        low += (noise - low) * 0.5;
+        lower += (low - lower) * 0.16;
+        *x = (low - lower) * 0.34 * (std::f32::consts::PI * t / 0.34).sin().max(0.0);
+    }
+    faded(out)
+}
+
+/// A rake drawn through earth: its teeth one after the other, and the crumbs that they turn over.
+fn rake(seed: u32) -> Vec<f32> {
+    const DRAWS: f32 = 0.34;
+    let mut out = blank(0.5);
+    let (mut dice, mut low, mut lower) = (Dice::new(seed), 0.0_f32, 0.0_f32);
+    for (i, x) in out.iter_mut().enumerate() {
+        let t = i as f32 / RATE as f32;
+        let noise = dice.roll() * 2.0 - 1.0;
+        low += (noise - low) * 0.28;
+        lower += (low - lower) * 0.05;
+        let pull = (t / 0.06).min(1.0) * (1.0 - ((t - DRAWS) / 0.14).clamp(0.0, 1.0));
+        // (The teeth jump a little from crumb to crumb.)
+        let teeth = 0.6 + 0.4 * (t * 190.0 + (t * 31.0).sin() * 3.0).sin();
+        *x = (low - lower) * 0.55 * pull * teeth;
+    }
     faded(out)
 }
 
@@ -500,6 +559,10 @@ fn make(mut commands: Commands, mut sources: ResMut<Assets<AudioSource>>) {
         sit: Takes { all: vec![sources.add(wav(&creak(3), 1)), sources.add(wav(&creak(8), 1))], last: 0 },
         till: Takes { all: vec![sources.add(wav(&till(), 1))], last: 0 },
         sizzle: Takes { all: (0..3).map(|i| sources.add(wav(&sizzle(40 + i), 1))).collect(), last: 0 },
+        ping: Takes { all: vec![sources.add(wav(&ping(), 1))], last: 0 },
+        rake: Takes { all: (0..3).map(|i| sources.add(wav(&rake(60 + i), 1))).collect(), last: 0 },
+        buzz: Takes { all: (0..3).map(|i| sources.add(wav(&buzz(80 + i), 1))).collect(), last: 0 },
+        wipe: Takes { all: (0..3).map(|i| sources.add(wav(&wipe(90 + i), 1))).collect(), last: 0 },
         chat: Takes { all: vec![sources.add(wav(&blip(), 1))], last: 0 },
         notice: Takes { all: vec![sources.add(wav(&chime(false), 1))], last: 0 },
         urgent: Takes { all: vec![sources.add(wav(&chime(true), 1))], last: 0 },
@@ -577,6 +640,10 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, home: 
             Heard::Notice(kind) if kind == Kind::Parcel || !game.settings.notices.shows(kind) => continue,
             Heard::Sizzle => (&mut clips.sizzle, 0.3),
             Heard::Chat => (&mut clips.chat, 0.3),
+            Heard::Ping => (&mut clips.ping, 0.34),
+            Heard::Rake => (&mut clips.rake, 0.42),
+            Heard::Buzz => (&mut clips.buzz, 0.16),
+            Heard::Wipe => (&mut clips.wipe, 0.3),
             Heard::Notice(kind) => (if kind.urgent() { &mut clips.urgent } else { &mut clips.notice }, 0.32),
             Heard::Thud => (&mut clips.set_down, 0.40),
             Heard::Lift => (&mut clips.lift, 0.35),
@@ -619,13 +686,17 @@ fn sing(mut commands: Commands, time: Res<Time>, windows: Query<&Window>, home: 
 }
 
 /// Plays while the film does, and stops with it. (Elsewhere there is `music.rs`.)
-fn score(mut commands: Commands, game: Res<Game>, clips: Res<Clips>, on: Query<Entity, With<Tune>>) {
-    if game.film.is_some() {
+fn score(mut commands: Commands, game: Res<Game>, clips: Res<Clips>, mut on: Query<(Entity, Option<&mut AudioSink>), With<Tune>>) {
+    if let Some(film) = &game.film {
+        let loud = 0.6 * game.shared.volume * game.settings.music.sqrt();
+        for sink in on.iter_mut().filter_map(|t| t.1) {
+            sink.into_inner().set_volume(Volume::Linear(loud * film.loud()));
+        }
         if on.is_empty() {
-            commands.spawn((Tune, AudioPlayer(clips.tune.clone()), PlaybackSettings::ONCE.with_volume(Volume::Linear(0.6 * game.shared.volume * game.settings.music.sqrt()))));
+            commands.spawn((Tune, AudioPlayer(clips.tune.clone()), PlaybackSettings::ONCE.with_volume(Volume::Linear(loud))));
         }
     } else {
-        for e in &on {
+        for (e, _) in &on {
             commands.entity(e).despawn();
         }
     }
@@ -672,7 +743,7 @@ mod tests {
 
     #[test]
     fn made_sounds_begin_and_end_in_silence_and_do_not_clip() {
-        for (name, s) in [("bell", bell()), ("chime", chime(false)), ("urgent", chime(true)), ("blip", blip()), ("sizzle", sizzle(40)), ("till", till()), ("tear", tear(5))] {
+        for (name, s) in [("bell", bell()), ("chime", chime(false)), ("urgent", chime(true)), ("blip", blip()), ("sizzle", sizzle(40)), ("ping", ping()), ("rake", rake(60)), ("buzz", buzz(80)), ("wipe", wipe(90)), ("till", till()), ("tear", tear(5))] {
             let most = s.iter().fold(0.0_f32, |m, x| m.max(x.abs()));
             assert!(most > 0.1 && most < 1.0, "{name}: {most}");
             assert!(s[0].abs() < 0.02 && s[s.len() - 1].abs() < 0.01, "{name}");

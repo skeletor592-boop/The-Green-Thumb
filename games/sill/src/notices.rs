@@ -96,6 +96,26 @@ impl Kind {
     }
 }
 
+/// Something that happened.
+#[derive(Clone, Debug, PartialEq)]
+pub struct News {
+    pub kind: Kind,
+    pub text: String,
+    /// The plant it happened to, by its seed: that stays the same wherever it is planted, in saves, and for friends.
+    pub about: Option<u32>,
+}
+
+impl News {
+    pub fn of(kind: Kind, text: impl Into<String>) -> Self {
+        Self { kind, text: text.into(), about: None }
+    }
+
+    /// To a plant.
+    pub fn on(plant: u32, kind: Kind, text: impl Into<String>) -> Self {
+        Self { about: Some(plant), ..Self::of(kind, text) }
+    }
+}
+
 /// Which of them come up by themselves. The list has all of them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shown {
@@ -125,6 +145,8 @@ pub struct Notice {
     pub time: f32,
     /// Somebody has looked at it in the list.
     pub read: bool,
+    /// As in [`News`].
+    pub about: Option<u32>,
 }
 
 /// One at the side of the screen.
@@ -145,6 +167,8 @@ pub const AT_ONCE: usize = 4;
 /// What their lines in a save begin with. (Saves from before only know the first: all of theirs were read.)
 const READ: &str = "notice";
 const UNREAD: &str = "news";
+/// And the line after one of them, if it is about a plant.
+const ABOUT: &str = "about";
 /// Letters of one.
 const LETTERS: usize = 90;
 /// Seconds one stays, and more if something suffers.
@@ -172,13 +196,14 @@ pub struct Notices {
 }
 
 impl Notices {
-    pub fn add(&mut self, kind: Kind, text: &str, time: f32) {
-        self.list.insert(0, Notice { kind, text: text.into(), time, read: false });
+    pub fn add(&mut self, news: &News, time: f32) {
+        let News { kind, ref text, about } = *news;
+        self.list.insert(0, Notice { kind, text: text.clone(), time, read: false, about });
         self.list.truncate(KEPT);
         self.came = self.came.wrapping_add(1);
         let stays = if kind.urgent() { URGENT_STAYS } else { STAYS };
         // One that is still there stands for this one as well.
-        if let Some(t) = self.toasts.iter_mut().find(|t| t.kind == kind && t.left > GOES && (t.text == text || kind.together(2).is_some())) {
+        if let Some(t) = self.toasts.iter_mut().find(|t| t.kind == kind && t.left > GOES && (t.text == *text || kind.together(2).is_some())) {
             t.many += 1;
             if let Some(all) = kind.together(t.many) {
                 t.text = all;
@@ -186,7 +211,7 @@ impl Notices {
             t.left = stays;
             return;
         }
-        self.toasts.push(Toast { kind, text: text.into(), many: 1, since: 0.0, left: stays });
+        self.toasts.push(Toast { kind, text: text.clone(), many: 1, since: 0.0, left: stays });
         if self.toasts.len() > AT_ONCE {
             self.toasts.remove(0);
         }
@@ -216,11 +241,18 @@ impl Notices {
 
     /// Lines for a save, the oldest first.
     pub fn save(&self) -> String {
-        self.list.iter().rev().map(|n| format!("{}={},{},{}\n", if n.read { READ } else { UNREAD }, n.kind.name(), n.time, n.text)).collect()
+        let about = |n: &Notice| n.about.map_or(String::new(), |plant| format!("{ABOUT}={plant}\n"));
+        self.list.iter().rev().map(|n| format!("{}={},{},{}\n{}", if n.read { READ } else { UNREAD }, n.kind.name(), n.time, n.text, about(n))).collect()
     }
 
     /// One of those lines again. False if it is a line about something else.
     pub fn load(&mut self, key: &str, line: &str) -> bool {
+        if key == ABOUT {
+            if let Some(last) = self.list.first_mut() {
+                last.about = line.parse().ok();
+            }
+            return true;
+        }
         if ![READ, UNREAD].contains(&key) {
             return false;
         }
@@ -228,7 +260,7 @@ impl Notices {
         let kind = parts.next().and_then(|name| Kind::ALL.into_iter().find(|k| k.name() == name));
         let time = parts.next().and_then(|t| t.parse::<f32>().ok()).filter(|t| t.is_finite());
         if let (Some(kind), Some(time), Some(text)) = (kind, time, parts.next()) {
-            self.list.insert(0, Notice { kind, text: files::tidy(text, LETTERS), time, read: key == READ });
+            self.list.insert(0, Notice { kind, text: files::tidy(text, LETTERS), time, read: key == READ, about: None });
             self.list.truncate(KEPT);
         }
         true
@@ -243,9 +275,9 @@ mod tests {
     fn many_of_a_kind_are_one_line_at_the_side_but_all_are_in_the_list() {
         let mut n = Notices::default();
         for name in ["BASIL", "ROSE", "FERN"] {
-            n.add(Kind::Thirst, &format!("THE {name} NEEDS WATER"), 2.0);
+            n.add(&News::of(Kind::Thirst, format!("THE {name} NEEDS WATER")), 2.0);
         }
-        n.add(Kind::Money, "WATER BILL: $2", 2.0);
+        n.add(&News::of(Kind::Money, "WATER BILL: $2"), 2.0);
         assert_eq!(n.toasts.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["3 PLANTS NEED WATER", "WATER BILL: $2"]);
         assert_eq!((n.list.len(), n.unread(), n.list[0].kind), (4, 4, Kind::Money));
         n.pass(STAYS + 0.1);
@@ -266,7 +298,7 @@ mod tests {
     fn there_is_an_end_to_both() {
         let mut n = Notices::default();
         for i in 0..100 {
-            n.add(Kind::House, &format!("{i}"), i as f32);
+            n.add(&News::of(Kind::House, format!("{i}")), i as f32);
         }
         assert_eq!((n.list.len(), n.toasts.len(), n.unread()), (KEPT, AT_ONCE, KEPT));
         assert_eq!(n.list[0].text, "99");
@@ -275,8 +307,8 @@ mod tests {
     #[test]
     fn the_list_is_the_same_after_it_was_saved() {
         let mut n = Notices::default();
-        n.add(Kind::Sick, "APHIDS ON THE ROSE, IN THE YARD", 3.25);
-        n.add(Kind::Parcel, "A PARCEL IS AT THE FRONT DOOR", 3.5);
+        n.add(&News::on(77, Kind::Sick, "APHIDS ON THE ROSE, IN THE YARD"), 3.25);
+        n.add(&News::of(Kind::Parcel, "A PARCEL IS AT THE FRONT DOOR"), 3.5);
         n.list[1].read = true;
         let mut again = Notices::default();
         assert!(n.save().lines().all(|l| { let (key, line) = l.split_once('=').expect("a line"); again.load(key, line) }));

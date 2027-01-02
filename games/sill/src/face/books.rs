@@ -6,7 +6,7 @@
 
 use super::{CLAY, CREAM, LEAF, QUIET, Says, Shows, TROUGH, column, field, words};
 use crate::{books::{Book, By, SHOWN}, game::{Click, Game}};
-use bevy::{prelude::*, ui::{FocusPolicy, RelativeCursorPosition}};
+use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*, ui::{FocusPolicy, RelativeCursorPosition}};
 use oz_shell::fit::DRAWN_FOR;
 
 /// Tabs there may be.
@@ -66,6 +66,11 @@ fn step(c: &mut ChildSpawnerCommands, shows: Shows, click: Click, says: Says) {
     c.spawn((shows, Presses(click), Interaction::None, FocusPolicy::Block, node, BackgroundColor(TROUGH))).with_children(|c| words(c, says, 18.0, CREAM));
 }
 
+/// Words that never go on in a second line.
+fn in_a_line(c: &mut ChildSpawnerCommands, says: Says) {
+    c.spawn((says, Text::new(""), TextLayout::no_wrap(), TextFont::from_font_size(16.0), TextColor(CREAM)));
+}
+
 pub fn build(commands: &mut Commands) {
     // Everything is placed from the middle, so that it fits windows of any shape.
     let middle = Node { position_type: PositionType::Absolute, left: Val::Percent(50.0), top: Val::Percent(50.0), width: px(0.0), height: px(0.0), ..default() };
@@ -106,10 +111,10 @@ pub fn build(commands: &mut Commands) {
                                     const DOT: f32 = 11.0;
                                     let dot = Node { width: px(DOT), height: px(DOT), margin: UiRect::right(px(10.0)), border: UiRect::all(px(2.0)), border_radius: BorderRadius::MAX, flex_shrink: 0.0, ..default() };
                                     c.spawn((Shows::BookMark(i), Mark(i), dot, BackgroundColor(Color::NONE), BorderColor::all(Color::NONE)));
-                                    words(c, Says::BookLine(i), 16.0, CREAM);
+                                    in_a_line(c, Says::BookLine(i));
                                 });
                                 c.spawn(Node { column_gap: px(12.0), align_items: AlignItems::Center, ..default() }).with_children(|c| {
-                                    words(c, Says::BookPrice(i), 16.0, CREAM);
+                                    in_a_line(c, Says::BookPrice(i));
                                     c.spawn((Shows::BookSteps(i), Node { column_gap: px(4.0), align_items: AlignItems::Center, ..default() })).with_children(|c| {
                                         step(c, Shows::BookFewer(i), Click::Fewer(i), Says::BookLess);
                                         c.spawn(Node { width: px(24.0), justify_content: JustifyContent::Center, ..default() }).with_children(|c| words(c, Says::BookWant(i), 16.0, CREAM));
@@ -145,7 +150,7 @@ pub fn build(commands: &mut Commands) {
 }
 
 /// The pointer chooses lines, and presses them, tabs and buttons.
-pub fn point(mut game: ResMut<Game>, all: Query<(&Presses, &Interaction), Changed<Interaction>>) {
+pub fn point(mut game: ResMut<Game>, motion: Res<AccumulatedMouseMotion>, all: Query<(&Presses, Ref<Interaction>)>) {
     if game.paused {
         return;
     }
@@ -153,13 +158,20 @@ pub fn point(mut game: ResMut<Game>, all: Query<(&Presses, &Interaction), Change
     let Some(book) = &mut game.book else { return };
     let many = book.lines(&game.play, &game.cart).len();
     for (Presses(what), now) in &all {
+        // (Whatever lies under a pointer that nobody moves has not been looked at.)
+        if let Click::Line(i) = what && *now == Interaction::Hovered && motion.delta != Vec2::ZERO && !game.pad {
+            book.hovers(book.top + i, &mut game.play, &game.cart);
+        }
+        if !now.is_changed() {
+            continue;
+        }
         let what = match *what {
             Click::Line(i) => Click::Line(book.top + i),
             Click::Fewer(i) => Click::Fewer(book.top + i),
             Click::More(i) => Click::More(book.top + i),
             other => other,
         };
-        match now {
+        match *now {
             Interaction::None => {}
             Interaction::Hovered => {
                 if let Click::Line(i) | Click::Fewer(i) | Click::More(i) = what && i < many && !game.pad {

@@ -1,7 +1,7 @@
 //! How the ten boxes at the bottom look (`crate::bar`), and their little pictures: each is drawn from
 //! the model of the thing itself, once, on a thread of its own when it is first needed.
 
-use super::{CREAM, PLATE};
+use super::{CREAM, PLATE, Shows};
 use crate::{
     bag::Held,
     bar::BOXES,
@@ -82,7 +82,7 @@ impl Pictures {
             }
         }
         if self.0.iter().all(|p| matches!(p.1, Drawing::Done(_)))
-            && let Some(next) = std::iter::once(None).chain(Item::all().map(Some)).find(|what| self.0.iter().all(|p| p.0 != *what))
+            && let Some(next) = std::iter::once(None).chain(Item::known().map(Some)).find(|what| self.0.iter().all(|p| p.0 != *what))
         {
             self.of(next);
         }
@@ -91,7 +91,7 @@ impl Pictures {
 
 pub fn build(c: &mut ChildSpawnerCommands) {
     let row = Node { position_type: PositionType::Absolute, left: px(0.0), right: px(0.0), bottom: px(UNDER), justify_content: JustifyContent::Center, column_gap: px(GAP), ..default() };
-    c.spawn(row).with_children(|c| {
+    c.spawn((Shows::Boxes, row)).with_children(|c| {
         for i in 0..BOXES {
             let cell = Node { width: px(BOX), height: px(BOX), border: UiRect::all(px(EDGE)), border_radius: BorderRadius::all(px(8.0)), justify_content: JustifyContent::Center, align_items: AlignItems::Center, ..default() };
             c.spawn((Cell(i), cell, BackgroundColor(PLATE), BorderColor::all(REST))).with_children(|c| {
@@ -110,6 +110,7 @@ pub fn many(game: &Game, what: Item) -> String {
     match what {
         Item::Can(CanKind::Hose) if p.has_hose() => String::new(),
         Item::Can(k) if p.stock.count(what) > 0 => format!("{:.0}%", p.full(k) * 100.0),
+        Item::Gear(_) => String::new(),
         _ if p.creative() => String::new(),
         _ => p.stock.amount(what, p.units),
     }
@@ -225,11 +226,13 @@ mod tests {
 
     #[test]
     fn everything_has_a_picture_that_can_be_seen() {
-        for what in std::iter::once(None).chain(Item::all().map(Some)) {
+        for what in std::iter::once(None).chain(Item::known().map(Some)) {
             let picture = draw(&picture_of(what));
             assert_eq!(picture.len(), SIDE * SIDE * 4);
             let solid = picture.as_chunks::<4>().0.iter().filter(|p| p[3] > 100).count();
-            assert!(solid > SIDE * SIDE / 36, "{what:?} covers {solid}");
+            // (A cutting of a climber is thin.)
+            let least = if matches!(what, Some(Item::Cutting(_))) { 56 } else { 36 };
+            assert!(solid > SIDE * SIDE / least, "{what:?} covers {solid}");
             let light = picture.as_chunks::<4>().0.iter().filter(|p| p[3] > 100).map(|p| p[0].max(p[1]).max(p[2]) as usize).sum::<usize>() / solid;
             assert!(light > 45, "{what:?} is too dark: {light}");
         }

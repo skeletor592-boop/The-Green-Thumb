@@ -22,6 +22,31 @@ pub enum Shadows {
     High,
 }
 
+/// How dark it gets where things meet: in corners, under pots and furniture, between leaves (ambient occlusion).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Occlusion {
+    Off,
+    Low,
+    High,
+}
+
+impl Occlusion {
+    pub const ALL: [Occlusion; 3] = [Occlusion::Off, Occlusion::Low, Occlusion::High];
+
+    pub fn name(self) -> &'static str {
+        ["OFF", "LOW", "HIGH"][self as usize]
+    }
+
+    /// As it stands in the file. (It was only on or off once.)
+    fn read(text: &str) -> Option<Self> {
+        match text {
+            "true" => Some(Occlusion::High),
+            "false" => Some(Occlusion::Off),
+            _ => Self::ALL.into_iter().find(|o| o.name() == text),
+        }
+    }
+}
+
 impl Shadows {
     pub const ALL: [Shadows; 3] = [Shadows::Low, Shadows::Medium, Shadows::High];
 
@@ -82,7 +107,7 @@ pub struct Look {
     pub smooth: bool,
     pub shadows: Shadows,
     /// Shade where things meet.
-    pub corners: bool,
+    pub corners: Occlusion,
     pub edges: bool,
     pub glow: bool,
     /// Degrees from the lower edge of the picture to the upper.
@@ -130,7 +155,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let picture = Look { monitor: String::new(), size: None, smooth: true, shadows: Shadows::Medium, corners: true, edges: true, glow: true, view: VIEW[0], brightness: 0.0 };
+        let picture = Look { monitor: String::new(), size: None, smooth: true, shadows: Shadows::Medium, corners: Occlusion::High, edges: true, glow: true, view: VIEW[0], brightness: 0.0 };
         Self { slot: 1, room: String::new(), picture, ui_size: 1.0, intro: true, effects: 1.0, nature: 1.0, music: 0.6, song: String::new(), look_speed: 1.0, upside: false, games: true, notices: Shown::All, tips: Tips::Fade, bell: Tips::On, keys_listed: true, units: Units::Metric, clock: Clock::Whole, snap: false, outfit: Outfit::default(), binds: ActionMap::default() }
     }
 }
@@ -160,7 +185,7 @@ impl Settings {
                 "monitor" => p.monitor = value.into(),
                 "smooth" => p.smooth = yes,
                 "shadows" => p.shadows = Shadows::ALL.into_iter().find(|x| x.name() == value).unwrap_or(p.shadows),
-                "corners" => p.corners = yes,
+                "corners" => p.corners = Occlusion::read(value).unwrap_or(p.corners),
                 "edges" => p.edges = yes,
                 "glow" => p.glow = yes,
                 "view" => p.view = number(VIEW[0], VIEW[1], p.view).round(),
@@ -223,7 +248,7 @@ impl Settings {
         let p = &self.picture;
         format!(
             "slot={}\nroom={}\nui_size={}\nmonitor={}\nsize={}\nsmooth={}\nshadows={}\ncorners={}\nedges={}\nglow={}\nview={}\nbrightness={}\nintro={}\neffects={}\nnature={}\nmusic={}\nsong={}\nlook_speed={}\nupside={}\nnotices={}\ntips={}\nbell={}\nkeys_listed={}\ngames={}\nunits={}\nclock={}\nsnap={}\noutfit={}\ncontrols={CONTROLS}\n{}",
-            self.slot, self.room, self.ui_size, p.monitor, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners, p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.music, self.song, self.look_speed, self.upside, self.notices.name(), self.tips.name(), self.bell.name(), self.keys_listed, self.games, self.units.name(), self.clock.name(), self.snap, self.outfit.text(), self.binds.save_lines(),
+            self.slot, self.room, self.ui_size, p.monitor, p.size.map_or("monitor".into(), |(w, h)| format!("{w}x{h}")), p.smooth, p.shadows.name(), p.corners.name(), p.edges, p.glow, p.view, p.brightness, self.intro, self.effects, self.nature, self.music, self.song, self.look_speed, self.upside, self.notices.name(), self.tips.name(), self.bell.name(), self.keys_listed, self.games, self.units.name(), self.clock.name(), self.snap, self.outfit.text(), self.binds.save_lines(),
         )
     }
 
@@ -270,7 +295,7 @@ mod tests {
 
     #[test]
     fn settings_survive_their_file() {
-        let mut s = Settings { picture: Look { monitor: "HDMI-1".into(), size: Some((1920, 1080)), smooth: false, shadows: Shadows::High, corners: false, edges: false, glow: false, view: 75.0, brightness: -0.5 }, ..Settings::default() };
+        let mut s = Settings { picture: Look { monitor: "HDMI-1".into(), size: Some((1920, 1080)), smooth: false, shadows: Shadows::High, corners: Occlusion::Low, edges: false, glow: false, view: 75.0, brightness: -0.5 }, ..Settings::default() };
         s.ui_size = 1.15;
         (s.tips, s.bell, s.keys_listed, s.units, s.clock) = (Tips::Off, Tips::Fade, false, Units::Us, Clock::Halves);
         (s.music, s.song) = (0.25, "FIRST LIGHT".into());

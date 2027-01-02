@@ -69,6 +69,7 @@ pub fn read(
     mut let_go: Local<bool>,
     mut again: Local<Ways>,
     mut typed: MessageReader<KeyboardInput>,
+    home: Res<Home>,
 ) {
     let fresh = letters(&mut typed);
     if let Some((pad, name)) = pads.iter().find(|(g, _)| pad_touched(g)) {
@@ -199,7 +200,7 @@ pub fn read(
             Some(Press::Filter) => bag.open_filter(),
             Some(Press::Value(of, value)) => bag.sift(|s| s.press(of, value)),
             Some(Press::Clear) => bag.sift(|s| *s = Default::default()),
-            Some(Press::Thing(i)) if i < bag.ready(&game.play) => {
+            Some(Press::Thing(i)) if i < bag.things(&game.play).len() => {
                 bag.choose(i);
                 outcome = Outcome::Takes(bag.pick(&game.play));
             }
@@ -219,7 +220,7 @@ pub fn read(
         // Straight into a box: the one whose key it is, or with a controller the one that was chosen. It
         // stays open, for the next one.
         if let Some(to) = w.to_box.or((game.pad && !types && hit(Do::Harvest)).then_some(game.play.bar.at)) {
-            wish.keep = (bag.ready(&game.play) > 0).then(|| (to, bag.pick(&game.play)));
+            wish.keep = bag.held(&game.play).map(|_| (to, bag.pick(&game.play)));
         } else if let Outcome::Takes(pick) = outcome {
             wish.pick = Some(pick);
         }
@@ -262,6 +263,9 @@ pub fn read(
         game.play.heard_from_afar.push(Heard::Choose);
         (game.wish, *let_go) = (Wish::default(), true);
         return;
+    }
+    if hit(Do::Ping) && game.coop.together() && game.hands_free() && game.film.is_none() {
+        game.points(&home.house);
     }
     if hit(Do::Snap) && game.hands_free() && game.film.is_none() {
         let on = !game.settings.snap;
@@ -452,7 +456,7 @@ pub fn menu(
     if game.film.is_some() {
         // Anything at all ends the film, and does nothing else.
         let any = keys.get_just_pressed().next().is_some() || mouse.get_just_pressed().next().is_some() || pads.iter().any(|g| g.get_just_pressed().next().is_some());
-        if any {
+        if any && game.film.as_ref().is_some_and(|f| f.can_be_skipped()) {
             game.end_film(&home);
         }
         game.wish = Wish::default();

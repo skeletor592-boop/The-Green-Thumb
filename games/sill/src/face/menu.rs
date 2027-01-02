@@ -10,6 +10,10 @@ const ROW: f32 = 30.0;
 const ROW_GAP: f32 = 4.0;
 const ROW_WIDE: f32 = 580.0;
 const ROW_PAD: f32 = 14.0;
+/// Where save files are listed, with what is in each of them in columns.
+const FILES_WIDE: f32 = 650.0;
+/// What is left over a row with which something else begins.
+const APART: f32 = 12.0;
 /// What a list drops down from, and how high each line of it is.
 const FIELD: f32 = 290.0;
 const PICK: f32 = 30.0;
@@ -29,10 +33,12 @@ pub struct Pressed {
 
 /// What lies over the house while the menu is up.
 const VEIL: Color = Color::srgba(0.05, 0.047, 0.03, 0.80);
+/// The same beside the plate with the rows, where the house may be seen.
+const THIN: Color = Color::srgba(0.05, 0.047, 0.03, 0.35);
 /// How wide the main menu is.
 const SIDE: f32 = 510.0;
 const TITLE_ROW: f32 = 400.0;
-/// The same of the page where one is dressed, which leaves room for the figure beside it.
+/// The same of every other page. On the one where one is dressed the figure stands beside it.
 pub const DRESSING_SIDE: f32 = 672.0;
 /// How far the page is from the window's left edge.
 const MARGIN: f32 = 64.0;
@@ -40,6 +46,8 @@ const MARGIN: f32 = 64.0;
 const BUILD_LOW: f32 = 16.0;
 /// How wide the note under the title may be there: longer ones go on in a second line.
 const TITLE_NOTE: f32 = SIDE - MARGIN - 24.0;
+/// Room for two lines of it is always kept, so that the rows stay where they are when it changes.
+const NOTE_HIGH: f32 = 40.0;
 
 #[derive(Component)]
 pub struct MenuVeil;
@@ -81,11 +89,21 @@ impl Default for Reach {
 }
 
 /// How many rows there is room for in a window so high.
-fn room_for(high: f32) -> usize {
+fn room_for(high: f32, apart: f32) -> usize {
     /// What stands over them and under them: the title, the note, and the edges.
-    const REST: f32 = 206.0;
+    const REST: f32 = 232.0;
     const LEAST: usize = 4;
-    (((high - REST) / (ROW + ROW_GAP)) as usize).clamp(LEAST, MOST_ROWS)
+    (((high - REST - apart) / (ROW + ROW_GAP)) as usize).clamp(LEAST, MOST_ROWS)
+}
+
+/// How far under the first row another is, with what is left between them.
+fn down_to(game: &Game, rows: &[Row], i: usize) -> f32 {
+    i as f32 * (ROW + ROW_GAP) + apart(game, &rows[..(i + 1).min(rows.len())])
+}
+
+/// What is left over some rows in all.
+fn apart(game: &Game, rows: &[Row]) -> f32 {
+    rows.iter().filter(|r| game.sets_apart(**r)).count() as f32 * APART
 }
 
 #[derive(Component)]
@@ -121,11 +139,11 @@ pub fn build(commands: &mut Commands, whole: Node) {
     let page = Node { padding: UiRect::axes(px(MARGIN), px(30.0)), row_gap: px(6.0), flex_direction: FlexDirection::Column, justify_content: JustifyContent::Center, align_items: AlignItems::FlexStart, ..whole };
     // The main menu has its rows on a plate of their own, and the pictures are clear beside it.
     let side = Node { position_type: PositionType::Absolute, left: px(0.0), top: px(0.0), width: px(SIDE), height: Val::Percent(100.0), ..default() };
-    commands.spawn((Shows::Title, MenuSide, GlobalZIndex(1), side, BackgroundColor(VEIL)));
+    commands.spawn((Shows::Side, MenuSide, GlobalZIndex(1), side, BackgroundColor(VEIL)));
     commands.spawn((Shows::Menu, GlobalZIndex(2), page, MenuVeil, BackgroundColor(VEIL))).with_children(|c| {
         words(c, Says::MenuTitle, 48.0, CREAM);
         c.spawn(Node { position_type: PositionType::Absolute, left: px(MARGIN), bottom: px(BUILD_LOW), ..default() }).with_children(|c| words(c, Says::MenuBuild, 14.0, QUIET));
-        c.spawn((NoteRoom, Node::default())).with_children(|c| words(c, Says::MenuNote, 16.0, QUIET));
+        c.spawn((NoteRoom, Node { min_height: px(NOTE_HIGH), ..default() })).with_children(|c| words(c, Says::MenuNote, 16.0, QUIET));
         let opening = Node { height: px(MOST_ROWS as f32 * (ROW + ROW_GAP)), flex_shrink: 0.0, margin: UiRect { top: px(14.0), bottom: px(8.0), ..default() }, ..default() };
         c.spawn((Opening, opening)).with_children(|c| {
             c.spawn((Rows, ScrollPosition::default(), Node { height: Val::Percent(100.0), overflow: Overflow::scroll_y(), ..column(ROW_GAP) })).with_children(|c| {
@@ -174,24 +192,28 @@ fn slider(c: &mut ChildSpawnerCommands, i: usize) {
 }
 
 /// No veil over the pictures of the main menu, and shorter rows, so that there is more to be seen of them.
-pub fn veil(game: Res<Game>, mut all: Query<&mut BackgroundColor, With<MenuVeil>>, mut rows: Query<&mut Node, With<MenuPlate>>, mut notes: Query<&mut Node, (With<NoteRoom>, Without<MenuPlate>)>, mut sides: Query<&mut Node, (With<MenuSide>, Without<MenuPlate>, Without<NoteRoom>)>) {
-    let (clear, dresses) = (game.title.is_some() && game.page == Page::Main, game.page == Page::Character);
+pub(super) fn veil(game: Res<Game>, mut all: Query<&mut BackgroundColor, With<MenuVeil>>, mut rows: Query<(&MenuPlate, &mut Node), With<Shows>>, mut notes: Query<&mut Node, (With<NoteRoom>, Without<MenuPlate>)>, mut sides: Query<&mut Node, (With<MenuSide>, Without<MenuPlate>, Without<NoteRoom>)>) {
+    let clear = game.title.is_some() && game.page == Page::Main;
+    let bright = clear || game.page == Page::Character;
+    let files = matches!(game.page, Page::Files(_) | Page::Names(_) | Page::Delete(_));
     for mut colour in &mut all {
-        colour.set_if_neq(BackgroundColor(if clear || dresses { Color::NONE } else { VEIL }));
+        colour.set_if_neq(BackgroundColor(if bright { Color::NONE } else if game.page.pictured() { VEIL } else { THIN }));
     }
-    let side = px(if dresses { DRESSING_SIDE } else { SIDE });
+    let side = px(if clear { SIDE } else if files { DRESSING_SIDE + FILES_WIDE - ROW_WIDE } else { DRESSING_SIDE });
     for mut plate in &mut sides {
         if plate.width != side {
             plate.width = side;
         }
     }
-    let wide = px(if clear { TITLE_ROW } else { ROW_WIDE });
-    for mut row in &mut rows {
-        if row.width != wide {
-            row.width = wide;
+    let wide = px(if clear { TITLE_ROW } else if files { FILES_WIDE } else { ROW_WIDE });
+    let all = game.rows();
+    for (i, mut row) in &mut rows {
+        let over = px(if all.get(i.0).is_some_and(|r| game.sets_apart(*r)) { APART } else { 0.0 });
+        if (row.width, row.margin.top) != (wide, over) {
+            (row.width, row.margin.top) = (wide, over);
         }
     }
-    let room = if clear { px(TITLE_NOTE) } else { Val::Auto };
+    let room = px(if clear { TITLE_NOTE } else { ROW_WIDE });
     for mut note in &mut notes {
         if note.max_width != room {
             note.max_width = room;
@@ -213,7 +235,9 @@ pub fn scroll(
     mut thumbs: Query<&mut Node, (With<RailThumb>, Without<Opening>)>,
 ) {
     let Ok(window) = windows.single() else { return };
-    let (all, many) = (game.rows().len(), room_for(window.height() / scale.0));
+    let rows_now = game.rows();
+    let between = apart(&game, &rows_now);
+    let (all, many) = (rows_now.len(), room_for(window.height() / scale.0, between));
     let was = reach.top;
     if reach.many != many || reach.last != game.row {
         // (From the top there is also what stands over the first row.)
@@ -227,14 +251,14 @@ pub fn scroll(
     const SETTLES: u8 = 3;
     reach.still = if reach.top != was { SETTLES } else { reach.still.saturating_sub(1) };
     let step = ROW + ROW_GAP;
-    let high = px(many as f32 * step);
+    let high = px(many as f32 * step + between);
     for mut node in &mut openings {
         if node.height != high {
             node.height = high;
         }
     }
     for mut at in &mut rows {
-        let to = Vec2::new(0.0, reach.top as f32 * step);
+        let to = Vec2::new(0.0, if reach.top == 0 { 0.0 } else { down_to(&game, &rows_now, reach.top) });
         if at.0 != to {
             at.0 = to;
         }
@@ -268,10 +292,11 @@ pub fn arrange(
         // Down from its row, or up if there is no room under it.
         let high = all.len() as f32 * PICK + PICK_PAD * 2.0;
         let step = ROW + ROW_GAP;
-        let i = i.saturating_sub(reach.top);
-        let (under, over) = ((i + 1) as f32 * step, i as f32 * step - ROW_GAP - high);
+        let first = if reach.top == 0 { 0.0 } else { down_to(&game, &rows, reach.top) };
+        let down = down_to(&game, &rows, i) - first;
+        let (under, over) = (down + step, down - ROW_GAP - high);
         // (Where there is room neither over nor under it, it lies over the row itself.)
-        let lowest = reach.many as f32 * step - high;
+        let lowest = reach.many as f32 * step + apart(&game, &rows) - high;
         let top = px(if under <= lowest { under } else if over >= 0.0 { over } else { lowest.min(under).max(-OVER_ROWS) });
         if node.top != top {
             node.top = top;

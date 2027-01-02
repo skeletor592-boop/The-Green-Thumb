@@ -9,9 +9,11 @@ mod chat;
 mod chore;
 mod books;
 mod fades;
+mod marks;
 pub mod menu;
 mod texts;
 mod report;
+mod sheets;
 mod toasts;
 
 pub use books::PAGE;
@@ -194,6 +196,7 @@ enum Shows {
     Keys,
     /// What is in the hand.
     Held,
+    Boxes,
     /// What can be done with what is looked at.
     Hint,
     Bag,
@@ -226,7 +229,7 @@ enum Shows {
     Asks,
     Answer(asks::Which),
     /// Behind the rows of the main menu, whose pictures are to be seen beside it.
-    Title,
+    Side,
     /// Only for a pot with a plant in it.
     Bar(bool),
     /// What is wrong with the plant, if anything is.
@@ -417,12 +420,14 @@ fn gild(game: Res<Game>, mut all: Query<(&Says, &mut TextColor)>) {
             Says::BagName => exotic(game.bag.as_ref().and_then(|b| b.held(&game.play)).and_then(|i| if let Item::Seeds(s) = i { Some(s) } else { None })),
             Says::BookLine(i) => exotic(line(*i)),
             Says::BookName => exotic(line(CHOSEN)),
-            Says::BookPrice(_) => false,
+            Says::BookPrice(_) | Says::BagTab(_) => false,
             _ => continue,
         };
         // (What was read already steps back.)
         let read = matches!(says, Says::BookLine(i) | Says::BookPrice(i) if game.book.as_ref().is_some_and(|b| b.row != b.top + i && b.notice(b.top + i, &game.play, &lines).is_some_and(|n| n.read)));
-        ink.set_if_neq(TextColor(if gold { GOLD } else if read { READ } else { CREAM }));
+        // (And so does a page of the bag with nothing on it.)
+        let bare = matches!(says, Says::BagTab(i) if !crate::bag::Bag::has_any(*i, &game.play));
+        ink.set_if_neq(TextColor(if gold { GOLD } else if read || bare { READ } else { CREAM }));
     }
 }
 
@@ -475,7 +480,9 @@ fn show(
             Shows::Story => p.mode == Mode::Story && game.lesson.is_none() && game.bag.is_none(),
             Shows::Asks => game.asks.is_some(),
             Shows::Answer(which) => game.asks.as_ref().is_some_and(|a| a.buttons().contains(which)),
-            Shows::Title => game.page == Page::Character && game.paused || game.title.is_some() && game.page == Page::Main,
+            Shows::Side => game.paused && !game.page.pictured(),
+            // (A small game needs the room.)
+            Shows::Boxes => p.chore.is_none(),
             Shows::Held => game.hands_free() && p.chore.is_none(),
             Shows::Hint => game.hands_free() && !p.hint.is_empty(),
             Shows::Corner => game.bag.is_none(),
@@ -499,7 +506,7 @@ fn show(
             Shows::BagTrait(t) => game.bag.as_ref().is_some_and(|b| b.sifts_by().contains(t)),
             Shows::BagOrder(by) => game.bag.as_ref().is_some_and(|b| b.offers(*by)),
             Shows::BookSort => game.reads().is_some_and(|b| b.sorts()),
-            Shows::BookSellAll => game.reads().is_some_and(|b| b.sells_all(p).is_some()),
+            Shows::BookSellAll => game.reads().is_some_and(|b| b.for_all(p).is_some()),
             Shows::Card => pot.is_some() && game.hands_free() && p.chore.is_none(),
             Shows::Food => pot.is_some_and(|x| x.fed.is_some()),
             Shows::Cure => pot.is_some_and(|x| x.plant.as_ref().is_some_and(|p| p.guard.is_some())),
@@ -546,7 +553,7 @@ fn names(
     mut old: Query<(Entity, &NameOver, &mut Node, &mut BackgroundColor, &Children)>,
     mut words: Query<&mut Text>,
 ) {
-    let others = if game.paused || game.book.is_some() || game.play.asleep() { &[][..] } else { &game.play.others };
+    let others = if game.paused || game.film.is_some() || game.book.is_some() || game.play.asleep() { &[][..] } else { &game.play.others };
     let Ok((camera, from)) = eye.single() else { return };
     let from = &GlobalTransform::from(*from);
     const OVER: f32 = 2.0;
@@ -597,5 +604,5 @@ pub fn plugin(app: &mut App) {
         .add_systems(Startup, build)
         .add_systems(Update, (menu::point, books::point, books::scroll, bag::point, asks::point).before(Rules))
         .add_systems(Update, (scale, write, fill, show, gild, menu::scroll, menu::arrange, menu::veil, books::light, books::mark, shade, sleep, names, bar::show, bag::light, board::arrange, board::light, asks::light).after(Rules))
-        .add_systems(Update, (toasts::show, toasts::ring, fades::fade, report::show, chore::show, chat::show).after(Rules));
+        .add_systems(Update, (toasts::show, toasts::ring, marks::show, fades::fade, report::show, chore::show, chat::show).after(Rules));
 }

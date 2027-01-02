@@ -158,7 +158,78 @@ impl Site {
     }
 }
 
-/// What a place is called: its room, or the land around the house.
+/// A part of the land around a house: its name, and west, north, east and south of it from the corner of the house.
+type Ground = (&'static str, [f32; 4]);
+
+impl Site {
+    /// The parts of its yard, each named after what is there. Where two overlap it is the first. They cover all
+    /// of it up to the fence.
+    fn grounds(self) -> &'static [Ground] {
+        match self {
+            Site::Cabin => &[
+                ("CAMPFIRE", [3.6, 11.6, 8.2, 16.0]),
+                ("VEGETABLE GARDEN", [10.0, 9.0, 16.0, 14.5]),
+                ("PORCH GARDEN", [-0.5, 8.5, 10.0, 11.6]),
+                ("BACK MEADOW", [-7.0, -6.0, 16.0, 0.0]),
+                ("WEST MEADOW", [-7.0, 0.0, 0.0, 11.6]),
+                ("EAST MEADOW", [9.0, 0.0, 16.0, 9.0]),
+                ("LAKE MEADOW", [-7.0, 8.5, 16.0, 17.0]),
+            ],
+            Site::House => &[
+                ("FOUNTAIN TERRACE", [3.4, 16.3, 9.6, 22.5]),
+                ("DECK GARDEN", [-0.5, 13.5, 13.5, 16.3]),
+                ("BACK BEDS", [-9.0, 23.4, 27.0, 26.0]),
+                ("FRONT PATH", [11.2, -10.0, 17.3, 4.0]),
+                ("FRONT LAWN", [-9.0, -10.0, 11.2, 0.0]),
+                ("EAST SIDE", [13.0, -10.0, 27.0, 13.5]),
+                ("WEST SIDE", [-9.0, 0.0, 0.0, 13.5]),
+                ("WEST LAWN", [-9.0, 13.5, 6.5, 26.0]),
+                ("EAST LAWN", [6.5, 13.5, 27.0, 26.0]),
+            ],
+            Site::Apartment => &[
+                ("FIRE CIRCLE", [5.2, 11.0, 9.8, 15.6]),
+                ("BACK WALK", [-5.0, -3.5, 16.0, 0.0]),
+                ("WEST TERRACE", [-5.0, 0.0, 0.0, 9.9]),
+                ("EAST TERRACE", [11.0, 0.0, 16.0, 9.9]),
+                ("WEST ROOF GARDEN", [-5.0, 9.9, 7.5, 16.5]),
+                ("EAST ROOF GARDEN", [7.5, 9.9, 16.0, 16.5]),
+            ],
+        }
+    }
+}
+
+/// What a place is called: its room, or that part of the land around the house.
 pub fn called(p: Vec3) -> &'static str {
-    Room::at(p).map_or(match Site::at(p) { Site::Cabin => "MEADOW", Site::House => "YARD", Site::Apartment => "ROOF GARDEN" }, Room::name)
+    if let Some(room) = Room::at(p) {
+        return room.name();
+    }
+    let site = Site::at(p);
+    let at = p - site.origin();
+    let there = |x: &&Ground| { let [w, n, e, s] = x.1; (w..=e).contains(&at.x) && (n..=s).contains(&at.z) };
+    site.grounds().iter().find(there).map_or("YARD", |x| x.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whoever stands in the open always knows where: no part of a yard is without a name, and no name is there for
+    /// nothing.
+    #[test]
+    fn every_part_of_a_yard_has_a_name() {
+        for site in Site::ALL {
+            let [w, n, e, s] = site.fence();
+            let mut heard = std::collections::BTreeSet::new();
+            const STEP: f32 = 0.25;
+            for i in 0..((e - w) / STEP) as usize {
+                for j in 0..((s - n) / STEP) as usize {
+                    let p = Vec3::new(w + (i as f32 + 0.5) * STEP, 0.0, n + (j as f32 + 0.5) * STEP);
+                    let name = called(p);
+                    assert_ne!(name, "YARD", "{site:?}: {}", p - site.origin());
+                    heard.insert(name);
+                }
+            }
+            assert!(site.grounds().iter().all(|g| heard.contains(g.0)), "{site:?}: {heard:?}");
+        }
+    }
 }

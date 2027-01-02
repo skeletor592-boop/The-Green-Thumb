@@ -6,7 +6,7 @@ use crate::{
     coop::{Hears, Hosting, MOST_PEOPLE, Says, VERSION, Visiting, World, name_of},
     game::{Ask, Company, Game, Home, Near},
     menu::Page,
-    notices::Kind,
+    notices::{Kind, News},
 };
 use bevy::{platform::cell::SyncCell, prelude::*};
 use oz_net::{
@@ -288,6 +288,7 @@ fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
     let own = std::mem::take(&mut game.play.spread);
     let mut news = Vec::new();
     let mut written: Vec<(u8, String)> = game.coop.chat.outgoing().into_iter().map(|text| (0, text)).collect();
+    let mut points: Vec<(u8, Vec3)> = game.coop.ping.take().into_iter().map(|at| (0, at)).collect();
     let mut gone = Vec::new();
     for event in h.door.poll() {
         match event {
@@ -298,6 +299,7 @@ fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
                 if let Some((_, seat)) = h.seats.iter().find(|s| s.0 == peer) {
                     match says {
                         Says::Chat(text) => written.push((*seat, text)),
+                        Says::Ping(at) => points.push((*seat, at)),
                         says => h.hosting.hear(*seat, says, &mut game.play, house, light),
                     }
                 } else if let Says::Hello { version, name, token } = says {
@@ -314,7 +316,7 @@ fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
                             h.seats.push((peer, seat));
                             let world = h.hosting.world(seat, &game.shared.name, &game.play);
                             h.door.host().send(peer, &Hears::Welcome { seat, host: game.name(), world }.write());
-                            news.push((Kind::People, format!("{} {}", h.hosting.name(seat), if back.is_some() { "IS BACK" } else { "CAME IN" })));
+                            news.push(News::of(Kind::People, format!("{} {}", h.hosting.name(seat), if back.is_some() { "IS BACK" } else { "CAME IN" })));
                         }
                         Err(why) => {
                             h.door.host().send(peer, &Hears::No(why.into()).write());
@@ -334,16 +336,25 @@ fn host(h: &mut Hosted, game: &mut Game, home: &Home, dt: f32) {
         h.door_step.retain(|d| d.0 != peer);
         if let Some(i) = h.seats.iter().position(|s| s.0 == peer) {
             let (_, seat) = h.seats.remove(i);
-            news.extend(h.hosting.part(seat, &mut game.play, house, light).map(|name| (Kind::People, format!("{name} WENT HOME"))));
+            news.extend(h.hosting.part(seat, &mut game.play, house, light).map(|name| News::of(Kind::People, format!("{name} WENT HOME"))));
         }
     }
     h.hosting.show(&mut game.play);
-    for (kind, line) in &news {
-        game.play.noted(*kind, line);
+    for line in &news {
+        game.play.noted(line);
     }
-    for (kind, line) in own.into_iter().chain(news) {
+    for line in own.into_iter().chain(news) {
+        let words = Hears::News(line).write();
         for (peer, _) in &h.seats {
-            h.door.host().send(*peer, &Hears::News(kind, line.clone()).write());
+            h.door.host().send(*peer, &words);
+        }
+    }
+    for (seat, at) in points {
+        // (Their own they have seen already, and so has the host.)
+        if seat == 0 || game.play.pinged(seat, at) {
+            for (peer, _) in h.seats.iter().filter(|s| s.1 != seat) {
+                h.door.host().send(*peer, &Hears::Ping { seat, at }.write());
+            }
         }
     }
     // (Everybody reads it in the order in which it came to the host.)
@@ -494,7 +505,8 @@ fn hears(way: &mut Way, me: &mut Visiting, game: &mut Game, home: &Home) -> bool
             ClientEvent::Message(words) => match Hears::read(&words) {
                 Some(Hears::World(world)) => me.hear(world, &mut game.play, &home.house, &home.light),
                 Some(Hears::People(people, busy)) => me.see(people, busy, &mut game.play, &home.house, &home.light),
-                Some(Hears::News(kind, news)) => game.play.noted(kind, &news),
+                Some(Hears::News(news)) => game.play.noted(&news),
+                Some(Hears::Ping { seat, at }) => drop(game.play.pinged(seat, at)),
                 Some(Hears::Chat { seat, name, text }) => drop(game.hears_from(seat, &name_of(&name), &text)),
                 _ => {}
             },
@@ -531,6 +543,9 @@ fn guest(way: &mut Way, me: &mut Visiting, clock: &mut f32, game: &mut Game, hom
 fn say(client: &mut Client<Words, Words>, me: &mut Visiting, game: &mut Game) {
     for text in game.coop.chat.outgoing() {
         client.send(&Says::Chat(text).write());
+    }
+    if let Some(at) = game.coop.ping.take() {
+        client.send(&Says::Ping(at).write());
     }
     client.send_latest(&Says::Body(game.play.body()).write());
     if let Some(acts) = me.say() {

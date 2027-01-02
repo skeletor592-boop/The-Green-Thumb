@@ -203,6 +203,7 @@ impl Play {
             Act::Buy(list) => drop(self.order(list)),
             Act::Open { id } => drop(self.open(id)),
             Act::BuyHome(site) => drop(self.buy_home(site)),
+            Act::Travel(site) => self.all_travel(site),
             Act::BuySprinklers(site) => drop(self.buy_sprinklers(site)),
             Act::Sprinklers(site, on) => self.turn_sprinklers(site, on),
             Act::Sell { id } => drop(self.sell(id)),

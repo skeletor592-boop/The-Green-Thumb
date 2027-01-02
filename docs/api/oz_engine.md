@@ -234,6 +234,8 @@ pub struct Canvas {
 * `pub fn line(&mut self, (x0, y0): (i32, i32), (x1, y1): (i32, i32), ink: Ink)`
 * `pub fn ring(&mut self, x: f32, y: f32, radius: f32, thick: f32, ink: Ink)` - The edge of a circle, so many pixels thick.
 * `pub fn disc(&mut self, x: i32, y: i32, radius: i32, ink: Ink)`
+* `pub fn oval(&mut self, at: Vec2, half: Vec2, turn: f32, ink: Ink)` - An oval with a smooth edge: its middle, half its length and half its width, and how far it is turned.
+* `pub fn stroke(&mut self, a: Vec2, b: Vec2, thick: f32, ink: Ink)` - A line with round ends and a smooth edge.
 * `pub fn text(&mut self, x: i32, y: i32, size: i32, ink: Ink, text: &str) -> i32` - Words, from their top left corner. Says where they end.
 * `pub fn bold(&mut self, x: i32, y: i32, size: i32, ink: Ink, text: &str)` - Words over the world: with a dark edge, so they read on anything.
 * `pub fn centred(&mut self, x: i32, y: i32, size: i32, ink: Ink, text: &str)`

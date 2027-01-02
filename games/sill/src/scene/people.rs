@@ -7,11 +7,12 @@ use crate::{
     cans::CanKind,
     folk::{self, HAND, Piece},
     game::{Game, Home},
-    house::{Site, Tap},
+    house::{Site, Tap, cast},
     play::{Body, Deed, Pours, Tool},
     outfit::Outfit,
     plants::Pile,
     shape::{Look, mix, smooth},
+    young::Gear,
 };
 use bevy::{light::NotShadowCaster, platform::collections::HashMap, prelude::*};
 use std::f32::consts::{PI, TAU};
@@ -80,6 +81,13 @@ impl Figure {
         // Out of reach of a walk, they are simply there.
         const LEAP: f32 = 2.5;
         let (to, yaw) = if b.typing { (Site::at(b.feet).chair(), AT_SCREEN) } else { (b.feet, b.yaw) };
+        // Their arms and what they hold reach farther than they may walk: before a wall they stand back a little.
+        const REACHES: f32 = 0.72;
+        const BREAST: f32 = 1.1;
+        const BACK: f32 = 0.36;
+        let ahead = Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
+        let wall = if b.typing || b.sits { None } else { cast(&home.house.solids, to + Vec3::Y * BREAST, ahead, REACHES) };
+        let to = to - ahead * wall.map_or(0.0, |w| (REACHES - w.at.with_y(0.0).distance(to.with_y(0.0))).clamp(0.0, BACK));
         let was = self.feet;
         self.feet = if was.distance(to) > LEAP { to } else { was + (to - was) * soon };
         // The short way round.
@@ -118,6 +126,7 @@ impl Figure {
         match b.deed {
             Deed::Nothing => 0.0,
             Deed::Spray => Deed::aims(self.since),
+            Deed::Rake => Deed::strokes(self.since),
             _ => Deed::reach(self.since),
         }
     }
@@ -168,12 +177,14 @@ impl Figure {
     }
 
     /// How a tool is held by a hand whose arm is lifted so far: as upright as its holder would.
-    fn held(&self, tool: Tool, arm: f32, shake: f32) -> Transform {
+    fn held(&self, tool: Tool, kind: usize, arm: f32, shake: f32) -> Transform {
         // Where the fingers close about it.
         let (grasp, lean) = match tool {
             Tool::Water => (Vec3::new(0.0, 0.2, 0.005), -0.72 * self.tipped),
             Tool::Soil => (Vec3::new(0.0, 0.06, 0.0), -0.95 - 0.35 * self.tipped + shake * self.tipped),
             Tool::Food | Tool::Care => (Vec3::new(0.0, 0.09, 0.0), 0.0),
+            // (Their points away from whoever holds them, and a little towards the ground.)
+            Tool::Gear if Gear::ALL.get(kind).is_some_and(|g| g.digs()) => (Vec3::new(0.0, 0.06, 0.0), Gear::POINTS),
             _ => (Vec3::new(0.0, -0.05, 0.0), -0.3),
         };
         let turn = Quat::from_rotation_x(lean - arm);
@@ -282,14 +293,14 @@ pub fn people(mut commands: Commands, time: Res<Time>, home: Res<Home>, game: Re
     for (TheirTool(seat, tool, kind), mut at, mut shown) in &mut all.p1() {
         let (Some(f), Some(o)) = (folk.0.get_mut(seat), others.iter().find(|o| o.seat == *seat)) else { continue };
         let b = &o.body;
-        let yes = b.tool == *tool && o.holds.is_none() && !b.typing && (!matches!(tool, Tool::Seeds | Tool::Water | Tool::Soil | Tool::Food | Tool::Care) || *kind == b.kind as usize);
+        let yes = b.tool == *tool && o.holds.is_none() && !b.typing && (!matches!(tool, Tool::Seeds | Tool::Water | Tool::Soil | Tool::Food | Tool::Care | Tool::Gear) || *kind == b.kind as usize);
         shown.set_if_neq(super::visible(yes));
         if !yes {
             continue;
         }
         let arm = posed(Piece::ArmRight, f, b, false, t);
         let own = Transform::from_translation(f.feet).with_rotation(Quat::from_rotation_y(f.yaw)) * arm;
-        *at = f.held(*tool, f.arms(b, false, t)[1], shake);
+        *at = f.held(*tool, *kind, f.arms(b, false, t)[1], shake);
         if *tool == Tool::Water && *kind == super::HOSE_KIND {
             // Level, or a little down at what is watered.
             let turn = Quat::from_rotation_x(mix(-0.35, -0.12, f.tipped) - f.arms(b, false, t)[1]);

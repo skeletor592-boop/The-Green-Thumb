@@ -1,13 +1,17 @@
-//! Weeds in the beds, flowers that somebody pollinates, and what is cooked on a stove or over a fire: when there is
+//! Weeds in the beds and the rake for them, flowers that somebody pollinates, and what is cooked on a stove or over a fire: when there is
 //! something to do, and what comes of it. The small games themselves are in `play/chores.rs`.
 
 use super::{Act, Chore, Deed, Heard, Plant, Play, Pot, Thing, Wish, chores::SHOWN};
-use crate::{house::fittings::Fitting, plants::{PotKind, Species}, stock::Stock};
-use super::chores::{ROUNDS, TASTY, WEEDS, Work};
+use crate::{house::{House, fittings::Fitting}, plants::{PotKind, Species}, stock::Stock};
+use super::chores::{ROUNDS, TASTY, Work};
 
 /// Days until a bed in the open is full of weeds, and how much slower things grow among them.
 const WEEDS_AFTER: f32 = 4.5;
 const CROWDED: f32 = 0.6;
+/// Parts that the weeds around a plant come out in. (What is said over the network is counted in them.)
+pub const WEEDS: usize = 6;
+/// From here on they are seen, and there is something to rake: as a part of a bed that is full of them.
+pub const SEEN_WEEDS: f32 = 0.1;
 /// From this age on a fruit plant is in bloom, until it is grown.
 const BLOOMS: f32 = 0.6;
 /// The most that fits into a pan.
@@ -16,7 +20,6 @@ const PAN: u8 = 6;
 const PLAIN: f32 = 1.2;
 const BETTER: f32 = 0.2;
 /// As good as somebody in a hurry does it, where no games are wanted.
-const FAIR_WEEDS: u8 = 4;
 const FAIR_POLLEN: u8 = 1;
 const FAIR_MEAL: u8 = 2;
 
@@ -38,7 +41,7 @@ impl Species {
 }
 
 impl Plant {
-    /// Whether the weeds around it should be pulled.
+    /// Whether the weeds around it should be raked out.
     pub fn weedy(&self) -> bool {
         !self.dead && self.weeds >= 1.0
     }
@@ -114,7 +117,7 @@ impl Play {
     }
 
     /// A frame at the stove.
-    pub(super) fn cooks(&mut self, mut chore: Chore, w: &Wish, dt: f32) {
+    pub(super) fn cooks(&mut self, mut chore: Chore, w: &Wish, house: &House, dt: f32) {
         /// Seconds from one sizzle to the next.
         const SIZZLES: f32 = 0.42;
         let Work::Cook { on, .. } = chore.work else { return };
@@ -122,7 +125,7 @@ impl Play {
         if !self.on.contains(&on) || w.remove && chore.over.is_none() {
             return self.tell("LEFT AS IT WAS");
         }
-        chore.step(w, dt);
+        chore.step(w, house, dt);
         if let Work::Cook { sizzles, .. } = &mut chore.work && chore.over.is_none() {
             *sizzles -= dt;
             if *sizzles <= 0.0 {
@@ -165,21 +168,39 @@ impl Play {
         (worth > 0).then_some(dollars)
     }
 
-    pub(super) fn begin_weeds(&mut self, id: u32) {
-        if !self.games {
-            return self.finish_weeds(id, FAIR_WEEDS);
+    /// The rake in the hand: as long as the button is held it is drawn through the weeds around what is looked at,
+    /// again and again until none are left.
+    pub(super) fn rake(&mut self, w: &Wish, house: &House, dt: f32) {
+        /// Of [`WEEDS`], what comes out with each. What little is left then comes with the last one.
+        const OUT: u8 = 2;
+        const LITTLE: f32 = 0.32;
+        /// Metres from where one looks that still count as there.
+        const ABOUT: f32 = 0.7;
+        self.rakes = (self.rakes - dt).max(0.0);
+        let hit = self.cast(house, self.eye(), self.ahead(), super::REACH + 0.4).filter(|h| h.normal.y > 0.5).map(|h| h.at);
+        let wild = |p: &&Pot| p.plant.as_ref().is_some_and(|x| x.weeds > SEEN_WEEDS);
+        let aimed = self.aimed().filter(wild);
+        let near = || { let hit = hit?; self.pots.iter().filter(wild).map(|p| (p.at.distance(hit), p)).filter(|x| x.0 < ABOUT).min_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1) };
+        let Some(pot) = aimed.or_else(near) else {
+            self.hint = if self.aimed().is_some_and(|p| p.kind == PotKind::Ground) { "NO WEEDS HERE" } else { "AIM AT WEEDS IN A BED TO RAKE THEM OUT" }.into();
+            return;
+        };
+        let (id, at, weeds) = (pot.id, pot.at, pot.plant.as_ref().map_or(0.0, |x| x.weeds));
+        self.hint = "HOLD TO RAKE OUT THE WEEDS".into();
+        if !w.using || self.rakes > 0.0 {
+            return;
         }
-        self.chore = Some(Chore::weed(id));
-        self.heard.push(Heard::Choose);
-    }
-
-    pub(super) fn finish_weeds(&mut self, id: u32, out: u8) {
-        let Some(at) = self.pot(id).map(|p| p.at) else { return };
+        self.rakes = Deed::RAKES;
+        let last = weeds < LITTLE;
+        let out = if last { WEEDS as u8 } else { OUT };
         self.clear_weeds(id, out);
         self.acts.push(Act::Weed { id, out });
-        self.heard.push(Heard::Harvest);
-        self.does(Deed::Clear, at);
-        self.tell(if out as usize >= WEEDS { "ALL THE WEEDS ARE GONE" } else if out > 0 { "MOST WEEDS ARE GONE. THE REST GROWS BACK" } else { "THE WEEDS ARE STILL THERE" });
+        self.heard.push(Heard::Rake);
+        self.does(Deed::Rake, at);
+        if last {
+            self.heard.push(Heard::Harvest);
+            self.tell("ALL THE WEEDS ARE GONE");
+        }
     }
 
     /// Takes weeds from around a plant and from those beside it.

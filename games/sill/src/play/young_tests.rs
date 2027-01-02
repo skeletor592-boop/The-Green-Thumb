@@ -162,31 +162,70 @@ fn an_overgrown_plant_is_trimmed_in_a_small_game() {
     assert!(p.acts.iter().any(|a| matches!(a, Act::Trim { clean: 5, .. })));
 }
 
+/// What somebody who is good at it does next.
+fn plays_well(work: &Work) -> Wish {
+    // (As the stick does: full speed until one is nearly there.)
+    let to = |from: Vec2, to: Vec2| { let way = (to - from) * 14.0; Vec2::new(way.x, -way.y).clamp_length_max(1.0) };
+    match work {
+        Work::Treat { pests, aim, .. } => {
+            let goal = pests.iter().find(|x| !x.hit).map_or(*aim, |x| x.at);
+            if goal.distance(*aim) < 0.05 { press() } else { Wish { walk: to(*aim, goal), ..Default::default() } }
+        }
+        Work::Hunt(h) => {
+            let seen: Vec<Vec2> = h.bugs.iter().filter(|b| b.fell.is_none() && h.open(b.at)).map(|b| h.seen(b.at).0).collect();
+            match seen.iter().min_by(|a, b| a.distance(h.aim).total_cmp(&b.distance(h.aim))) {
+                // None on this side: round the plant.
+                None => Wish { walk: Vec2::X, ..Default::default() },
+                Some(goal) if goal.distance(h.aim) < HUNT_PUFF * 0.4 => press(),
+                Some(goal) => Wish { turn: ((*goal - h.aim) * 0.3).clamp_length_max(0.03), ..Default::default() },
+            }
+        }
+        Work::Wipe(x) => {
+            let goal = (0..x.needs.len()).filter(|i| x.needs[*i] > 0.0).map(crate::play::wipe::middle).min_by(|a, b| a.distance(x.aim).total_cmp(&b.distance(x.aim)));
+            Wish { using: x.oil > 0.05 && x.left < 17.9, walk: goal.map_or(Vec2::ZERO, |g| to(x.aim, g)), ..Default::default() }
+        }
+        Work::Swat(x) => {
+            let goal = x.gnats.iter().filter(|g| g.sticks.is_none()).map(|g| g.at).min_by(|a, b| a.distance(x.aim).total_cmp(&b.distance(x.aim)));
+            Wish { walk: goal.map_or(Vec2::ZERO, |g| to(x.aim, g) * 0.5), ..Default::default() }
+        }
+        Work::Fly(x) => {
+            let goal = x.flowers.iter().find(|f| !f.taken && f.at.x - x.far > x.at.x).map_or(x.aim, |f| Vec2::new(0.4, f.at.y));
+            Wish { walk: to(x.aim, goal), ..Default::default() }
+        }
+        Work::Trim { .. } | Work::Cook { .. } => Wish::default(),
+    }
+}
+
+/// Each remedy has its game. Who does it well is rid of more at once, and the eye is where it was when it is over.
 #[test]
 fn a_remedy_that_is_aimed_well_works_sooner() {
-    let much = |well: bool| {
-        let (mut p, ids) = before(&[PotKind::Terracotta]);
-        grows(&mut p, ids[0], Species::Basil);
-        p.pots[0].plant.as_mut().expect("it").sick = Some(Sick { ail: Ail::Aphids, much: 0.9 });
-        p.games = true;
-        let cure = Cure::ALL.iter().position(|c| c.helps(Ail::Aphids)).expect("one");
-        p.stock.add(Item::Cure(Cure::ALL[cure]), 1);
-        let had = p.stock.count(Item::Cure(Cure::ALL[cure]));
-        holds(&mut p, Tool::Care, cure);
-        uses(&mut p, ids[0]);
-        assert!(p.chore.is_some() && p.stock.count(Item::Cure(Cure::ALL[cure])) == had, "used up when it is over");
-        for _ in 0..3000 {
-            let Some(Chore { work: Work::Treat { pests, aim, .. }, .. }) = &p.chore else { break };
-            let goal = pests.iter().find(|x| !x.hit).map_or(*aim, |x| x.at);
-            let way = goal - *aim;
-            let w = if !well { Wish::default() } else if way.length() < 0.05 { press() } else { Wish { walk: Vec2::new(way.x, -way.y).normalize(), ..Default::default() } };
-            go(&mut p, w, 1);
-        }
-        assert!(p.chore.is_none() && p.stock.count(Item::Cure(Cure::ALL[cure])) == had - 1);
-        plant(&p, ids[0]).sick.map_or(0.0, |s| s.much)
-    };
-    let (well, badly) = (much(true), much(false));
-    assert!(well < badly * 0.6, "{well} {badly}");
+    for (cure, ail) in [(Cure::Soap, Ail::Aphids), (Cure::Neem, Ail::Mites), (Cure::Traps, Ail::Gnats), (Cure::Copper, Ail::Mildew)] {
+        let much = |well: bool| {
+            let (mut p, ids) = before(&[PotKind::Terracotta]);
+            grows(&mut p, ids[0], Species::Basil);
+            p.pots[0].plant.as_mut().expect("it").sick = Some(Sick { ail, much: 0.9 });
+            p.games = true;
+            p.stock.add(Item::Cure(cure), 1);
+            let had = p.stock.count(Item::Cure(cure));
+            holds(&mut p, Tool::Care, Cure::ALL.iter().position(|c| *c == cure).expect("it"));
+            uses(&mut p, ids[0]);
+            assert!(p.chore.is_some() && p.stock.count(Item::Cure(cure)) == had, "used up when it is over");
+            let (looked, mut done) = (p.near.unwrap_or((p.lens, p.yaw, p.pitch)), (0, 0));
+            for _ in 0..3000 {
+                let Some(chore) = &p.chore else { break };
+                done = chore.score();
+                let w = if well { plays_well(&chore.work) } else { Wish::default() };
+                go(&mut p, w, 1);
+            }
+            go(&mut p, Wish::default(), 1);
+            assert!(p.chore.is_none() && p.stock.count(Item::Cure(cure)) == had - 1, "{cure:?}");
+            assert_eq!((p.lens, p.yaw, p.pitch), looked, "{cure:?}");
+            (plant(&p, ids[0]).sick.map_or(0.0, |s| s.much), done)
+        };
+        let (well, badly) = (much(true), much(false));
+        assert!(well.0 < badly.0 * 0.6, "{cure:?}: {well:?} {badly:?}");
+        assert!(badly.1.0 * 2 <= badly.1.1, "{cure:?}: it does not do itself: {badly:?}");
+    }
 }
 
 #[test]
@@ -241,7 +280,7 @@ fn in_the_yard(age: f32) -> (Play, u32) {
 }
 
 #[test]
-fn weeds_come_up_in_beds_and_are_pulled_in_a_small_game() {
+fn weeds_come_up_in_beds_and_are_raked_out() {
     let (mut p, id) = in_the_yard(1.0);
     days(&mut p, 6.0);
     assert!(plant(&p, id).weedy() && p.notices.list.iter().filter(|n| n.kind == Kind::Weeds).count() == 1);
@@ -250,27 +289,20 @@ fn weeds_come_up_in_beds_and_are_pulled_in_a_small_game() {
     grows(&mut q, ids[0], Species::Basil);
     days(&mut q, 6.0);
     assert!(plant(&q, ids[0]).weeds == 0.0);
-    p.games = true;
-    p.begin_weeds(id);
-    for _ in 0..4000 {
-        let Some(Chore { work: Work::Weed { sprouts, aim, .. }, .. }) = &p.chore else { break };
-        let goal = sprouts.iter().find(|s| s.weed && !s.out).map_or(*aim, |s| s.at);
-        let way = goal - *aim;
-        let w = if way.length() < 0.03 { Wish { using: true, ..Default::default() } } else { Wish { walk: Vec2::new(way.x, -way.y).normalize() * 0.5, ..Default::default() } };
-        go(&mut p, w, 1);
+    // One looks at the plant, holds the button, and after a few strokes there are none.
+    let at = p.pot(id).expect("it").at;
+    p.feet = at + Vec3::new(0.0, 0.0, 1.0);
+    (p.yaw, p.pitch) = (0.0, -1.0);
+    p.take(Pick { tool: Tool::Gear, kind: Gear::ALL.iter().position(|g| *g == Gear::Rake) });
+    let (mut acts, mut strokes) = (Vec::new(), 0);
+    for _ in 0..200 {
+        go(&mut p, Wish { using: true, ..Default::default() }, 1);
+        strokes += p.acts.iter().filter(|a| matches!(a, Act::Weed { .. })).count();
+        acts.append(&mut p.acts);
     }
-    assert!(p.chore.is_none() && plant(&p, id).weeds == 0.0);
-    assert!(p.acts.iter().any(|a| matches!(a, Act::Weed { out: 6, .. })), "{:?}", p.acts);
-}
-
-/// Whoever pulls everything out has pulled out the wrong ones too.
-#[test]
-fn a_seedling_that_is_torn_out_counts_against_the_weeds() {
-    let mut chore = Chore::weed(9);
-    let Work::Weed { sprouts, .. } = &mut chore.work else { panic!() };
-    assert_eq!((sprouts.iter().filter(|s| s.weed).count(), sprouts.iter().filter(|s| !s.weed).count()), (WEEDS, SEEDLINGS));
-    sprouts.iter_mut().for_each(|s| s.out = true);
-    assert_eq!(chore.score(), (WEEDS - SEEDLINGS, WEEDS));
+    assert!(plant(&p, id).weeds < 0.01 && (3..=5).contains(&strokes), "{strokes} strokes");
+    assert!(matches!(acts.last(), Some(Act::Weed { out: 6, .. })), "{acts:?}");
+    assert_eq!(p.deed, Deed::Rake);
 }
 
 #[test]
@@ -281,9 +313,7 @@ fn flowers_that_are_pollinated_bear_more() {
     assert!(p.begin_pollen(id));
     for _ in 0..6000 {
         let Some(Chore { work, .. }) = &p.chore else { break };
-        let Work::Pollinate { order, touched, aim, .. } = work else { panic!() };
-        let way = order.get(*touched).map_or(Vec2::ZERO, |f| FLOWERS[*f] - *aim);
-        let w = if work.watches() { Wish::default() } else if way.length() < 0.05 { press() } else { Wish { walk: Vec2::new(way.x, -way.y).normalize() * 0.5, ..Default::default() } };
+        let w = plays_well(work);
         go(&mut p, w, 1);
     }
     assert!(p.chore.is_none() && plant(&p, id).pollen == 3, "{:?}", plant(&p, id).pollen);
@@ -342,4 +372,29 @@ fn weeds_and_pollen_are_kept_in_a_save() {
     let back = Play::load(&p.save(), house, light).expect("a save");
     let x = back.pots[0].plant.as_ref().expect("kept");
     assert_eq!((x.weeds, x.pollen, x.species), (0.5, 2, plant(&p, id).species));
+}
+
+/// A small pot is hardly felt, a large one is, and more so once it is full and wet. Free hands are as fast as ever.
+#[test]
+fn heavy_pots_are_carried_slowly() {
+    let slows = |kind, soil, wet| {
+        let (mut p, _) = before(&[kind]);
+        (p.pots[0].soil, p.pots[0].wet) = (soil, wet);
+        p.pots[0].slows()
+    };
+    let all = [slows(PotKind::Terracotta, 0.0, 0.0), slows(PotKind::Terracotta, 1.0, 0.5), slows(PotKind::LargeTerracotta, 1.0, 0.5), slows(PotKind::Barrel, 1.0, 0.5), slows(PotKind::Barrel, 1.0, 1.0)];
+    assert!(all[0] > 0.95 && all[4] >= 0.3 && all.is_sorted_by(|a, b| a > b), "{all:?}");
+    let goes = |carries: bool| {
+        let (mut p, ids) = before(&[PotKind::Barrel]);
+        (p.pots[0].soil, p.pots[0].wet) = (1.0, 1.0);
+        if carries {
+            holds(&mut p, Tool::Hands, 0);
+            uses(&mut p, ids[0]);
+            assert!(p.carried.is_some());
+        }
+        p.yaw = 0.0;
+        go(&mut p, Wish { walk: Vec2::NEG_Y, ..Default::default() }, 30);
+        p.going.length()
+    };
+    assert!(goes(true) < goes(false) * 0.6);
 }

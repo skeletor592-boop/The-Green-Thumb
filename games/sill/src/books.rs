@@ -439,7 +439,7 @@ pub struct Reading {
     pub(crate) came: u32,
 }
 
-const AUTOMATIC: &str = "AUTOMATIC WATERING";
+const AUTOMATIC: &str = "SPRINKLERS";
 
 /// Automatic watering, for each house that is theirs.
 fn sprinklers(p: &Play) -> impl Iterator<Item = Line> {
@@ -483,6 +483,16 @@ fn has_one(p: &Play, item: Item) -> bool {
 
 fn wanted(cart: &List, item: Item) -> u8 {
     cart.iter().find(|x| x.0 == item).map_or(0, |x| x.1)
+}
+
+/// What something is called in a list: on the page of the beds nobody has to be told that each is one, nor on that of the seeds.
+fn short(item: Item, page: Option<Goods>) -> String {
+    let name = item.name();
+    match page {
+        Some(Goods::Beds) => name.replace(" BED,", ",").trim_end_matches(" HIGH").into(),
+        Some(Goods::Seeds) => name.trim_end_matches(" SEEDS").into(),
+        _ => name,
+    }
 }
 
 impl Reading {
@@ -582,7 +592,9 @@ impl Reading {
             Line::Item(item) if self.book == Book::Computer && item.once() => (item.name(), format!("${}", item.price())),
             Line::Item(item) if self.book == Book::Computer => {
                 let dollars = item.price() * if self.now() == Tab::Cart && !self.search.on() { wanted(cart, item) as u32 } else { 1 };
-                (item.name(), format!("HAVE {}  {:>4}", p.stock.amount(item, p.units), format!("${dollars}")))
+                // (What there is none of says nothing: a column of zeros is only in the way.)
+                let have = if p.stock.count(item) > 0 { format!("HAVE {}", p.stock.amount(item, p.units)) } else { String::new() };
+                (short(item, self.goods()), format!("{have}  {:>4}", format!("${dollars}")))
             }
             // (On a page of nothing but seeds that need not be said of each.)
             Line::Item(Item::Seeds(s)) if self.goods() == Some(Goods::Seeds) => (s.def().name.into(), p.stock.amount(Item::Seeds(s), p.units)),
@@ -672,7 +684,7 @@ impl Reading {
                     _ => "A LOT",
                 };
                 let light = if d.light.1 < 0.95 { format!("{} AND UP, NOT FULL SUN", bright(d.light.0)) } else { format!("{} AND UP", bright(d.light.0)) };
-                card(d.name, format!("{}.  FROM {}", e.latin, e.home), format!("{}\n\nLIGHT: {light}\nWATER: {water}\nGROWN IN: ABOUT {} DAYS\nHARVEST: {harvest}\nMORE OF THEM: {}\nSEEDS ${}, GROWN PLANT ${}\n\n{}", e.about, d.days, s.how_to_propagate(), d.seed_price, d.sells, if s.is_tree() { format!("{} IN A POT IT STAYS A SAPLING: PLANT IT OUTSIDE.", e.tip) } else if s.likes_water() { format!("{} GROWS IN WATER SYSTEMS TOO.", e.tip) } else { e.tip.into() }), "")
+                card(d.name, format!("{}.  FROM {}", e.latin, e.home), format!("{}\n\nTYPE: {}\nLIGHT: {light}\nWATER: {water}\nGROWN IN: ABOUT {} DAYS\nHARVEST: {harvest}\nMORE OF THEM: {}\nSEEDS ${}, GROWN PLANT ${}\n\n{}", e.about, e.chapter.whole_name(), d.days, s.how_to_propagate(), d.seed_price, d.sells, if s.is_tree() { format!("{} IN A POT IT STAYS A SAPLING: PLANT IT OUTSIDE.", e.tip) } else if s.likes_water() { format!("{} GROWS IN WATER SYSTEMS TOO.", e.tip) } else { e.tip.into() }), "")
             }
             Line::Ail(a) => {
                 let d = a.def();
@@ -706,7 +718,7 @@ impl Reading {
                 };
                 card(AUTOMATIC, under, format!("{what}\n\n{more}"), does)
             }
-            Line::Notice(i) => p.notices.list.get(i).map_or_else(|| card("", String::new(), String::new(), ""), |n| card(n.kind.name(), when(n.time, p.clock), n.text.clone(), if p.notices.unread() > 0 { "MARK ALL AS READ" } else if self.sure { "YES, CLEAR THE LIST" } else { "CLEAR THE LIST" })),
+            Line::Notice(i) => p.notices.list.get(i).map_or_else(|| card("", String::new(), String::new(), ""), |n| card(n.kind.name(), when(n.time, p.clock), n.text.clone(), if n.about.is_some() { "SHOW ME WHERE" } else { "" })),
             Line::Empty(why) => {
                 let what = match self.now() {
                     _ if self.search.on() => "TRY FEWER LETTERS, OR A SORT OF THING: HERBS, POTS, LIGHTS.",
@@ -861,7 +873,46 @@ impl Reading {
         }
     }
 
-    /// The button under a notification: it marks all of them as read, and then clears the list, if that is pressed twice.
+    /// A notification was pressed: it has been read, and the plant it is about is pointed out. False if that closes
+    /// the book.
+    fn follow(&mut self, notice: usize, p: &mut Play) -> bool {
+        p.heard.push(crate::play::Heard::Choose);
+        let Some(n) = p.notices.list.get_mut(notice) else { return true };
+        n.read = true;
+        match n.about.map(|plant| p.point_out(plant)) {
+            Some(Ok(())) => return false,
+            Some(Err(why)) => self.said = why,
+            None => self.said.clear(),
+        }
+        true
+    }
+
+    /// The pointer is on a line: if that is a notification, it has been read.
+    pub fn hovers(&self, line: usize, p: &mut Play, cart: &List) {
+        if let Some(Line::Notice(i)) = self.lines(p, cart).get(line) && let Some(n) = p.notices.list.get_mut(*i) {
+            n.read = true;
+        }
+    }
+
+    /// What the button under the list does to all that is in it, if there is one.
+    pub fn for_all(&self, p: &Play) -> Option<String> {
+        if self.book == Book::Notices && !p.notices.list.is_empty() {
+            return Some(if p.notices.unread() > 0 { "MARK ALL AS READ" } else if self.sure { "YES, CLEAR THE LIST" } else { "CLEAR THE LIST" }.into());
+        }
+        self.sells_all(p).map(|(dollars, _)| format!("{} FOR ${dollars}", if self.sure { "YES, SELL ALL" } else { "SELL ALL" }))
+    }
+
+    /// Presses it.
+    pub fn do_for_all(&mut self, p: &mut Play) {
+        if self.book == Book::Notices {
+            p.heard.push(crate::play::Heard::Choose);
+            self.tidy_up(&mut p.notices);
+        } else {
+            self.sell_all(p);
+        }
+    }
+
+    /// Marks all notifications as read, and then clears the list, if that is pressed twice.
     fn tidy_up(&mut self, all: &mut Notices) {
         if all.unread() > 0 {
             all.read_all();
@@ -907,10 +958,8 @@ impl Reading {
         if nav.left != nav.right && let (Book::Computer, Line::Item(item)) = (self.book, self.chosen(p, cart)) {
             self.put(item, if nav.right { 1 } else { -1 }, p, cart);
         }
-        if nav.accept && matches!(self.chosen(p, cart), Line::Notice(_)) {
-            p.heard.push(crate::play::Heard::Choose);
-            self.tidy_up(&mut p.notices);
-            return true;
+        if nav.accept && let Line::Notice(i) = self.chosen(p, cart) {
+            return self.follow(i, p);
         }
         !nav.accept || self.press(p, cart)
     }
@@ -945,9 +994,9 @@ impl Reading {
         }
     }
 
-    /// Whether a click on a line only chooses it, and only the button does something: things to buy, and notifications.
+    /// Whether a click on a line only chooses it, and only the button does something: things to buy.
     pub fn sells(&self, line: Line) -> bool {
-        self.book == Book::Computer && matches!(line, Line::Item(_)) || matches!(line, Line::Notice(_))
+        self.book == Book::Computer && matches!(line, Line::Item(_))
     }
 
     /// Scrolls so that the list begins at a share of the way, 0 to 1. What is chosen stays in sight.
@@ -1061,7 +1110,7 @@ pub fn describe(item: Item, units: Units, clock: Clock) -> (String, String) {
             let d = k.def();
             let lit = format!(" ON A TIMER FROM {} TO {}: PLANTS UNDER IT GROW AS IF THEY STOOD IN THE SUN.", clock.at(6.0), clock.at(22.0));
             let more = if d.tank > 0.0 { " FOR HERBS, GREENS AND SMALL FRUIT. KEEP THE TANK FULL: THEY GROW MUCH FASTER." } else if d.family == Family::Beds { " STANDS IN THE YARD OR ON THE DECK. SOW STRAIGHT INTO ITS SOIL." } else if d.family == Family::Lights { &lit } else if d.family == Family::Shades { " IT KEEPS OUT ABOUT HALF THE SUN, FOR PLANTS THAT HAVE TOO MUCH." } else { "" };
-            (d.family.name().into(), format!("{}.{more}\n\n{}.", d.about, units.size(d.size)))
+            (d.family.name().into(), format!("{}.{more}\n\n{}.", d.about.trim_end_matches('.'), units.size(d.size)))
         }
     }
 }
@@ -1094,12 +1143,40 @@ mod tests {
         r.dwell(&mut p, 0.5);
         assert_eq!((read(&p), r.row), (vec!["TWO".to_string()], 2));
         assert_eq!(Tab::News(Topic::Money).name(&p, &cart), "MONEY & PARCELS (1)");
-        r.turn(&accept(), &mut p, &mut cart);
+        // To press one that is about nothing in the yard only reads it.
+        assert!(r.turn(&accept(), &mut p, &mut cart) && p.notices.unread() == 3 && p.marks.is_empty());
+        r.do_for_all(&mut p);
         assert_eq!((p.notices.unread(), p.notices.list.len(), Tab::News(Topic::All).name(&p, &cart)), (0, 4, "ALL".to_string()));
-        r.turn(&accept(), &mut p, &mut cart);
+        r.do_for_all(&mut p);
         assert_eq!(p.notices.list.len(), 4, "it asks first");
-        assert!(r.turn(&accept(), &mut p, &mut cart) && p.notices.list.is_empty());
+        r.do_for_all(&mut p);
+        assert!(p.notices.list.is_empty() && r.for_all(&p).is_none());
         r.dwell(&mut p, 2.0);
+    }
+
+    /// A notification about a plant leads to it, and the pointer reads what it is on.
+    #[test]
+    fn a_notification_shows_its_plant() {
+        let Home { house, light } = home();
+        let (mut p, mut cart) = (Play::garden_house(house, light), List::new());
+        p.pots[0].plant = Some(Plant::new(Species::Tomato, 1.0, 77));
+        p.announce(crate::notices::News::on(77, Kind::Thirst, "THE TOMATO IS THIRSTY"));
+        p.announce(crate::notices::News::on(78, Kind::Thirst, "SOMETHING THAT IS GONE"));
+        let mut r = Reading::open(Book::Notices);
+        r.hovers(0, &mut p, &cart);
+        assert_eq!(p.notices.unread(), 1);
+        // The one that is gone is not pointed out, and the book stays open.
+        assert!(r.turn(&accept(), &mut p, &mut cart) && !r.said.is_empty() && p.marks.is_empty());
+        r.choose(1);
+        assert_eq!(r.card(&p, &cart).does, "SHOW ME WHERE");
+        assert!(!r.turn(&accept(), &mut p, &mut cart));
+        assert!(p.marks.len() == 1 && p.notices.unread() == 0);
+        let at = p.marked_at(&p.marks[0]).expect("it is there");
+        assert!(at.y > p.pots[0].at.y && at.with_y(0.0).distance(p.pots[0].at.with_y(0.0)) < 0.3);
+        for _ in 0..200 {
+            p.step(&Wish::default(), house, light, 0.05);
+        }
+        assert!(p.marks.is_empty(), "for a few seconds only");
     }
 
     #[test]
@@ -1358,5 +1435,30 @@ mod tests {
         r.sell_all(&mut p);
         r.sell_all(&mut p);
         assert!(p.stock.money == money + all && p.pots.iter().filter(|x| x.plant.is_some()).count() == 1, "{}", r.said);
+    }
+
+    /// Name and price of everything that is for sale fit beside each other in a line of the list.
+    #[test]
+    fn no_line_of_the_shop_is_too_long() {
+        /// Letters that are beside the buttons for more and fewer.
+        const ROOM: usize = 38;
+        let home = crate::testing::home();
+        let mut p = Play::new(&home.house, &home.light);
+        let cart = List::default();
+        for item in Item::all() {
+            p.stock.unpack(item, 12);
+        }
+        let mut wrong = Vec::new();
+        for (i, tab) in Book::Computer.tabs().iter().enumerate().filter(|t| matches!(t.1, Tab::Shop(_))) {
+            let mut r = Reading::open(Book::Computer);
+            r.go(i);
+            for line in r.lines(&p, &cart) {
+                let (name, price) = r.says(line, &p, &cart);
+                if name.len() + price.trim_start().len() + 1 > ROOM {
+                    wrong.push(format!("{tab:?}: {name} {price}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

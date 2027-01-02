@@ -5,7 +5,7 @@ use crate::{
     foods::Food,
     house::{House, called},
     light::Light,
-    notices::Kind,
+    notices::{Kind, News},
     plants::{Medium, PotKind, SAPLING, Species},
     soils::Mix,
     young::{Cradle, Gear, HEAD_START, OLD_ENOUGH, PLANTLETS, SETS_BACK, Stage, WELL_ENOUGH, Way, Young},
@@ -135,7 +135,7 @@ impl Pot {
     }
 
     /// Lets a young plant get further. Gives what there is to tell of it.
-    pub(super) fn bring_up(&mut self, days: f32, at: Cradle) -> Option<(Kind, String)> {
+    pub(super) fn bring_up(&mut self, days: f32, at: Cradle) -> Option<News> {
         let (kind, place) = (self.kind.medium(), called(self.at));
         let p = self.plant.as_mut().filter(|p| !p.dead)?;
         let was = p.young?;
@@ -145,7 +145,8 @@ impl Pot {
             return None;
         }
         let name = p.species.def().name;
-        Some((Kind::Rooted, match now.stage {
+        let seed = p.seed;
+        Some(News::on(seed, Kind::Rooted, match now.stage {
             Stage::Culture => format!("{} {name} PLANTLETS IN THE {place} ARE READY: TAKE THEM OUT WITH THE SHOVEL", now.left),
             Stage::Cutting if kind == Medium::Water => format!("THE {name} CUTTING IN THE {place} HAS ROOTS: MOVE IT INTO SOIL WITH THE SHOVEL"),
             // (What is where it is to stay simply grows on.)
@@ -258,17 +259,21 @@ impl Play {
         self.carried.as_ref().is_some_and(|c| c.pot.kind == PotKind::Ball)
     }
 
-    /// Shovel, shears, and cuttings in the hand.
-    pub(super) fn propagate(&mut self, w: &Wish) {
+    /// Shovel, shears, the rake, and cuttings in the hand.
+    pub(super) fn propagate(&mut self, w: &Wish, house: &House, dt: f32) {
         let species = Species::ALL[self.cutting_kind];
         let cuts = self.tool == super::Tool::Cuttings;
         let gear = Gear::ALL[self.gear_kind];
+        if gear == Gear::Rake && !cuts {
+            return self.rake(w, house, dt);
+        }
         let Some(i) = self.pots.iter().position(|p| Some(p.id) == self.aim) else {
             self.hint = match gear {
                 _ if cuts && self.stock.count(Item::Cutting(species)) == 0 => format!("NO {} CUTTINGS LEFT: TAKE ONE WITH THE SHEARS", species.def().name),
                 _ if cuts => "AIM AT DAMP SOIL, A ROOTING JAR OR A CULTURE JAR".into(),
                 Gear::Shovel => "AIM AT A PLANT TO DIG IT UP".into(),
                 Gear::Shears => "AIM AT A PLANT TO TRIM IT OR TO TAKE A CUTTING".into(),
+                Gear::Hands | Gear::Rake => String::new(),
             };
             return;
         };
@@ -336,7 +341,17 @@ impl Play {
                 self.does(Deed::Snip, at);
                 self.tell(if species.roots_in_water() { "IT IS IN THE BAG. ROOT IT IN A JAR OF WATER OR IN DAMP SOIL" } else { "IT IS IN THE BAG. ROOT IT IN DAMP SOIL" });
             }
+            // (Hands take things elsewhere, and the rake has been dealt with.)
+            Gear::Hands | Gear::Rake => {}
         }
+    }
+
+    /// What was dug up goes back to where it grew.
+    pub(super) fn back_into_the_earth(&mut self, house: &House, light: &Light) {
+        let Some(c) = self.carried.take() else { return };
+        let home = self.pots.iter().find(|p| p.at.distance(c.from) < SAME).map_or(c.pot.id, |p| p.id);
+        self.acts.push(Act::PutBack { id: c.pot.id, home });
+        self.goes_home(c.pot, c.from, house, light);
     }
 
     /// What was dug up is carried until it is planted.
@@ -344,13 +359,9 @@ impl Play {
         let Some(c) = &self.carried else { return };
         let (id, name) = (c.pot.id, c.pot.plant.as_ref().map_or("PLANT", |p| p.species.def().name));
         if w.remove {
-            if let Some(c) = self.carried.take() {
-                let home = self.pots.iter().find(|p| p.at.distance(c.from) < SAME).map_or(id, |p| p.id);
-                self.acts.push(Act::PutBack { id, home });
-                self.goes_home(c.pot, c.from, house, light);
-                self.heard.push(Heard::Sow);
-                self.tell("BACK WHERE IT WAS");
-            }
+            self.back_into_the_earth(house, light);
+            self.heard.push(Heard::Sow);
+            self.tell("BACK WHERE IT WAS");
             return;
         }
         if let Some(to) = self.look_for(house) {

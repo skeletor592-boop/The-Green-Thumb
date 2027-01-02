@@ -2,7 +2,7 @@
 //! happens unless `SILL_SHOTS=folder` says where they go: then each scene below is set up, drawn
 //! and written there as a `.ppm`, and the game closes. (`SILL_SHOTS_ONLY=roof,sink` takes only these.)
 
-use crate::{play::Chore, young::{Stage, Young}};
+use crate::{film::Film, play::Chore, young::{Stage, Young}};
 use crate::{
     asks::{Asks, Button, Target},
     cans::CanKind,
@@ -82,7 +82,13 @@ const SCENES: &[Scene] = &[
     ("path_house", |g| from_outside(g, v(4.9, 1.9, 13.2), v(6.6, LOW, 16.0)), false),
     ("path_flat", |g| in_the_city(g, 12.0, v(6.4, 1.7, 9.3), v(7.7, -0.2, 11.4)), false),
     ("weeds", weeds, false),
-    ("weeds_game", |g| { weeds(g); let id = g.play.pots[0].id; g.play.chore = Some(crate::play::Chore::weed(id)) }, true),
+    ("rake", |g| { weeds(g); g.play.take(Pick { tool: Tool::Gear, kind: crate::young::Gear::ALL.iter().position(|k| *k == crate::young::Gear::Rake) }) }, false),
+    ("dig_hand", |g| { weeds(g); g.play.take(Pick { tool: Tool::Gear, kind: Some(0) }) }, false),
+    ("ping", |g| { let g2 = g.play.pots.iter().find_map(|p| p.plant.as_ref()).map(|p| p.seed); g.play.marks.clear(); if let Some(seed) = g2 { let _ = g.play.point_out(seed); } }, false),
+    ("stats", |g| (g.paused, g.page, g.row) = (true, Page::Stats, 0), false),
+    ("ao_off", |g| { g.settings.picture.corners = crate::settings::Occlusion::Off; }, false),
+    ("ao_low", |g| { g.settings.picture.corners = crate::settings::Occlusion::Low; }, false),
+    ("ao_high", |g| { g.settings.picture.corners = crate::settings::Occlusion::High; }, false),
     ("pollen_game", |g| { weeds(g); let id = g.play.pots[0].id; g.play.chore = Some(crate::play::Chore::pollinate(id, 3)) }, false),
     ("cook_game", |g| { weeds(g); g.play.on = vec![Fitting::Stove]; g.play.chore = Some(crate::play::Chore::cook(Fitting::Stove, vec![(Species::Tomato, 2)], 3)) }, false),
     ("bloom", |g| { weeds(g); for p in &mut g.play.pots { if let Some(x) = &mut p.plant { (x.weeds, x.age) = (0.0, 0.9); } } }, false),
@@ -237,7 +243,10 @@ const SCENES: &[Scene] = &[
     ("dug", |g| { nursery(g, Tool::Gear, 0); let mut pot = g.play.pots.remove(3); pot.kind = PotKind::Ball; g.play.carried = Some(crate::play::Carried { from: pot.at, pot }); }, true),
     ("overgrown", |g| { nursery(g, Tool::Gear, 1); look_from(&mut g.play, v(10.9, 0.0, 1.2), v(10.95, 0.85, 0.5)); }, true),
     ("game_trim", |g| { nursery(g, Tool::Gear, 1); let id = g.play.pots[4].id; g.play.chore = Some(Chore::trim(id)); }, true),
-    ("game_treat", |g| { nursery(g, Tool::Care, 0); let id = g.play.pots[4].id; g.play.chore = Some(Chore::treat(id, Cure::ALL[0], Ail::Aphids)); }, true),
+    ("game_treat", |g| remedied(g, Cure::Soap, Ail::Aphids), true),
+    ("game_soap", |g| remedied(g, Cure::Soap, Ail::Mites), true),
+    ("game_neem", |g| remedied(g, Cure::Neem, Ail::Mites), true),
+    ("game_traps", |g| remedied(g, Cure::Traps, Ail::Gnats), true),
     ("game_spots", |g| { nursery(g, Tool::Care, 0); let id = g.play.pots[4].id; g.play.chore = Some(Chore::treat(id, Cure::ALL[0], Ail::Mildew)); }, true),
     ("menu_ui", |g| { (g.paused, g.page, g.row) = (true, Page::Interface, 5); }, false),
     ("bag_tools", |g| { g.play.stock = Stock::plenty(); opens_bag(g, 15, 0) }, false),
@@ -254,6 +263,31 @@ const SCENES: &[Scene] = &[
     ("up_late", |g| { has(g, Tool::Hands, 0.0); g.settings.clock = crate::units::Clock::Halves; g.play.time = 5.0 + 4.9999 / 24.0; look_from(&mut g.play, v(3.9, 0.0, 3.2), v(2.4, 0.5, 1.6)) }, false),
     ("menu_modes", |g| { (g.paused, g.page, g.row) = (true, Page::Modes, 0); }, false),
     ("menu_creative", |g| { (g.paused, g.page, g.row) = (true, Page::Modes, 2); }, false),
+    ("tale0_2.75", |_| {}, false),
+    ("tale0_7.75", |_| {}, false),
+    ("tale0_12.75", |_| {}, false),
+    ("tale1_2.75", |_| {}, false),
+    ("tale1_7.75", |_| {}, false),
+    ("tale1_12.25", |_| {}, false),
+    ("tale2_2.75", |_| {}, false),
+    ("tale2_8", |_| {}, false),
+    ("tale2_12.75", |_| {}, false),
+    ("tale3_2.75", |_| {}, false),
+    ("tale3_8", |_| {}, false),
+    ("tale3_12.75", |_| {}, false),
+    ("tale4_3", |_| {}, false),
+    ("tale4_8.25", |_| {}, false),
+    ("tale4_13.25", |_| {}, false),
+    ("tale5_2.75", |_| {}, false),
+    ("tale5_8", |_| {}, false),
+    ("tale5_13", |_| {}, false),
+    ("tale6_2.5", |_| {}, false),
+    ("tale6_7.25", |_| {}, false),
+    ("tale6_11.75", |_| {}, false),
+    ("tale7_2.75", |_| {}, false),
+    ("tale7_8", |_| {}, false),
+    ("tale7_13.25", |_| {}, false),
+    ("tale7_19", |_| {}, false),
     ("letter", |g| { g.play.set_mode(Mode::Story); g.read_letter(); }, false),
     ("letter_long", |g| { g.play.set_mode(Mode::Story); g.play.tale.step = 13; g.read_letter(); }, false),
     ("letter_last", |g| { g.play.set_mode(Mode::Story); g.play.tale.step = 18; g.read_letter(); }, false),
@@ -655,7 +689,10 @@ pub fn direct(mut commands: Commands, home: Res<Home>, curtain: Res<Curtain>, mu
     let Some(now) = roll.frame.checked_sub(FIRST) else { return };
     let (which, since) = ((now / SETTLES) as usize, now % SETTLES);
     let Some((name, set, holds)) = roll.scenes.get(which).copied() else {
-        exit.write(AppExit::Success);
+        // (To be measured by `tools/bench.sh`, the last one stays.)
+        if std::env::var_os("SILL_STAY").is_none() {
+            exit.write(AppExit::Success);
+        }
         return;
     };
     if since == 0 {
@@ -675,6 +712,13 @@ pub fn direct(mut commands: Commands, home: Res<Home>, curtain: Res<Curtain>, mu
             if let Some(film) = &mut game.film {
                 film.go(at, &mut game.play, &home.house, &home.light);
             }
+        }
+        // A scene of the story: its chapter, and so many seconds after it began.
+        if let Some((tale, at)) = name.strip_prefix("tale").and_then(|n| n.split_once('_')).and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))) {
+            let own = std::mem::replace(&mut game.play, Play::new(&home.house, &home.light));
+            let (mut film, mut stage) = Film::tell(tale, own, &home.house, &home.light);
+            film.go(at, &mut stage, &home.house, &home.light);
+            (game.film, game.play, game.fresh) = (Some(film), stage, true);
         }
         // The main menu, before the picture with that number.
         if let Some(view) = name.strip_prefix("title").map(|n| n.parse().unwrap_or(0)) {
@@ -975,6 +1019,24 @@ fn sits_by_fire(g: &mut Game, own: bool) {
         let body = Body { feet: log.at, yaw: log.yaw, pitch: -0.1, sits: true, tool: Tool::Hands, ..g.play.body() };
         g.play.others = vec![Person { seat: 1, name: "ROBIN".into(), body, holds: None }];
         look_from(&mut g.play, log.at + way * 3.0 + Vec3::new(0.0, 0.0, 1.6), log.at + Vec3::Y * 0.7);
+    }
+}
+
+/// In the middle of the small game of a remedy.
+fn remedied(g: &mut Game, cure: Cure, ail: Ail) {
+    nursery(g, Tool::Care, cure as usize);
+    let house = crate::house::House::new();
+    let id = g.play.pots[4].id;
+    (g.play.games, g.play.stock.cures[cure as usize]) = (true, 2);
+    if let Some(p) = &mut g.play.pots[4].plant {
+        p.sick = Some(crate::ails::Sick { ail, much: 0.8 });
+    }
+    g.play.begin_treat(id, cure, &house);
+    for i in 0..90 {
+        let w = Wish { using: true, used: i == 60, turn: Vec2::new((i as f32 * 0.2).sin() * 0.03, 0.006), ..Default::default() };
+        if let Some(c) = &mut g.play.chore {
+            c.step(&w, &house, 1.0 / 60.0);
+        }
     }
 }
 

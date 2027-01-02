@@ -15,6 +15,7 @@ use crate::{
     keys::Do,
     lesson::Lesson,
     light::Light,
+    notices::Shown,
     menu::{Page, Row},
     net,
     play::{Heard, Mode, Play, Thing, Wish},
@@ -186,6 +187,8 @@ pub struct Coop {
     pub ask: Option<Ask>,
     /// What they write to each other.
     pub chat: Chat,
+    /// Where the player points, until the others have been told.
+    pub ping: Option<Vec3>,
 }
 
 impl Coop {
@@ -268,6 +271,15 @@ impl Game {
         came
     }
 
+    /// Points something out to everybody.
+    pub fn points(&mut self, house: &House) {
+        match self.play.points_at(house) {
+            Some(at) if self.play.pinged(self.play.seat, at) => self.coop.ping = Some(at),
+            Some(_) => {}
+            None => self.play.heard_from_afar.push(Heard::Refuse),
+        }
+    }
+
     /// Whether the mouse looks about, and does not point at anything.
     pub fn looks(&self) -> bool {
         !self.paused && self.coop.chat.writing.is_none() && self.bag.is_none() && self.book.is_none() && self.asks.is_none()
@@ -290,7 +302,7 @@ impl Game {
 
     /// How much the eye is to see, in degrees.
     pub fn view_wanted(&self) -> f32 {
-        if self.book.is_some() || self.film.is_some() || self.title.is_some() { Self::NARROW } else { self.settings.picture.view }
+        if self.book.is_some() || self.film.is_some() || self.title.is_some() || matches!(&self.play.chore, Some(c) if matches!(c.work, crate::play::Work::Hunt(_))) { Self::NARROW } else { self.settings.picture.view }
     }
 
     /// How large everything on the screen is, against what it is drawn for. `room` is the window in pixels of that
@@ -339,10 +351,23 @@ impl Game {
         (self.film, self.play, self.fresh, self.paused) = (Some(film), stage, true, false);
     }
 
-    /// The film is over: the main menu.
+    /// Shows the scene before the letter that has come, and then the letter.
+    pub fn show_tale(&mut self, home: &Home) {
+        let tale = self.play.tale.now().0;
+        let own = std::mem::replace(&mut self.play, Play::new(&home.house, &home.light));
+        let (film, stage) = Film::tell(tale, own, &home.house, &home.light);
+        (self.film, self.play, self.fresh, self.paused) = (Some(film), stage, true, false);
+    }
+
+    /// The film is over: the main menu, or whatever was done before it, with the letter.
     pub fn end_film(&mut self, home: &Home) {
-        if self.film.is_some() {
-            self.show_title(home);
+        match &self.film {
+            Some(film) if film.tells.is_some() => {
+                self.leave_stage();
+                self.read_letter();
+            }
+            Some(_) => self.show_title(home),
+            None => {}
         }
     }
 
@@ -559,7 +584,7 @@ impl Game {
                 }
                 Some(Click::Search) => book.search.typing = true,
                 Some(Click::Does) => nav.accept = true,
-                Some(Click::SellAll | Click::Sort(None)) if book.sells_all(&self.play).is_some() => book.sell_all(&mut self.play),
+                Some(Click::SellAll | Click::Sort(None)) if book.for_all(&self.play).is_some() => book.do_for_all(&mut self.play),
                 Some(Click::Sort(by)) if book.sorts() => {
                     book.sort_by(by);
                     self.sort = book.sort;
@@ -598,9 +623,9 @@ impl Game {
 
 fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Option<Res<Curtain>>) {
     let game = &mut *game;
-    (game.play.units, game.play.clock, game.play.outfit, game.play.games) = (game.settings.units, game.settings.clock, game.settings.outfit, game.settings.games);
-    if game.play.night.is_some() {
-        // Somebody went to bed: whatever the others had open is put away.
+    (game.play.units, game.play.clock, game.play.outfit, game.play.games, game.play.warned) = (game.settings.units, game.settings.clock, game.settings.outfit, game.settings.games, game.settings.notices != Shown::None);
+    if game.play.asleep() {
+        // Somebody went to bed, or to another house: whatever the others had open is put away.
         (game.book, game.bag, game.asks) = (None, None, None);
     }
     if let Some(title) = &mut game.title
@@ -642,7 +667,9 @@ fn step(time: Res<Time>, home: Res<Home>, mut game: ResMut<Game>, curtain: Optio
     }
     // A letter waits until whoever gets it has their hands free.
     if game.play.tale.unread && game.lesson.is_none() && game.hands_free() {
-        game.read_letter();
+        // (A house that friends are in cannot wait for a film.)
+        if game.coop.state == Company::Alone && !game.filmed { game.show_tale(&home) } else { game.read_letter() }
+        return;
     }
     if let Some(lesson) = &mut game.lesson
         && !lesson.watch(&mut game.play, wish.used, dt)

@@ -89,7 +89,7 @@ fn every_page_fits_and_has_a_way_back() {
     g.coop.found = vec![Near { name: "A".into(), people: 1, address: "x".into() }; 9];
     for state in [Company::Alone, Company::HostingOnline, Company::HostingLocal, Company::Joining, Company::Visiting] {
         g.coop.state = state;
-        for page in [Page::Main, Page::Files(Why::New), Page::Files(Why::Save), Page::Files(Why::Load), Page::Names(Why::Load), Page::Coop, Page::Graphics, Page::Sound, Page::Interface, Page::Controls, Page::Pad] {
+        for page in [Page::Main, Page::Files(Why::New), Page::Files(Why::Save), Page::Files(Why::Load), Page::Names(Why::Load), Page::Coop, Page::Stats, Page::Graphics, Page::Sound, Page::Interface, Page::Controls, Page::Pad] {
             g.page = page;
             let rows = g.rows();
             assert!(if page.pictured() { rows.len() <= crate::board::MOST_LABELS } else { rows.len() <= MOST_ROWS }, "{page:?}");
@@ -104,7 +104,7 @@ fn a_visit_leaves_the_own_house_alone() {
     let mut g = game();
     let home = home();
     (g.begun, g.play.time) = (true, 7.5);
-    let world = World { number: 0, ack: 0, time: 3.25, speed: 0, lamps: Vec::new(), on: Vec::new(), mode: Mode::Story, tale: (8, 0), bought: Default::default(), water: Default::default(), harvests: 2, pots: Vec::new(), people: Vec::new(), night: None, parcels: Vec::new(), shelves: Vec::new(), stock: crate::stock::Stock::starter() };
+    let world = World { number: 0, ack: 0, time: 3.25, speed: 0, lamps: Vec::new(), on: Vec::new(), mode: Mode::Story, tale: (8, 0), bought: Default::default(), water: Default::default(), harvests: 2, pots: Vec::new(), people: Vec::new(), night: None, moved: Default::default(), parcels: Vec::new(), shelves: Vec::new(), stock: crate::stock::Stock::starter() };
     g.visit(1, world, home);
     // (What their friend has read long ago is no news.)
     assert!(g.play.tale.step == 8 && !g.play.tale.unread);
@@ -130,7 +130,7 @@ fn a_new_game_goes_where_it_is_told_to() {
     g.press(Row::New, 0, home);
     g.press(Row::Begin(Mode::Free), 0, home);
     assert_eq!((g.page, g.rows()), (Page::Files(Why::New), vec![Row::NewFile, Row::File(1), Row::Back]));
-    assert_eq!(Row::File(1).value(&g), "FREE PLAY, DAY 9, 2 PLANTS");
+    assert_eq!(Row::File(1).value(&g), "FREE PLAY  DAY 9       2 PLANTS");
     g.press(Row::NewFile, 0, home);
     g.typed(home);
     assert_eq!((g.settings.slot, g.play.time as u32, g.saves.len()), (2, 1, 2));

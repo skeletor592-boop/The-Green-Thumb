@@ -269,6 +269,60 @@ fn while_the_host_is_in_the_menu_the_clock_stands_for_everybody() {
     t.same();
 }
 
+/// What a guest buys and sells on the computer is between two steps of the game, and the host hears of it.
+#[test]
+fn what_a_guest_orders_is_ordered_for_everybody() {
+    let mut t = Table::new(2);
+    t.wait(30);
+    let (money, parcels) = (t.host.stock.money, t.host.parcels.len());
+    t.guests[0].1.trade(Act::Buy(List::from([(Item::Pot(PotKind::Terracotta), 1)])));
+    t.wait(60);
+    assert!(t.host.stock.money < money && t.host.parcels.len() == parcels + 1, "{} {}", t.host.stock.money, t.host.parcels.len());
+    assert!(t.guests.iter().all(|g| g.1.stock.money == t.host.stock.money && g.1.parcels.len() == parcels + 1));
+}
+
+/// Whoever it is that goes to another house, everybody goes along; and what they carried stays in the old one.
+#[test]
+fn everybody_moves_house_together() {
+    for who in [0, 1] {
+        let mut t = Table::new(3);
+        t.wait(30);
+        let from = t.host.site();
+        for to in [Site::Cabin, Site::Apartment, from] {
+            let pots: Vec<_> = t.host.pots.iter().map(|p| (p.id, p.at)).collect();
+            let first = pots.iter().find(|p| Site::at(p.1) == from).expect("a pot").0;
+            if to == Site::Cabin {
+                // Somebody else has one in their hands.
+                let at = pots.iter().find(|p| p.0 == first).expect("it").1;
+                let to = [Vec3::X, Vec3::NEG_X, Vec3::Z, Vec3::NEG_Z].into_iter().find(|way| {
+                    look_from(&mut t.guests[1].1, at.with_y(0.0) + *way * 1.1, at + Vec3::Y * 0.1);
+                    t.does(1, with(Tool::Hands), 1);
+                    t.guests[1].1.aim == Some(first)
+                });
+                assert!(to.is_some(), "it can be seen");
+                t.does(1, with(Tool::Hands), 1);
+                t.does(1, hold(), 1);
+                t.wait(20);
+                assert_eq!(t.guests[1].1.carried.as_ref().map(|c| c.pot.id), Some(first));
+            }
+            let goes = if who == 0 { &mut t.host } else { &mut t.guests[who - 1].1 };
+            assert!(goes.travel(to));
+            t.wait(260);
+            let all: Vec<&Play> = std::iter::once(&t.host).chain(t.guests.iter().map(|g| &g.1)).collect();
+            for (i, p) in all.iter().enumerate() {
+                assert!(p.site() == to && !p.asleep() && p.dark() == 0.0 && p.carried.is_none(), "{who} {i}: {:?}", p.site());
+                assert!(all[..i].iter().all(|o| o.feet.distance(p.feet) > 0.4), "{who} {i}: two in one spot");
+            }
+            let mut now: Vec<_> = t.host.pots.iter().map(|p| (p.id, p.at)).collect();
+            now.sort_by_key(|p| p.0);
+            let mut pots = pots;
+            pots.sort_by_key(|p| p.0);
+            assert_eq!(now, pots, "nothing came along");
+            t.same();
+        }
+    }
+}
+
 #[test]
 fn guests_come_to_whichever_house_the_host_is_in() {
     let Home { house, light } = home();

@@ -1,7 +1,7 @@
 //! The things themselves, as the books and the bag show them: each about its own middle, and all of them
 //! about equally large.
 
-use super::{Kit, bare_hand, mesh};
+use super::{Kit, mesh};
 use crate::{
     bag::Held,
     face::PICTURE,
@@ -82,7 +82,7 @@ fn grown(species: Species) -> Pile {
 
 /// What a box shows of a thing, or of the bare hands.
 pub fn picture_of(what: Held) -> Vec<Shape> {
-    let Sized { pile, glow } = what.map_or_else(|| Sized::new(bare_hand(), None), thing);
+    let Sized { pile, glow } = what.map_or_else(|| Sized::new(crate::young::Gear::Hands.pile(), None), thing);
     pile.into_values().chain(glow).collect()
 }
 

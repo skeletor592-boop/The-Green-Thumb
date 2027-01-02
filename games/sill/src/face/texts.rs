@@ -8,7 +8,7 @@ use crate::{
     foods::Food,
     soils::Earth,
     books::{Book, Line, Reading, SHOWN, Tab},
-    game::{Company, Game, NAME_OF_GAME},
+    game::{Company, Game},
     house::called,
     keys::Do,
     young::Gear,
@@ -99,7 +99,7 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::CardWater => pot.map_or("", |x| damp(x.wet)).into(),
         Says::CardLight => pot.map_or("", |x| bright(p.light_on(x))).into(),
         Says::CardWrong => pot.map_or(String::new(), |x| p.wrong_with(x).join("\n")),
-        Says::ChoreTitle | Says::ChoreScore | Says::ChoreSays => p.chore.as_ref().map_or(String::new(), |c| super::chore::says(says, c, &g.prompt(Do::Use), if g.pad { g.family.label(GamepadButton::East) } else { "ESC" })),
+        Says::ChoreTitle | Says::ChoreScore | Says::ChoreSays => p.chore.as_ref().map_or(String::new(), |c| super::chore::says(says, c, &g.prompt(Do::Use), &if g.pad { "LEFT STICK".into() } else { format!("{} {}", g.prompt(Do::Left), g.prompt(Do::Right)) }, if g.pad { g.family.label(GamepadButton::East) } else { "ESC" })),
         Says::ToolName => {
             let left = |name: String, item: Item| if p.creative() { name } else { format!("{name} X{}", p.stock.count(item)) };
             match p.tool {
@@ -121,7 +121,7 @@ pub fn say(says: Says, g: &Game) -> String {
         Says::AsksTitle => g.asks.as_ref().map_or(String::new(), |a| a.title.clone()),
         Says::AsksText => g.asks.as_ref().map_or("", |a| a.text).into(),
         Says::Answer(which) => g.asks.as_ref().map_or("", |a| a.label(which)).into(),
-        Says::FilmTitle => if g.film.as_ref().is_some_and(|f| f.title()) { NAME_OF_GAME } else { "" }.into(),
+        Says::FilmTitle => g.film.as_ref().map_or("", |f| f.title()).into(),
         Says::LessonStep => g.lesson.as_ref().map_or(String::new(), |l| format!("TUTORIAL  {} OF {}", l.number().0, l.number().1)),
         Says::LessonTitle => g.lesson.as_ref().map_or("", |l| if l.praised() { "WELL DONE" } else { l.step().title() }).into(),
         Says::LessonSays => g.lesson.as_ref().filter(|l| !l.praised()).map_or(String::new(), |l| l.step().says(|what| g.prompt(what), g.pad)),
@@ -147,26 +147,29 @@ pub fn say(says: Says, g: &Game) -> String {
                 Some(Row::Begin(mode)) => mode.about(),
                 _ => "",
             },
-            Page::Files(Why::New) => "WHERE SHOULD THE NEW GAME BE SAVED? THE ONE YOU PLAY NOW IS KEPT, UNLESS YOU OVERWRITE IT",
-            Page::Files(Why::Save) => "FROM THEN ON, THE GAME KEEPS SAVING BY ITSELF IN THE FILE YOU CHOOSE",
-            Page::Files(Why::Load) => "WHICH GAME DO YOU WANT TO GO ON WITH? THE ONE YOU PLAY NOW IS SAVED FIRST",
-            Page::Names(_) => "UP TO 16 LETTERS. LEAVE IT EMPTY FOR NO NAME",
+            Page::Files(Why::New) => "CHOOSE WHERE THE NEW GAME IS SAVED. YOU ARE ASKED BEFORE ONE IS REPLACED",
+            Page::Files(Why::Save) => "CHOOSE A FILE. YOU ARE ASKED BEFORE ONE IS REPLACED, AND THE GAME SAVES ITSELF THERE FROM THEN ON",
+            Page::Files(Why::Load) => "CHOOSE A GAME. THE ONE YOU PLAY NOW IS SAVED FIRST",
+            Page::Names(_) => "CHOOSE ONE AND TYPE: UP TO 16 LETTERS. LEAVE IT EMPTY FOR NO NAME",
             Page::Delete(_) => if g.saves.is_empty() { "THERE ARE NO SAVES LEFT" } else { "CHOOSE THE ONE TO DELETE. YOU ARE ASKED FIRST" },
             Page::Interface => match g.rows().get(g.row) {
                 Some(Row::UiSize) => "HOW LARGE THE WRITING AND BOXES ARE WHILE YOU PLAY. FULL PAGES ONLY GET SMALLER",
                 Some(Row::Toasts) => "WHAT COMES UP AT THE TOP RIGHT. URGENT IS WHAT CANNOT WAIT, LIKE A THIRSTY PLANT",
                 Some(Row::Bell) => "THE BELL AT THE TOP RIGHT, WITH HOW MANY NOTIFICATIONS YOU HAVE NOT READ. FADE AWAY SHOWS IT WHEN ONE COMES",
                 Some(Row::Tips) => "WHAT YOU CAN DO WITH THE THING BEFORE YOU, OVER THE BOXES AT THE BOTTOM",
-                Some(Row::Games) => "TRIMMING, REMEDIES, WEEDS, FLOWERS AND COOKING AS SMALL GAMES. OFF DOES THEM AT ONCE",
+                Some(Row::Games) => "TRIMMING, REMEDIES, FLOWERS AND COOKING AS SMALL GAMES. OFF DOES THEM AT ONCE",
                 Some(Row::KeysListed) => "THE LIST OF KEYS AT THE LEFT SIDE OF THE SCREEN",
                 Some(Row::Clock) => "HOW THE TIME OF DAY IS TOLD",
                 Some(Row::Units) => "FOR SOIL, WATER AND SIZES",
                 _ => "",
             },
+            Page::Graphics if g.rows().get(g.row) == Some(&Row::Corners) => "SOFT SHADE WHERE THINGS MEET: IN CORNERS, UNDER POTS AND BETWEEN LEAVES",
             Page::Graphics => "LOWER RESOLUTION AND SHADOWS FIRST IF IT RUNS SLOWLY",
             Page::Sound => "HOW LOUD EVERYTHING IS. MP3 FILES IN THE GAME'S MUSIC FOLDER PLAY INSTEAD OF ITS OWN",
             Page::Coop if g.coop.says.is_empty() && g.coop.state == Company::Alone => "ONE HOUSE FOR UP TO FOUR. GAMES ON YOUR NETWORK SHOW UP HERE BY THEMSELVES",
             Page::Coop => &g.coop.says,
+            Page::Stats if g.coop.state == Company::Visiting => "THE HOUSE OF YOUR FRIEND. WHAT WAS DONE IN ALL IS COUNTED IN THEIR GAME",
+            Page::Stats => "THIS GAME, FROM THE FIRST DAY UNTIL NOW",
             // (Above the pictures of the controls there is no room for one.)
             Page::Main | Page::Controls | Page::Pad => "",
         }.into(),
@@ -189,8 +192,9 @@ pub fn say(says: Says, g: &Game) -> String {
             }
             let others = [(Do::Jump, "JUMP"), (Do::Guide, "PLANT GUIDE"), (Do::Notices, "NOTIFICATIONS"), (Do::Harvest, "HARVEST"), (Do::Remove, "REMOVE"), (Do::Undo, "UNDO"), (Do::Snap, if g.settings.snap { "SNAP IS ON" } else { "SNAP IS OFF" }), (Do::Lamp, "LAMP"), (Do::Faster, "TIME")];
             all.extend(others.into_iter().filter(|x| !g.pad || g.settings.binds.pad(x.0).is_some()).map(|(what, word)| (g.prompt(what), word)));
-            if g.coop.together() && !g.pad {
-                all.push((g.prompt(Do::Chat), "CHAT"));
+            if g.coop.together() {
+                let friends = [(Do::Chat, "CHAT"), (Do::Ping, "PING")];
+                all.extend(friends.into_iter().filter(|x| !g.pad || g.settings.binds.pad(x.0).is_some()).map(|(what, word)| (g.prompt(what), word)));
             }
             all.push((if g.pad { "START" } else { "ESC" }.into(), "MENU"));
             // (All letters are equally wide: what they do stands in a column of its own.)
@@ -231,10 +235,10 @@ fn of_bag(says: Says, g: &Game, b: &Bag) -> String {
         Says::BagValue(t, i) => t.values().get(i).copied().unwrap_or_default().into(),
         Says::BagClear => "CLEAR".into(),
         Says::BagFits => {
-            let many = b.things(p).iter().flatten().count();
+            let many = b.things(p).len();
             format!("{many} {} HERE", if many == 1 { "THING" } else { "THINGS" })
         }
-        Says::BagMany(i) => b.things(p).get(b.top * bag::ACROSS + i).copied().flatten().map_or(String::new(), |item| if p.stock.count(item) == 0 { "NONE".into() } else { super::bar::many(g, item) }),
+        Says::BagMany(i) => b.things(p).get(b.top * bag::ACROSS + i).map_or(String::new(), |item| super::bar::many(g, *item)),
         Says::BagMore => {
             let (many, first) = (b.things(p).len(), b.top * bag::ACROSS);
             let seen = bag::ACROSS * bag::ROWS;
@@ -283,7 +287,7 @@ fn of_book(says: Says, g: &Game, b: &Reading) -> String {
         Says::BookMoreOf => "+".into(),
         Says::BookWant(i) => line_at(i).filter(|l| !matches!(l, Line::Item(item) if item.once())).and_then(|l| b.steps(l, p, cart)).map_or(String::new(), |n| n.to_string()),
         Says::BookSaid => b.said.clone(),
-        Says::BookSellAll => b.sells_all(p).map_or(String::new(), |(dollars, _)| format!("[{}]  {} FOR ${dollars}", if g.pad { label(GamepadButton::West) } else { "R" }, if b.sure { "YES, SELL ALL" } else { "SELL ALL" })),
+        Says::BookSellAll => b.for_all(p).map_or(String::new(), |does| format!("[{}]  {does}", if g.pad { label(GamepadButton::West) } else { "R" })),
         Says::BookSorts => format!("[{}]  SORT", if g.pad { label(GamepadButton::West) } else { "R" }),
         Says::BookSort(by) => b.sort.says(by).into(),
         _ => String::new(),

@@ -390,7 +390,7 @@ fn spot(s: &mut Shape, at: Vec3, up: Vec3, r: f32, colour: Vec3, dice: &mut Dice
 }
 
 /// Places on the leaves, or on the stems of what has none, and which way each looks.
-fn places(pile: &Pile, many: usize, dice: &mut Dice) -> Vec<(Vec3, Vec3)> {
+pub fn places(pile: &Pile, many: usize, dice: &mut Dice) -> Vec<(Vec3, Vec3)> {
     let Some(shape) = [Look::Leaf, Look::Stem, Look::Petal, Look::Fruit].iter().filter_map(|l| pile.get(l)).find(|s| !s.is_empty()) else { return Vec::new() };
     let corners = |t: usize| [0, 1, 2].map(|k| shape.idx[t * 3 + k] as usize);
     let size = |t: usize| { let [a, b, c] = corners(t).map(|i| Vec3::from_array(shape.pos[i])); (b - a).cross(c - a).length() };

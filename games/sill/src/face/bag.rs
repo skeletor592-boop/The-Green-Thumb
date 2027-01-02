@@ -33,9 +33,6 @@ pub const PAGE: Vec2 = Vec2::new(WIDE, DRAWN_FOR.y - TOP * 2.0);
 
 const PAPER: Color = Color::srgba(0.085, 0.080, 0.058, 0.95);
 const REST: Color = Color::srgba(0.95, 0.92, 0.82, 0.16);
-/// Under what there is nothing left of, and its picture.
-const OUT: Color = Color::srgba(0.36, 0.075, 0.05, 0.75);
-const FAINT: Color = Color::srgba(1.0, 1.0, 1.0, 0.35);
 
 /// What can be pressed. Boxes are counted from the first that is shown.
 #[derive(Component)]
@@ -138,7 +135,7 @@ pub fn point(mut game: ResMut<Game>, motion: Res<AccumulatedMouseMotion>, all: Q
     }
     let game = &mut *game;
     let Some(bag) = &mut game.bag else { return };
-    let many = bag.ready(&game.play);
+    let many = bag.things(&game.play).len();
     // One that lies still has nothing to say while keys choose, but the page may move under it.
     let moved = motion.delta != Vec2::ZERO || *was != bag.top;
     *was = bag.top;
@@ -164,9 +161,8 @@ pub fn light(
     mut images: Query<(&Picture, &mut ImageNode, &mut Node)>,
 ) {
     let Some(bag) = &game.bag else { return };
-    let (things, ready) = (bag.things(&game.play), bag.ready(&game.play));
+    let things = bag.things(&game.play);
     let first = bag.top * ACROSS;
-    let out = |i: usize| things.get(i).copied().flatten().is_some_and(|item| game.play.stock.count(item) == 0);
     for (Presses(what), now, mut ground, edge) in &mut plates {
         let on = *now != Interaction::None && !game.pad;
         let want = match what {
@@ -178,13 +174,12 @@ pub fn light(
             Press::Sort(by) if *by == bag.sort.by() => CLAY,
             Press::Sort(_) => if on { CREAM.with_alpha(0.34) } else { TROUGH },
             Press::Tab(_) => if on { TROUGH } else { Color::NONE },
-            Press::Thing(i) if out(first + i) => OUT,
-            Press::Thing(i) if first + i == bag.at && ready > 0 => CREAM.with_alpha(0.34),
+            Press::Thing(i) if first + i == bag.at => CREAM.with_alpha(0.34),
             Press::Thing(_) => TROUGH.with_alpha(0.09),
         };
         ground.set_if_neq(BackgroundColor(want));
         if let (Some(mut edge), Press::Thing(i)) = (edge, what) {
-            edge.set_if_neq(BorderColor::all(if first + i == bag.at && ready > 0 { CREAM } else { REST }));
+            edge.set_if_neq(BorderColor::all(if first + i == bag.at { CREAM } else { REST }));
         }
     }
     // (With the pointer there is no row to be at.)
@@ -195,17 +190,15 @@ pub fn light(
     for (which, mut image, mut node) in &mut images {
         let i = match which {
             Picture::In(i) => first + i,
-            Picture::Large if ready == 0 => usize::MAX,
             Picture::Large => bag.at,
         };
-        let shown = things.get(i).and_then(|what| pictures.of(*what));
+        let shown = things.get(i).and_then(|what| pictures.of(Some(*what)));
         let display = if shown.is_some() { Display::Flex } else { Display::None };
         if node.display != display {
             node.display = display;
         }
-        let tint = if out(i) && matches!(which, Picture::In(_)) { FAINT } else { Color::WHITE };
-        if let Some(shown) = shown && (image.image != shown || image.color != tint) {
-            (image.image, image.color) = (shown, tint);
+        if let Some(shown) = shown && image.image != shown {
+            image.image = shown;
         }
     }
 }

@@ -1,5 +1,5 @@
 //! The ten boxes along the bottom of the screen: what one keeps at hand, and which of it is in the hand.
-//! An empty box is a free hand.
+//! An empty box is a free hand; whoever likes can give the hands a box of their own.
 
 use crate::{
     cans::CanKind,
@@ -132,6 +132,7 @@ impl Play {
                 self.cure_kind = at(&Cure::ALL, c);
                 Tool::Care
             }
+            Some(Item::Gear(Gear::Hands)) => Tool::Hands,
             Some(Item::Gear(g)) => {
                 self.gear_kind = at(&Gear::ALL, g);
                 Tool::Gear
@@ -161,7 +162,10 @@ impl Play {
 
     /// Takes something in the hand, by way of the boxes.
     pub fn take(&mut self, pick: Pick) {
-        self.bar.take(self.meant(pick));
+        let what = self.meant(pick);
+        // (Free hands need no box. They have one only where somebody gave them one.)
+        let free = what == Some(Item::Gear(Gear::Hands)) && !self.bar.boxes.contains(&what);
+        self.bar.take(what.filter(|_| !free));
         self.hold();
         self.heard.push(Heard::Choose);
     }
@@ -171,6 +175,20 @@ impl Play {
         self.bar.put(to, self.meant(pick));
         self.hold();
         self.heard.push(Heard::Choose);
+    }
+
+    /// Clears the boxes of what has been used up. Whoever had the last of it in the hand has free hands then.
+    pub(crate) fn clear_boxes(&mut self) {
+        let mut own = false;
+        for (i, held) in self.bar.boxes.iter_mut().enumerate() {
+            if held.is_some_and(|item| self.stock.count(item) == 0) {
+                *held = None;
+                own |= i == self.bar.at;
+            }
+        }
+        if own {
+            self.hold();
+        }
     }
 
     /// Goes to a box.

@@ -2,11 +2,14 @@
 
 use super::{Gear, HEAD_START};
 use crate::{
-    plants::{self, Medium, Pile, PotKind, Species},
+    ails,
+    house::House,
+    play::{Plant, Pot},
+    plants::{self, Medium, Pile, PotKind, Species, Support},
     shape::{Cut, Dice, Look, Shape, curve, hex, mix},
     soils::Mix,
 };
-use glam::{Vec2, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 const STEEL: u32 = 0xb9bec0;
@@ -41,8 +44,69 @@ impl Gear {
                 steel.ball(v(0.0, PIVOT, 0.0), 0.008, hex(0x8a8c8e), 12, 0.8);
                 Pile::from([(Look::Paint, grip), (Look::Metal, steel)])
             }
+            Gear::Hands => glove(),
+            Gear::Rake => {
+                // A long handle, and a head of bent teeth that spread like a fan.
+                const NECK: f32 = 0.34;
+                const TEETH: usize = 7;
+                grip.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.011, 0.004), (0.0125, 0.03), (0.0095, 0.12), (0.0095, NECK - 0.03), (0.0, NECK - 0.02)], hex(ASH), 20);
+                steel.lathe(Vec3::ZERO, &[(0.0105, NECK - 0.07), (0.0125, NECK - 0.06), (0.011, NECK), (0.0, NECK + 0.004)], hex(GRIP), 18);
+                for i in 0..TEETH {
+                    let side = i as f32 / (TEETH - 1) as f32 * 2.0 - 1.0;
+                    let end = v(side * 0.085, NECK + 0.125 - side * side * 0.018, 0.0);
+                    steel.tube(&curve(&[v(side * 0.005, NECK - 0.01, 0.0), v(side * 0.05, NECK + 0.07, 0.0), end, end + v(side * 0.004, 0.012, -0.014), end + v(side * 0.005, 0.004, -0.042)], 5), 8, None, |t| 0.0032 - 0.0012 * t, |_| hex(STEEL));
+                }
+                // The bar that holds them together.
+                steel.tube(&curve(&[v(-0.058, NECK + 0.078, 0.0), v(0.0, NECK + 0.088, 0.0), v(0.058, NECK + 0.078, 0.0)], 6), 8, None, |_| 0.0032, |_| hex(STEEL));
+                Pile::from([(Look::Wood, grip), (Look::Metal, steel)])
+            }
         }
     }
+}
+
+/// A gardener's glove, held up.
+fn glove() -> Pile {
+    let v = Vec3::new;
+    let (leather, cuff) = (hex(0xc79a62), hex(0x5e7f78));
+    let mut glove = Shape::default();
+    glove.block(v(-0.042, -0.045, -0.014), v(0.042, 0.045, 0.014), leather, 0.013, true);
+    for (i, long) in [0.062, 0.074, 0.07, 0.054].into_iter().enumerate() {
+        let x = -0.031 + i as f32 * 0.0207;
+        let lean = (i as f32 - 1.5) * 0.006;
+        glove.tube(&[v(x, 0.035, 0.0), v(x + lean * 0.5, 0.04 + long * 0.5, 0.002), v(x + lean, 0.04 + long, 0.006)], 12, None, |_| 0.0098, |_| leather);
+        glove.ball(v(x + lean, 0.04 + long, 0.006), 0.0098, leather, 12, 1.0);
+    }
+    glove.tube(&[v(-0.03, -0.025, 0.0), v(-0.058, 0.0, 0.006), v(-0.07, 0.03, 0.012)], 12, None, |_| 0.0115, |_| leather);
+    glove.ball(v(-0.07, 0.03, 0.012), 0.0115, leather, 12, 1.0);
+    let mut wrist = Shape::default();
+    wrist.block(v(-0.046, -0.085, -0.018), v(0.046, -0.038, 0.018), cuff, 0.015, true);
+    Pile::from([(Look::Cloth, glove), (Look::Petal, wrist)])
+}
+
+/// The plant in a pot that stands there, turned so.
+pub fn grown_in(pot: &Pot, x: &Plant, at: Vec3, turn: f32, house: &House, on: Option<Support>) -> Pile {
+    /// What grows at the foot of a tree keeps close to it, as if it were still in a pot.
+    const TRUNK: f32 = 0.12;
+    let high = pot.kind.soil_height(pot.soil);
+    let about = Quat::from_rotation_y(turn);
+    let ground = |q: Vec3| crate::house::cast(&house.solids, at + about * q + Vec3::Y * 0.02, Vec3::NEG_Y, 3.0).map_or(-3.0, |h| h.at.y - at.y);
+    let mut pile = plants::plant(&plants::State { species: x.species, age: x.age, seed: x.seed, wilt: pot.wilt(), leggy: x.leggy, dead: x.dead, soil: high, rim: pot.kind.def().height, wide: if pot.kind == PotKind::Tree { TRUNK } else { pot.kind.inside(high) }, spread: x.species.spreads(pot.kind, x.age), trunk: x.species.trunk(pot.kind, x.age), over: x.over, brown: pot.brown(), on, toward: about.inverse() * pot.toward, ground: &ground });
+    match (pot.kind.medium(), x.young) {
+        (Medium::Water, y) => pile.entry(Look::Petal).or_default().join(roots(y.map_or(1.0, |y| y.far), high, x.seed)),
+        (Medium::Gel, y) => {
+            /// What is free in the jar over the jelly.
+            const FREE: f32 = 0.7;
+            // (Several are seen when half of the time has gone by.)
+            let n = y.map_or(1, |y| if y.far < 0.4 { 1 } else { y.left });
+            pile = plantlets(&pile, n, high, pot.kind.inside(high) * 0.9, pot.kind.def().height * FREE);
+        }
+        _ => {}
+    }
+    if x.weeds > 0.1 {
+        weeds(&mut pile, x.weeds, x.seed, high);
+    }
+    ails::mark(&mut pile, x.sick, x.guard, x.seed, high, pot.kind.inside(high));
+    pile
 }
 
 /// Any cutting, as it is held: a stem with a few leaves. (Which one it is, its name says.)

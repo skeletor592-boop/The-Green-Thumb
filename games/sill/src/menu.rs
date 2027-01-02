@@ -11,11 +11,14 @@ use crate::{
     notices::Shown,
     outfit::{Outfit, Part as Worn},
     play::Mode,
-    settings::{BRIGHTNESS, Screen, Shadows, Tips, UI_SIZE, VIEW},
+    settings::{BRIGHTNESS, Occlusion, Screen, Shadows, Tips, UI_SIZE, VIEW},
     units::{Clock, Units},
 };
 use bevy::prelude::*;
 use oz_input::actions::{Action, ActionMap};
+
+mod stats;
+pub use stats::Stat;
 
 /// The most rows any page with a list has.
 pub const MOST_ROWS: usize = 15;
@@ -38,6 +41,8 @@ pub enum Page {
     /// To throw some of them away.
     Delete(Why),
     Coop,
+    /// All there is to know of the game that is played.
+    Stats,
     /// What the player looks like.
     Character,
     Graphics,
@@ -65,9 +70,10 @@ impl Page {
             Page::Files(Why::New) => "NEW GAME",
             Page::Files(Why::Save) => "SAVE GAME",
             Page::Files(Why::Load) => "LOAD GAME",
-            Page::Names(_) => "NAME YOUR SAVES",
+            Page::Names(_) => "RENAME A SAVE",
             Page::Delete(_) => "DELETE A SAVE",
             Page::Coop => "CO-OP",
+            Page::Stats => "STATS",
             Page::Character => "CHARACTER",
             Page::Graphics => "GRAPHICS",
             Page::Sound => "SOUND",
@@ -98,6 +104,8 @@ pub enum Row {
     Open(Page),
     /// A house to practise in; and while there, on to the next step, or out.
     Lesson,
+    /// A line on the page of numbers. There is nothing to press.
+    Stat(Stat),
     /// The list of notifications.
     Notices,
     /// Writes to friends.
@@ -119,9 +127,9 @@ pub enum Row {
     UiSize,
     /// Which notifications come up by themselves.
     Toasts,
-    /// Whether what can be done stays there, goes away or never comes.
     /// Whether the bell with the number of notifications is there.
     Bell,
+    /// Whether what can be done stays there, goes away or never comes.
     Tips,
     /// The list of keys at the left side.
     KeysListed,
@@ -208,20 +216,17 @@ impl Row {
             Row::Letter => "READ THE LETTER".into(),
             Row::File(slot) => {
                 let now = if g.begun && g.settings.slot == slot { " (NOW)" } else { "" };
-                let verb = match g.page {
-                    Page::Files(Why::New) => "REPLACE ",
-                    Page::Files(Why::Save) if now.is_empty() => "REPLACE ",
-                    _ => "",
-                };
-                format!("{verb}{}{now}", g.file_name(slot))
+                format!("{}{now}", g.file_name(slot))
             }
             Row::NewFile if g.typing == Some(self) => "WHAT IS IT CALLED?".into(),
-            Row::NewFile => "NEW SAVE FILE".into(),
-            Row::Open(Page::Names(_)) => "NAME YOUR SAVES".into(),
+            Row::NewFile => if matches!(g.page, Page::Files(Why::Save)) { "SAVE AS A NEW FILE" } else { "IN A NEW FILE" }.into(),
+            Row::Open(Page::Names(_)) => "RENAME A SAVE".into(),
             Row::Open(Page::Delete(_)) => "DELETE A SAVE".into(),
             Row::Open(Page::Files(Why::Save)) => "SAVE GAME".into(),
             Row::Open(Page::Files(_)) => "LOAD GAME".into(),
             Row::Open(Page::Coop) => "CO-OP".into(),
+            Row::Open(Page::Stats) => "STATS".into(),
+            Row::Stat(what) => what.title().into(),
             Row::Open(Page::Character) => "CHARACTER".into(),
             Row::Open(Page::Graphics) => "GRAPHICS SETTINGS".into(),
             Row::Open(Page::Sound) => "SOUND SETTINGS".into(),
@@ -242,7 +247,7 @@ impl Row {
             Row::Resolution => "RESOLUTION".into(),
             Row::Smooth => "KEEP IT SMOOTH".into(),
             Row::Shadows => "SHADOWS".into(),
-            Row::Corners => "SOFT CORNERS".into(),
+            Row::Corners => "AMBIENT OCCLUSION".into(),
             Row::Edges => "SMOOTH EDGES".into(),
             Row::Glow => "GLOW".into(),
             Row::View => "FIELD OF VIEW".into(),
@@ -302,8 +307,13 @@ impl Row {
             return format!("{}_", &g.text[g.text.len().saturating_sub(SHOWN)..]);
         }
         match self {
+            Row::Stat(what) => what.value(g),
             Row::File(slot) => g.saves.iter().find(|s| s.slot == slot).map_or(String::new(), |s| match s.holds {
-                Some((day, plants)) => format!("{}, DAY {day}, {plants} PLANT{}", s.mode.name(), if plants == 1 { "" } else { "S" }),
+                Some((day, plants)) => {
+                    // (In columns, one under the other: each letter is as wide as any other.)
+                    let (day, plants) = (format!("DAY {day}"), format!("{plants} PLANT{}", if plants == 1 { " " } else { "S" }));
+                    format!("{:<9}  {day:<8}  {plants:>10}", s.mode.name())
+                },
                 None => "CANNOT BE READ".into(),
             }),
             Row::Master | Row::Effects | Row::Nature | Row::Music => format!("{:.0}%", g.slider(self) * 100.0),
@@ -449,6 +459,23 @@ impl Game {
         self.begun && self.title.is_none() && slot == self.settings.slot
     }
 
+    /// Whether a little room is left over a row of the page that is open, because something else begins there: games
+    /// and what is done with them, settings, and the way out.
+    pub fn sets_apart(&self, row: Row) -> bool {
+        match (self.page, row) {
+            (Page::Main, Row::Notices | Row::SkipStep | Row::Lesson | Row::Open(Page::Character) | Row::Exit | Row::EndLesson) => true,
+            (Page::Main, _) => false,
+            (Page::Files(_), Row::Open(Page::Names(_))) => true,
+            (Page::Files(_), Row::File(slot)) => self.saves.first().is_some_and(|s| s.slot == slot) && self.rows().first() == Some(&Row::NewFile),
+            (Page::Coop, Row::HostOnline | Row::Join | Row::Found(0)) => true,
+            (Page::Graphics, Row::Shadows | Row::View) => true,
+            (Page::Sound, Row::Song) => true,
+            (Page::Character, Row::Surprise) => true,
+            (_, Row::Back) => true,
+            _ => false,
+        }
+    }
+
     pub fn rows(&self) -> Vec<Row> {
         match self.page {
             Page::Main => {
@@ -476,8 +503,8 @@ impl Game {
                     (alone && !self.saves.is_empty(), Row::Open(Page::Files(Why::Load))),
                     (self.can_play() && !learning && self.play.mode == Mode::Story, Row::Letter),
                     (self.can_play() && !learning, Row::Notices),
-                    (self.coop.together(), Row::Chat),
                     (learning, Row::SkipStep),
+                    (!learning, Row::Open(Page::Stats)),
                     (!learning, Row::Open(Page::Coop)),
                     (!learning, Row::Open(Page::Character)),
                     (true, Row::Open(Page::Graphics)),
@@ -499,9 +526,10 @@ impl Game {
             Page::Coop => match self.coop.state {
                 Company::Alone => [Row::Called, Row::HostOnline, Row::HostLocal, Row::Join, Row::Paste].into_iter().chain((0..self.coop.found.len().min(MOST_FOUND)).map(Row::Found)).chain([Row::Back]).collect(),
                 Company::Joining => vec![Row::Part, Row::Back],
-                Company::Visiting => vec![Row::Continue, Row::Part, Row::Back],
-                _ => vec![Row::Continue, Row::Code, Row::Part, Row::Back],
+                Company::Visiting => vec![Row::Continue, Row::Chat, Row::Part, Row::Back],
+                _ => vec![Row::Continue, Row::Code, Row::Chat, Row::Part, Row::Back],
             },
+            Page::Stats => Stat::of(self).into_iter().map(Row::Stat).chain([Row::Back]).collect(),
             Page::Character => [Row::Called].into_iter().chain(Worn::SHOWN.map(Row::Wear)).chain([Row::Surprise, Row::Back]).collect(),
             Page::Graphics => vec![Row::Monitor, Row::Resolution, Row::Fullscreen, Row::Vsync, Row::Smooth, Row::Shadows, Row::Corners, Row::Edges, Row::Glow, Row::Brightness, Row::View, Row::Back],
             Page::Interface => vec![Row::UiSize, Row::Toasts, Row::Bell, Row::Tips, Row::KeysListed, Row::Games, Row::Units, Row::Clock, Row::IntroFirst, Row::Back],
@@ -618,6 +646,7 @@ impl Game {
                 self.paused = false;
                 self.coop.chat.open();
             }
+            Row::Stat(_) => {}
             Row::SkipStep => {
                 if let Some(lesson) = &mut self.lesson {
                     lesson.skip(&mut self.play);
@@ -688,7 +717,7 @@ impl Game {
             Row::Vsync => on(self.shared.vsync),
             Row::Smooth => on(p.smooth),
             Row::Shadows => (Shadows::ALL.map(|s| s.name().into()).into(), p.shadows as usize),
-            Row::Corners => on(p.corners),
+            Row::Corners => (Occlusion::ALL.map(|o| o.name().into()).into(), p.corners as usize),
             Row::Edges => on(p.edges),
             Row::Glow => on(p.glow),
             Row::Brightness => steps(&BRIGHTNESS, p.brightness, &|x| if x == 0.0 { "NORMAL".into() } else { format!("{x:+.1}") }),
@@ -739,7 +768,7 @@ impl Game {
             Row::Vsync => self.shared.vsync = on,
             Row::Smooth => p.smooth = on,
             Row::Shadows => p.shadows = Shadows::ALL.get(i).copied().unwrap_or(p.shadows),
-            Row::Corners => p.corners = on,
+            Row::Corners => p.corners = Occlusion::ALL.get(i).copied().unwrap_or(p.corners),
             Row::Edges => p.edges = on,
             Row::Glow => p.glow = on,
             Row::Brightness => p.brightness = BRIGHTNESS.get(i).copied().unwrap_or(p.brightness),

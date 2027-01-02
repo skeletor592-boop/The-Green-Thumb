@@ -135,21 +135,26 @@ pub struct Gallery {
     pub kept: Play,
 }
 
+/// Stands the plants of the pictures up in their houses, wherever they are wanted.
+pub fn furnish(stage: &mut Play, house: &House, light: &Light, wanted: impl Fn(Vec3) -> bool) {
+    let mut seed = 5;
+    for Rows(from, to, all) in PLANTS.iter().filter(|r| wanted(r.0)) {
+        for (i, (kind, species)) in all.iter().enumerate() {
+            let at = from.lerp(*to, i as f32 / (all.len() - 1).max(1) as f32);
+            seed += 7;
+            let mut pot = stage.fresh(*kind, at);
+            (pot.soil, pot.wet, pot.plant) = (1.0, 0.7, Some(Plant::new(*species, 1.0, seed)));
+            stage.stand(pot, house, light);
+        }
+    }
+}
+
 impl Gallery {
     /// The pictures, and the house they are of, to be shown in place of `kept`.
     pub fn open(kept: Play, house: &House, light: &Light) -> (Self, Play) {
         let mut stage = Play::garden_house(house, light);
         stage.pots.clear();
-        let mut seed = 5;
-        for Rows(from, to, all) in PLANTS {
-            for (i, (kind, species)) in all.iter().enumerate() {
-                let at = from.lerp(*to, i as f32 / (all.len() - 1).max(1) as f32);
-                seed += 7;
-                let mut pot = stage.fresh(*kind, at);
-                (pot.soil, pot.wet, pot.plant) = (1.0, 0.7, Some(Plant::new(*species, 1.0, seed)));
-                stage.stand(pot, house, light);
-            }
-        }
+        furnish(&mut stage, house, light, |_| true);
         let gallery = Self { at: 0.0, kept };
         gallery.hang(&mut stage);
         (gallery, stage)

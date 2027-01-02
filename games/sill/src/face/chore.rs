@@ -1,14 +1,16 @@
-//! The panel of the small games: a shoot that the shears slide along, a leaf with bugs or spots on it, a bed with
-//! weeds among seedlings, flowers that light up, and a pan over a flame.
+//! The panel of the small games: a shoot that the shears slide along, a leaf with spots on it, a pan over
+//! a flame, and the sheets that are drawn anew in each frame (`sheets.rs`). Bugs on a real plant need no panel: for
+//! them there is a line at the top, and a ring where one points.
 
-use super::{CLAY, CREAM, LEAF, PLATE, QUIET, Says, TROUGH, bar::Pictures, column, words};
+use super::{CLAY, CREAM, LEAF, PLATE, QUIET, Says, TROUGH, bar::Pictures, sheets, column, words};
 use crate::{
     game::Game,
-    play::{COOKS, Chore, FIELD, FLOWER, FLOWERS, GRASP, PESTS, PUFF, SEEDLINGS, SHOOTS, WEEDS, Work},
+    play::{COOKS, Chore, FIELD, HUNT_PUFF, PESTS, PUFF, ROUNDS, SHOOTS, Work},
     stock::Item,
     young::Gear,
 };
-use bevy::prelude::*;
+use bevy::{asset::RenderAssetUsages, prelude::*, render::render_resource::{Extent3d, TextureDimension, TextureFormat}};
+use oz_engine::canvas::Canvas;
 
 const WIDE: f32 = 620.0;
 /// How high the field with the bugs is; the shoot lies in the middle of one as high.
@@ -19,10 +21,6 @@ const GOOD: Color = Color::srgb(0.45, 0.70, 0.28);
 const STEM: Color = Color::srgb(0.30, 0.42, 0.17);
 const BLADE: Color = Color::srgb(0.16, 0.27, 0.11);
 const VEIN: Color = Color::srgba(0.75, 0.86, 0.55, 0.28);
-const EARTH: Color = Color::srgb(0.20, 0.13, 0.09);
-const LAWN: Color = Color::srgb(0.13, 0.24, 0.12);
-const PETAL: Color = Color::srgb(0.72, 0.52, 0.80);
-const BRIGHT: Color = Color::srgb(1.0, 0.88, 0.30);
 const IRON: Color = Color::srgb(0.13, 0.13, 0.14);
 /// What lies in the pan: raw, as it should be, and burnt.
 const RAW: Color = Color::srgb(0.85, 0.62, 0.45);
@@ -36,21 +34,17 @@ const MIST: Color = Color::srgb(0.86, 0.94, 1.0);
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
 pub enum Piece {
     Panel,
+    /// The plate in it, and the room for the picture of a game. Where the game is out in the world there is none.
+    Plate,
+    Field,
+    /// Where one points out there.
+    Reticle,
     /// What belongs to the one game, or to the other.
     Trim,
     Treat,
-    Weed,
-    Flowers,
+    /// What is drawn anew in each frame (`sheets.rs`).
+    Sheet,
     Cook,
-    /// Something in the bed, and its leaves if it is a weed or one that is to stay.
-    Sprout(usize),
-    Wild(usize),
-    Tame(usize),
-    /// How far out the one is that is held.
-    Pull,
-    /// A flower, its petals and its middle.
-    Petal(usize),
-    Heart(usize),
     /// How hot the pan is, what is right, what lies in it, and how long it has been there.
     Heat,
     Right,
@@ -77,12 +71,16 @@ fn round(node: Node) -> Node {
 pub fn build(c: &mut ChildSpawnerCommands) {
     let middle = Node { position_type: PositionType::Absolute, left: px(0.0), right: px(0.0), top: px(0.0), bottom: px(0.0), align_items: AlignItems::Center, justify_content: JustifyContent::Center, display: Display::None, ..default() };
     c.spawn((Piece::Panel, middle)).with_children(|c| {
-        c.spawn((Node { padding: UiRect::all(px(18.0)), border_radius: BorderRadius::all(px(12.0)), ..column(10.0) }, BackgroundColor(PLATE.with_alpha(0.97)))).with_children(|c| {
+        let ring = Node { border: UiRect::all(px(3.0)), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..round(at(0.0, 0.0, 0.0, 0.0)) };
+        c.spawn((Piece::Reticle, ring, BorderColor::all(CREAM))).with_children(|c| {
+            c.spawn((Node { width: px(6.0), height: px(6.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(CREAM)));
+        });
+        c.spawn((Piece::Plate, Node { padding: UiRect::all(px(18.0)), border_radius: BorderRadius::all(px(12.0)), ..column(10.0) }, BackgroundColor(PLATE.with_alpha(0.97)))).with_children(|c| {
             c.spawn(Node { width: px(WIDE), justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, ..default() }).with_children(|c| {
                 words(c, Says::ChoreTitle, 24.0, CREAM);
                 words(c, Says::ChoreScore, 18.0, LEAF);
             });
-            c.spawn(Node { width: px(WIDE), height: px(HIGH), overflow: Overflow::clip(), ..default() }).with_children(|c| {
+            c.spawn((Piece::Field, Node { width: px(WIDE), height: px(HIGH), overflow: Overflow::clip(), ..default() })).with_children(|c| {
                 c.spawn((Piece::Trim, at(0.0, 0.0, WIDE, HIGH))).with_children(|c| {
                     let y = HIGH * 0.5;
                     c.spawn((round(at(0.0, y - 5.0, WIDE, 10.0)), BackgroundColor(STEM)));
@@ -99,41 +97,7 @@ pub fn build(c: &mut ChildSpawnerCommands) {
                         c.spawn((Piece::Cut(i), round(at(WIDE * 0.5 + (i as f32 - (SHOOTS - 1) as f32 * 0.5) * 34.0 - 10.0, 14.0, 20.0, 20.0)), BackgroundColor(TROUGH)));
                     }
                 });
-                c.spawn((Piece::Weed, at(0.0, 0.0, WIDE, HIGH))).with_children(|c| {
-                    c.spawn((Node { border_radius: BorderRadius::all(px(14.0)), ..at(0.0, 0.0, WIDE, HIGH) }, BackgroundColor(EARTH)));
-                    for i in 0..4 {
-                        c.spawn((round(at(20.0, 52.0 + i as f32 * 84.0, WIDE - 40.0, 5.0)), BackgroundColor(EARTH.lighter(0.05))));
-                    }
-                    for i in 0..WEEDS + SEEDLINGS {
-                        const SIDE: f32 = 64.0;
-                        c.spawn((Piece::Sprout(i), at(0.0, 0.0, SIDE, SIDE))).with_children(|c| {
-                            // A weed is a tuft of thin dark blades. What is to stay has two round light leaves.
-                            c.spawn((Piece::Wild(i), at(0.0, 0.0, SIDE, SIDE))).with_children(|c| {
-                                for (left, top, high) in [(8.0, 22.0, 30.0), (19.0, 8.0, 46.0), (30.0, 0.0, 56.0), (41.0, 10.0, 44.0), (52.0, 24.0, 28.0)] {
-                                    c.spawn((Node { border_radius: BorderRadius::top(px(5.0)), ..at(left, top, 6.0, high) }, BackgroundColor(Color::srgb(0.52, 0.56, 0.22))));
-                                }
-                            });
-                            c.spawn((Piece::Tame(i), at(0.0, 0.0, SIDE, SIDE))).with_children(|c| {
-                                let leaf = Color::srgb(0.50, 0.86, 0.42);
-                                c.spawn((at(29.0, 22.0, 6.0, 34.0), BackgroundColor(leaf.darker(0.15))));
-                                c.spawn((Node { border_radius: BorderRadius::new(px(22.0), px(4.0), px(22.0), px(22.0)), ..at(2.0, 6.0, 28.0, 24.0) }, BackgroundColor(leaf)));
-                                c.spawn((Node { border_radius: BorderRadius::new(px(4.0), px(22.0), px(22.0), px(22.0)), ..at(34.0, 6.0, 28.0, 24.0) }, BackgroundColor(leaf)));
-                            });
-                        });
-                    }
-                });
-                c.spawn((Piece::Flowers, at(0.0, 0.0, WIDE, HIGH))).with_children(|c| {
-                    c.spawn((Node { border_radius: BorderRadius::all(px(14.0)), ..at(0.0, 0.0, WIDE, HIGH) }, BackgroundColor(LAWN)));
-                    for (i, flower) in FLOWERS.into_iter().enumerate() {
-                        let (r, middle) = (FLOWER * HIGH, flower * HIGH);
-                        let (petal, heart) = (r * 0.92, r * 0.72);
-                        for k in 0..6 {
-                            let (sin, cos) = (k as f32 * std::f32::consts::FRAC_PI_3).sin_cos();
-                            c.spawn((Piece::Petal(i), round(at(middle.x + cos * r * 0.58 - petal * 0.5, middle.y + sin * r * 0.58 - petal * 0.5, petal, petal)), BackgroundColor(PETAL)));
-                        }
-                        c.spawn((Piece::Heart(i), round(at(middle.x - heart * 0.5, middle.y - heart * 0.5, heart, heart)), BackgroundColor(BRIGHT.darker(0.25))));
-                    }
-                });
+                c.spawn((Piece::Sheet, ImageNode::default(), Node { border_radius: BorderRadius::all(px(10.0)), ..at(0.0, 0.0, WIDE, HIGH) }));
                 c.spawn((Piece::Cook, at(0.0, 0.0, WIDE, HIGH))).with_children(|c| {
                     // A pan from above, with its handle.
                     let (x, y, r) = (200.0, HIGH * 0.5, 150.0);
@@ -167,7 +131,6 @@ pub fn build(c: &mut ChildSpawnerCommands) {
                 c.spawn((Piece::Aim, Node { border: UiRect::all(px(3.0)), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..round(at(0.0, 0.0, 0.0, 0.0)) }, BorderColor::all(CREAM))).with_children(|c| {
                     c.spawn((Node { width: px(6.0), height: px(6.0), border_radius: BorderRadius::MAX, ..default() }, BackgroundColor(CREAM)));
                 });
-                c.spawn((Piece::Pull, round(at(0.0, 0.0, 0.0, 8.0)), BackgroundColor(BRIGHT)));
             });
             c.spawn(Node { width: px(WIDE), ..default() }).with_children(|c| words(c, Says::ChoreSays, 15.0, QUIET));
         });
@@ -180,33 +143,38 @@ const IN_PAN: usize = 7;
 /// How far around where one points something is done.
 fn reach(work: &Work) -> f32 {
     match work {
-        Work::Weed { .. } => GRASP,
-        Work::Pollinate { .. } => 0.06,
+        Work::Hunt(_) => HUNT_PUFF,
         _ => PUFF,
     }
 }
 
 /// How a game stands: what is over it, at its right, and under it.
-pub fn says(says: Says, chore: &Chore, press: &str, leave: &str) -> String {
+pub fn says(says: Says, chore: &Chore, press: &str, sides: &str, leave: &str) -> String {
     let (done, of) = chore.score();
     match (says, &chore.work) {
         (Says::ChoreTitle, Work::Trim { .. }) => if chore.over.is_none() { "TRIM THE LONG SHOOTS".into() } else if done == of { "PERFECT".into() } else { "TIDY AGAIN".into() },
         (Says::ChoreTitle, Work::Treat { ail, .. }) => if chore.over.is_none() { format!("GET THE {}", ail.def().name) } else if done == of { "GOT ALL OF IT".into() } else { "THAT HELPS".into() },
-        (Says::ChoreTitle, Work::Weed { .. }) => if chore.over.is_none() { "PULL ONLY THE WEEDS".into() } else if done == of { "ALL GONE".into() } else { "BETTER THAN BEFORE".into() },
-        (Says::ChoreTitle, Work::Pollinate { .. }) => match (chore.over.is_none(), chore.work.watches(), done) {
-            (true, true, _) => "WATCH THE FLOWERS".into(),
-            (true, false, _) => "NOW IN THE SAME ORDER".into(),
-            (false, _, 0) => "NO POLLEN WAS LEFT".into(),
-            (false, _, n) => if n == of { "AS GOOD AS A BEE".into() } else { "POLLINATED".into() },
+        (Says::ChoreTitle, Work::Hunt(h)) => if chore.over.is_none() { format!("SPRAY THE {}", h.ail.def().name) } else if done == of { "NOT ONE IS LEFT".into() } else { "THAT HELPS".into() },
+        (Says::ChoreTitle, Work::Wipe(_)) => if chore.over.is_none() { "OIL THE WHOLE LEAF".into() } else if done == of { "IT SHINES".into() } else { "THAT HELPS".into() },
+        (Says::ChoreTitle, Work::Swat(_)) => if chore.over.is_none() { "CATCH THE GNATS".into() } else if done == of { "NOT ONE IS LEFT".into() } else { "THAT HELPS".into() },
+        (Says::ChoreTitle, Work::Fly(x)) => match (chore.over.is_none(), x.stars()) {
+            (true, _) if x.held > 0.0 => "CAUGHT IN A WEB".into(),
+            (true, _) => "FLY FROM FLOWER TO FLOWER".into(),
+            (false, 0) => "HARDLY ANY POLLEN".into(),
+            (false, n) => if n == ROUNDS { "BUSY AS A BEE".into() } else { "POLLINATED".into() },
         },
         (Says::ChoreTitle, Work::Cook { heat, good, .. }) => if chore.over.is_some() { if done == of { "PERFECT".into() } else { "READY".into() } } else if (heat - good).abs() <= Work::HALF { "JUST RIGHT".into() } else if heat < good { "TOO COLD".into() } else { "TOO HOT".into() },
-        (Says::ChoreScore, Work::Weed { left, .. }) => format!("{done} OF {of}   {:.0} S", left.max(0.0).ceil()),
-        (Says::ChoreScore, Work::Pollinate { order, touched, .. }) => format!("{touched} OF {}   {done} ROUNDS WON", order.len()),
+        (Says::ChoreScore, Work::Hunt(h)) => format!("{done} OF {of}   {} PUFFS   {:.0} S", h.puffs, h.left.max(0.0).ceil()),
+        (Says::ChoreScore, Work::Wipe(x)) => format!("{done}%   {:.0} S", x.left.max(0.0).ceil()),
+        (Says::ChoreScore, Work::Swat(x)) => format!("{done} OF {of}   {:.0} S", x.left.max(0.0).ceil()),
+        (Says::ChoreScore, Work::Fly(x)) => if x.row > 1 { format!("POLLEN {done} OF {of}   {} IN A ROW", x.row) } else { format!("POLLEN {done} OF {of}") },
         (Says::ChoreScore, Work::Cook { left, .. }) => format!("{done} OF {of}   {:.0} S", left.max(0.0).ceil()),
         (Says::ChoreScore, Work::Trim { .. }) => format!("{done} CLEAN CUTS"),
         (Says::ChoreScore, Work::Treat { puffs, left, .. }) => format!("{done} OF {of}   {puffs} PUFFS   {:.0} S", left.max(0.0).ceil()),
-        (_, Work::Weed { .. }) => format!("[{press}]  HOLD ON A WEED UNTIL IT IS OUT    [{leave}]  LEAVE IT"),
-        (_, Work::Pollinate { .. }) => format!("[{press}]  TOUCH THE FLOWERS AS THEY LIT UP    [{leave}]  LEAVE IT"),
+        (_, Work::Hunt(_)) => format!("[{press}]  SPRAY    [{sides}]  GO ROUND THE PLANT    [{leave}]  LEAVE IT"),
+        (_, Work::Wipe(_)) => format!("[{press}]  HOLD AND WIPE, LET GO FOR NEW OIL    [{leave}]  LEAVE IT"),
+        (_, Work::Swat(_)) => format!("HOLD IT STILL: THEY COME. MOVE FAST: THEY FLEE    [{leave}]  LEAVE IT"),
+        (_, Work::Fly(_)) => format!("STEER TO THE FLOWERS, ROUND THE WEBS    [{leave}]  LEAVE IT"),
         (_, Work::Cook { .. }) => format!("[{press}]  HOLD FOR MORE FLAME, LET GO FOR LESS    [{leave}]  LEAVE IT"),
         (_, Work::Trim { .. }) => format!("[{press}]  CUT WHEN THE LINE IS IN THE GREEN    [{leave}]  LEAVE IT"),
         (_, Work::Treat { ail, .. }) => format!("[{press}]  {}    [{leave}]  LEAVE IT", if ail.def().bug { "AIM AND HIT THE BUGS" } else { "AIM AND TREAT THE SPOTS" }),
@@ -215,9 +183,39 @@ pub fn says(says: Says, chore: &Chore, press: &str, leave: &str) -> String {
 
 type Drawn<'a> = (&'a Piece, &'a mut Node, Option<&'a mut BackgroundColor>, Option<&'a mut BorderColor>, Option<&'a mut ImageNode>);
 
-pub fn show(game: Res<Game>, pictures: Option<ResMut<Pictures>>, mut all: Query<Drawn>) {
+/// The sheet that some are drawn on, and the picture of it.
+#[derive(Default)]
+pub struct Sheet(Canvas, Option<Handle<Image>>);
+
+/// Draws the game that goes on, if it is one of those.
+fn drawn(work: &Work, t: f32, sheet: &mut Sheet, images: &mut Assets<Image>) {
+    if !matches!(work, Work::Wipe(_) | Work::Swat(_) | Work::Fly(_)) {
+        return;
+    }
+    sheets::draw(&mut sheet.0, work, t);
+    if let Some(mut image) = sheet.1.as_ref().and_then(|on| images.get_mut(on)) {
+        image.data.get_or_insert_default().clone_from(&sheet.0.data);
+        return;
+    }
+    let size = Extent3d { width: sheet.0.w as u32, height: sheet.0.h as u32, depth_or_array_layers: 1 };
+    sheet.1 = Some(images.add(Image::new(size, TextureDimension::D2, sheet.0.data.clone(), TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default())));
+}
+
+pub fn show(
+    game: Res<Game>,
+    time: Res<Time>,
+    pictures: Option<ResMut<Pictures>>,
+    mut images: ResMut<Assets<Image>>,
+    (eye, scale): (Query<(&Camera, &Transform), With<crate::scene::Eye>>, Res<UiScale>),
+    mut all: Query<Drawn>,
+    mut sheet: Local<Sheet>,
+) {
     let chore = game.play.chore.as_ref().filter(|_| !game.paused);
     let shears = pictures.and_then(|mut p| p.of(Some(Item::Gear(Gear::Shears))));
+    if let Some(chore) = chore {
+        drawn(&chore.work, time.elapsed_secs(), &mut sheet, &mut images);
+    }
+    let sheet = sheet.1.clone().unwrap_or_default();
     for (piece, mut node, colour, edge, image) in &mut all {
         if *piece == Piece::Panel {
             let display = if chore.is_some() { Display::Flex } else { Display::None };
@@ -228,50 +226,41 @@ pub fn show(game: Res<Game>, pictures: Option<ResMut<Pictures>>, mut all: Query<
         let Some(chore) = chore else { continue };
         let paint = |to: Color| if let Some(mut c) = colour { c.set_if_neq(BackgroundColor(to)); };
         match (&chore.work, *piece) {
-            (work, Piece::Trim | Piece::Treat | Piece::Weed | Piece::Flowers | Piece::Cook) => {
+            (work, Piece::Trim | Piece::Treat | Piece::Sheet | Piece::Cook) => {
                 let its = match work {
                     Work::Trim { .. } => Piece::Trim,
                     Work::Treat { .. } => Piece::Treat,
-                    Work::Weed { .. } => Piece::Weed,
-                    Work::Pollinate { .. } => Piece::Flowers,
                     Work::Cook { .. } => Piece::Cook,
+                    Work::Hunt(_) | Work::Wipe(_) | Work::Swat(_) | Work::Fly(_) => Piece::Sheet,
                 };
+                if *piece == Piece::Sheet && let Some(mut image) = image && image.image != sheet {
+                    image.image = sheet.clone();
+                }
                 node.display = if *piece == its { Display::Flex } else { Display::None };
             }
+            // Out in the world: a line at the top, and a ring where one points.
+            (work, Piece::Panel) => node.align_items = if matches!(work, Work::Hunt(_)) { AlignItems::FlexStart } else { AlignItems::Center },
+            (work, Piece::Plate) => node.margin = if matches!(work, Work::Hunt(_)) { UiRect::top(px(14.0)) } else { UiRect::ZERO },
+            (work, Piece::Field) => node.display = if matches!(work, Work::Hunt(_)) { Display::None } else { Display::Flex },
+            (Work::Hunt(h), Piece::Reticle) => {
+                let Ok((camera, from)) = eye.single() else { continue };
+                let (Some(window), at) = (camera.logical_viewport_size(), from.to_matrix().inverse().transform_point3(h.points_at())) else { continue };
+                let seen = camera.clip_from_view() * at.extend(1.0);
+                let on = Vec2::new(seen.x, -seen.y) / seen.w.max(1e-3);
+                let middle = window * (on * 0.5 + 0.5) / scale.0;
+                // (How high the field is on the window.)
+                let high = h.high * camera.clip_from_view().y_axis.y / seen.w.max(1e-3) * 0.5 * window.y / scale.0;
+                let r = HUNT_PUFF * high;
+                (node.display, node.left, node.top, node.width, node.height) = (Display::Flex, px(middle.x - r), px(middle.y - r), px(r * 2.0), px(r * 2.0));
+            }
+            (_, Piece::Reticle) => node.display = Display::None,
             (work, Piece::Aim) => {
-                let Some(aim) = work.aim() else {
+                let Some(aim) = work.aim().filter(|_| matches!(work, Work::Treat { .. })) else {
                     node.display = Display::None;
                     continue;
                 };
                 let r = reach(work);
                 (node.display, node.left, node.top, node.width, node.height) = (Display::Flex, px((aim.x - r) * HIGH), px((aim.y - r) * HIGH), px(r * 2.0 * HIGH), px(r * 2.0 * HIGH));
-            }
-            (Work::Weed { aim, pulled, .. }, Piece::Pull) => {
-                const LONG: f32 = 80.0;
-                (node.display, node.left, node.top, node.width) = (Display::Flex, px(aim.x * HIGH - LONG * 0.5), px((aim.y + GRASP) * HIGH + 8.0), px(LONG * pulled.min(1.0)));
-            }
-            (_, Piece::Pull) => node.display = Display::None,
-            (Work::Weed { sprouts, on, pulled, .. }, Piece::Sprout(i)) => if let Some(s) = sprouts.get(i) {
-                const SIDE: f32 = 64.0;
-                // (It gives a little before it comes.)
-                let up = if *on == Some(i) { pulled * 16.0 } else { 0.0 };
-                (node.display, node.left, node.top) = (if s.out { Display::None } else { Display::Flex }, px(s.at.x * HIGH - SIDE * 0.5), px(s.at.y * HIGH - SIDE * 0.5 - up));
-            },
-            (Work::Weed { sprouts, .. }, Piece::Wild(i) | Piece::Tame(i)) => if let Some(s) = sprouts.get(i) {
-                node.display = if s.weed == matches!(piece, Piece::Wild(_)) { Display::Flex } else { Display::None };
-            },
-            (Work::Pollinate { last, .. }, Piece::Petal(i) | Piece::Heart(i)) => {
-                /// Seconds that one sees whether it was the right one.
-                const ANSWERS: f32 = 0.35;
-                let told = last.filter(|(f, _, since)| *f == i && *since < ANSWERS).map(|(_, right, _)| if right { GOOD } else { CLAY });
-                let lit = chore.work.lit() == Some(i);
-                paint(match (piece, told) {
-                    (Piece::Petal(_), Some(c)) => c,
-                    (Piece::Petal(_), _) if lit => Color::WHITE,
-                    (Piece::Petal(_), _) => PETAL.darker(0.18),
-                    _ if lit => BRIGHT,
-                    _ => BRIGHT.darker(0.3),
-                });
             }
             (Work::Cook { heat, .. }, Piece::Heat) => node.top = px(SCALE[1] + (1.0 - heat) * SCALE[3] - 4.0),
             (Work::Cook { good, .. }, Piece::Right) => (node.top, node.height) = (px(SCALE[1] + (1.0 - good - Work::HALF).max(0.0) * SCALE[3]), px(Work::HALF * 2.0 * SCALE[3])),

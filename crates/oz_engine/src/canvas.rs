@@ -187,6 +187,37 @@ impl Canvas {
         }
     }
 
+    /// Lays ink on every pixel near a place, as much as `inside` says: 1 and more within, 0 and less outside. What is
+    /// between makes the edge smooth.
+    fn smooth(&mut self, from: Vec2, to: Vec2, ink: Ink, inside: impl Fn(Vec2) -> f32) {
+        let (x0, y0) = ((from.x.floor() as i32).max(0), (from.y.floor() as i32).max(0));
+        let (x1, y1) = ((to.x.ceil() as i32).min(self.w), (to.y.ceil() as i32).min(self.h));
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let share = inside(Vec2::new(x as f32 + 0.5, y as f32 + 0.5));
+                if share > 0.0 {
+                    self.dot(x, y, fade(ink, share));
+                }
+            }
+        }
+    }
+
+    /// An oval with a smooth edge: its middle, half its length and half its width, and how far it is turned.
+    pub fn oval(&mut self, at: Vec2, half: Vec2, turn: f32, ink: Ink) {
+        let about = Vec2::from_angle(turn);
+        let (half, least) = (half.max(Vec2::splat(0.5)), half.min_element().max(0.5));
+        // (As far as it really reaches, turned so.)
+        let reach = Vec2::new((half.x * about.x).hypot(half.y * about.y), (half.x * about.y).hypot(half.y * about.x)) + 1.0;
+        self.smooth(at - reach, at + reach, ink, |p| (1.0 - (Vec2::new(about.dot(p - at), about.perp_dot(p - at)) / half).length()) * least + 0.5);
+    }
+
+    /// A line with round ends and a smooth edge.
+    pub fn stroke(&mut self, a: Vec2, b: Vec2, thick: f32, ink: Ink) {
+        let (half, way) = (thick * 0.5, b - a);
+        let long = way.length_squared().max(1e-6);
+        self.smooth(a.min(b) - half - 1.0, a.max(b) + half + 1.0, ink, |p| half + 0.5 - p.distance(a + way * ((p - a).dot(way) / long).clamp(0.0, 1.0)));
+    }
+
     /// Words, from their top left corner. Says where they end.
     pub fn text(&mut self, x: i32, y: i32, size: i32, ink: Ink, text: &str) -> i32 {
         let mut at = x;
@@ -255,6 +286,18 @@ impl Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smooth_shapes_are_where_they_should_be() {
+        let mut c = Canvas::default();
+        c.fit(40, 40);
+        let ink = |c: &Canvas, x: usize, y: usize| c.data[(y * 40 + x) * 4 + 3];
+        // Long upwards, for it is turned by a right angle.
+        c.oval(Vec2::new(20.0, 20.0), Vec2::new(12.0, 4.0), std::f32::consts::FRAC_PI_2, PALE);
+        assert!(ink(&c, 20, 20) == 255 && ink(&c, 20, 10) == 255 && ink(&c, 10, 20) == 0);
+        c.stroke(Vec2::new(-5.0, 2.0), Vec2::new(60.0, 2.0), 3.0, PALE);
+        assert!(ink(&c, 0, 2) == 255 && ink(&c, 39, 2) == 255 && ink(&c, 20, 6) == 0);
+    }
 
     #[test]
     fn words_wrap_and_nothing_draws_off_the_sheet() {
