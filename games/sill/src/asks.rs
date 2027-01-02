@@ -69,7 +69,7 @@ impl Play {
     /// What would be taken away here, and what then becomes of it. None if there is nothing, or if it
     /// could not be taken away anyhow.
     pub fn removal(&self) -> Option<Asks> {
-        if let Some(pot) = self.aimed() {
+        if let Some(pot) = self.aimed().filter(|p| self.at_hand(p)) {
             let (name, text) = match &pot.plant {
                 Some(x) if pot.kind.rooted() => (x.species.def().name, if pot.kind == PotKind::Cup { "IT IS TAKEN OUT OF THE WATER AND THROWN AWAY." } else { "IT IS DUG OUT OF THE EARTH AND THROWN AWAY." }),
                 Some(x) => (x.species.def().name, "THE PLANT IS THROWN AWAY. THE POT AND ITS SOIL STAY."),

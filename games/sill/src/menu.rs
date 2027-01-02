@@ -382,11 +382,11 @@ impl Game {
         (self.book, self.bag) = (Some(Reading::open(Book::Notices)), None);
     }
 
-    fn open_page(&mut self, page: Page, home: &Home) {
+    fn open_page(&mut self, page: Page) {
         (self.page, self.row) = (page, 0);
         self.said.clear();
         if let Page::Files(why) | Page::Names(why) | Page::Delete(why) = page {
-            self.saves = files::saves(home);
+            self.saves = files::saves();
             // To save, the file that is played comes first to hand.
             let now = Row::File(self.settings.slot);
             self.row = self.rows().iter().position(|r| why != Why::New && *r == now).unwrap_or(0);
@@ -426,8 +426,8 @@ impl Game {
             Why::Save => {
                 self.use_slot(slot);
                 let done = self.save();
-                self.open_page(Page::Main, home);
-                self.saves = files::saves(home);
+                self.open_page(Page::Main);
+                self.saves = files::saves();
                 self.said = if done { format!("SAVED IN {}", self.file_name(slot)) } else { "IT COULD NOT BE SAVED. IS THE DISK FULL?".into() };
             }
             Why::Load => {
@@ -445,10 +445,10 @@ impl Game {
     }
 
     /// Throws a save file away. The page stays open, for there may be more.
-    pub fn delete_file(&mut self, slot: usize, home: &Home) {
+    pub fn delete_file(&mut self, slot: usize) {
         let name = self.file_name(slot);
         let gone = !self.is_played(slot) && files::remove(&files::file_of(slot));
-        self.saves = files::saves(home);
+        self.saves = files::saves();
         self.said = if gone { format!("{name} IS DELETED") } else { format!("{name} CANNOT BE DELETED") };
         if gone && slot == self.settings.slot {
             // (There is nothing left to go on with.)
@@ -584,10 +584,10 @@ impl Game {
     }
 
     /// From one page of the controls to the other. Nothing on any other page.
-    pub fn turn_page(&mut self, home: &Home) {
+    pub fn turn_page(&mut self) {
         match self.page {
-            Page::Controls => self.open_page(Page::Pad, home),
-            Page::Pad => self.open_page(Page::Controls, home),
+            Page::Controls => self.open_page(Page::Pad),
+            Page::Pad => self.open_page(Page::Controls),
             _ => {}
         }
     }
@@ -621,10 +621,10 @@ impl Game {
                 self.paused = false;
             }
             // With nothing saved yet there is nothing to choose.
-            Row::New => self.open_page(Page::Modes, home),
+            Row::New => self.open_page(Page::Modes),
             Row::Begin(mode) => {
                 self.wants = mode;
-                if self.saves.is_empty() { self.take_file(1, Why::New, home) } else { self.open_page(Page::Files(Why::New), home) }
+                if self.saves.is_empty() { self.take_file(1, Why::New, home) } else { self.open_page(Page::Files(Why::New)) }
             }
             Row::Letter => {
                 self.paused = false;
@@ -636,8 +636,8 @@ impl Game {
             }
             Row::File(slot) => self.press_file(slot, home),
             // The controls open on what is in the hand.
-            Row::Open(Page::Controls) if self.page == Page::Main && self.pad => self.open_page(Page::Pad, home),
-            Row::Open(page) => self.open_page(page, home),
+            Row::Open(Page::Controls) if self.page == Page::Main && self.pad => self.open_page(Page::Pad),
+            Row::Open(page) => self.open_page(page),
             Row::Lesson => self.begin_lesson(),
             Row::Notices => {
                 self.leave_stage();

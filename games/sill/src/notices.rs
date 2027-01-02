@@ -177,8 +177,8 @@ const READ: &str = "notice";
 const UNREAD: &str = "news";
 /// And the line after one of them, if it is about a plant.
 const ABOUT: &str = "about";
-/// Letters of one.
-const LETTERS: usize = 90;
+/// Letters of one: as many as the longest there is has, and some more.
+pub const LETTERS: usize = 160;
 /// Seconds one stays, and more if something suffers.
 const STAYS: f32 = 6.0;
 const URGENT_STAYS: f32 = 9.0;

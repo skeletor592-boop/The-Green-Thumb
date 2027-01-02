@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::{ails::{Ail, Cure, Sick}, foods::Food, game::Home, play::{Pick, Tool, Wish}, shape::Dice, stock::Item, testing::{home, look_from}};
+use crate::play::stress::anything;
 use std::collections::VecDeque;
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -630,4 +631,134 @@ fn what_a_guest_does_in_the_small_games_counts_for_everybody() {
     let now = t.host.pots[0].plant.as_ref().expect("it");
     assert!((now.pollen, now.weeds < 0.1, *t.host.stock.clone().goods_of(Species::Tomato), t.host.stock.money > had) == (3, true, 0, true), "{now:?} {had} {}", t.host.stock.money);
     assert!(t.guests.iter().all(|g| g.1.pot(id).and_then(|p| p.plant.as_ref()).is_some_and(|p| p.pollen == 3 && p.weeds < 0.1)));
+}
+
+/// A pot put down by a guest, somewhere in the garden room.
+fn puts_a_pot(t: &mut Table, at: Vec3) {
+    look_from(&mut t.guests[0].1, Vec3::new(at.x, 0.0, at.z + 1.0), at);
+    t.does(0, with(Tool::Pots), 1);
+    t.does(0, hold(), 1);
+    t.wait(30);
+}
+
+/// Whoever comes back later gets new numbers for what they make, not those of what they made the last time.
+#[test]
+fn whoever_comes_back_can_still_put_pots_down() {
+    let mut t = Table::new(1);
+    puts_a_pot(&mut t, Vec3::new(10.6, 0.62, 0.5));
+    assert_eq!(t.host.pots.len(), 4);
+    assert!(t.hosting.part(1, &mut t.host, t.house, t.light).is_some());
+    let seat = t.hosting.admit(VERSION, "another", 0).expect("room");
+    (t.up, t.down) = Default::default();
+    t.guests = vec![Visiting::enter(seat, t.hosting.world(seat, "host", &t.host), t.house, t.light)];
+    puts_a_pot(&mut t, Vec3::new(11.1, 0.62, 0.5));
+    assert_eq!(t.host.pots.len(), 5, "the second one is there for everybody");
+    t.same();
+}
+
+/// The line breaks just as a pot is put down: then it is still in the hand, and nowhere else.
+#[test]
+fn a_pot_put_down_as_the_line_broke_is_still_in_the_hand() {
+    let mut t = Table::new(1);
+    let (id, at) = t.host.pots.iter().find(|p| p.soil == 0.0 && !p.kind.hangs()).map(|p| (p.id, p.at)).expect("a pot");
+    look_from(&mut t.guests[0].1, (at - Vec3::Z * 1.2).with_y(0.0), at + Vec3::Y * 0.05);
+    t.does(0, with(Tool::Hands), 1);
+    t.does(0, hold(), 1);
+    t.wait(30);
+    assert!(t.host.held_by(1).is_some_and(|p| p.id == id));
+    let world = t.hosting.world(1, "host", &t.host);
+    let (me, play) = &mut t.guests[0];
+    play.step(&hold(), t.house, t.light, FRAME);
+    me.did(play);
+    assert!(play.carried.is_none() && me.say().is_some(), "said, and lost");
+    me.again(1, world, play, t.house, t.light);
+    assert!(play.carried.as_ref().is_some_and(|c| c.pot.id == id), "it is neither here nor there");
+    t.does(0, hold(), 1);
+    t.wait(40);
+    assert!(t.host.held_by(1).is_none());
+    t.same();
+}
+
+/// Somebody who left and is back before the host missed them hears of the house as before.
+#[test]
+fn whoever_is_back_before_they_were_missed_hears_everything() {
+    let mut t = Table::new(1);
+    t.hosting.hear(1, Says::Acts { seq: 500, acts: Vec::new() }, &mut t.host, t.house, t.light);
+    (t.up, t.down) = Default::default();
+    t.guests = vec![Visiting::enter(1, t.hosting.world(1, "host", &t.host), t.house, t.light)];
+    t.does(0, Wish { lamp: true, ..Wish::default() }, 1);
+    t.wait(30);
+    t.host.stock.money += 77;
+    t.wait(30);
+    assert_eq!(t.guests[0].1.stock.money, t.host.stock.money);
+    t.same();
+}
+
+/// Everything there is to be told arrives whole, here and in what is kept.
+#[test]
+fn long_news_arrive_whole() {
+    let text = "THE SNAKE PLANT IN THE LIVING ROOM GETS TOO LITTLE LIGHT: MOVE IT TO A WINDOW OR UNDER A GROW LIGHT";
+    let Some(Hears::News(crate::notices::News { text: said, .. })) = Hears::read(&Hears::News(crate::notices::News::of(crate::notices::Kind::Light, text)).write()) else { panic!() };
+    assert_eq!(said, text);
+}
+
+/// Three people press everything at once, one of them leaves and comes back again and again, and some of what is said
+/// is lost. Once they let go, it is the same house for everybody, and no pot has come or gone.
+#[test]
+fn whoever_presses_everything_together_still_agrees() {
+    let long = std::env::var("SILL_SOAK").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
+    let count = |p: &Play| {
+        use crate::plants::PotKind;
+        let held: Vec<Pot> = (1..MOST_PEOPLE as u8).filter_map(|seat| p.held_by(seat)).collect();
+        let stands = p.pots.iter().chain(&held).chain(p.carried.iter().map(|c| &c.pot));
+        stands.filter(|x| PotKind::ALL.contains(&x.kind) && x.kind != PotKind::Ball).count() as u32 + PotKind::ALL.iter().map(|k| p.stock.count(Item::Pot(*k))).sum::<u32>()
+    };
+    for seed in 0..4 * long {
+        let mut d = Dice::new(seed + 900);
+        let mut t = Table::new(2);
+        t.host.stock = crate::stock::Stock::plenty();
+        t.wait(20);
+        let pots = count(&t.host);
+        for frame in 1..60 * 60 {
+            let all = [anything(&mut d), anything(&mut d)];
+            t.bad = frame % 600 > 500;
+            t.frame(anything(&mut d), &all);
+            assert_eq!(count(&t.host), pots, "seed {seed}, frame {frame}: pots came or went");
+            if frame % 700 == 0 {
+                // The second guest leaves, or the line breaks and they are back.
+                t.up.retain(|m| m.1 != 2);
+                t.down.retain(|m| m.1 != 2);
+                let gone = d.roll() > 0.5;
+                if gone {
+                    t.hosting.part(2, &mut t.host, t.house, t.light);
+                    assert_eq!(t.hosting.admit(VERSION, "again", 0), Ok(2));
+                }
+                let world = t.hosting.world(2, "host", &t.host);
+                if gone {
+                    t.guests[1] = Visiting::enter(2, world, t.house, t.light);
+                } else {
+                    let (me, play) = &mut t.guests[1];
+                    me.again(2, world, play, t.house, t.light);
+                }
+            }
+            if frame % 1500 == 0 {
+                let at = [Vec3::new(8.6, 0.0, 1.9), Vec3::new(3.5, crate::house::LOW, 18.0), Vec3::new(9.0, 0.0, 7.0)][(d.roll() * 3.0) as usize % 3];
+                for p in std::iter::once(&mut t.host).chain(t.guests.iter_mut().map(|g| &mut g.1)) {
+                    p.feet = at;
+                }
+            }
+        }
+        t.bad = false;
+        t.wait(15 * 60);
+        t.same();
+        for (_, play) in &t.guests {
+            let shelves = |p: &Play| p.shelves.iter().map(|s| (s.id, s.kind, s.at, s.turn)).collect::<Vec<_>>();
+            assert_eq!(shelves(play), shelves(&t.host), "seed {seed}");
+            assert_eq!(play.stock, t.host.stock, "seed {seed}");
+        }
+        for (i, (_, play)) in t.guests.iter().enumerate() {
+            assert_eq!(play.carried.as_ref().map(|c| c.pot.id), t.host.held_by(i as u8 + 1).map(|p| p.id), "seed {seed}");
+        }
+        println!("seed {seed}: {} pots, {} shelves", t.host.pots.len(), t.host.shelves.len());
+    }
 }

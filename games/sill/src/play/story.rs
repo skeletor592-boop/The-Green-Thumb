@@ -44,7 +44,7 @@ impl Mode {
     }
 
     /// What a save calls it. Never change one.
-    fn id(self) -> &'static str {
+    pub(super) fn id(self) -> &'static str {
         match self {
             Mode::Story => "story",
             Mode::Free => "free",

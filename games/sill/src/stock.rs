@@ -282,6 +282,12 @@ impl Stock {
         &mut self.goods[place(&Species::ALL, &s)]
     }
 
+    /// So much was harvested. There is never more than can be kept.
+    pub fn picked(&mut self, s: Species, n: u16) {
+        let all = self.goods_of(s);
+        *all = all.saturating_add(n).min(MOST_KEPT);
+    }
+
     /// Numbers from outside, made to be possible.
     pub fn sane(mut self) -> Self {
         self.money = self.money.min(MOST_MONEY);

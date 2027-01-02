@@ -385,7 +385,9 @@ impl Play {
 
     /// Whether anything stands on a shelf, hangs from it or grows in it.
     pub(crate) fn in_use(&self, shelf: &Shelf) -> bool {
-        self.pots.iter().any(|p| p.kind == PotKind::Cup && shelf.sites().any(|s| s.distance(p.at) < TOUCH * 10.0)) || shelf.hooks().any(|h| self.pots.iter().any(|p| p.kind.hangs() && hangs_from(p.at, h))) || self.pots.iter().filter(|p| !p.kind.hangs()).any(|p| {
+        // (Of round beds also the middle, where the boxes they are made of only touch.)
+        let grows_in = |at: Vec3| shelf.soil().is_some_and(|s| (at.y - s.hi.y).abs() < 0.03 && s.holds(at, 0.0));
+        self.pots.iter().any(|p| grows_in(p.at)) || self.pots.iter().any(|p| p.kind == PotKind::Cup && shelf.sites().any(|s| s.distance(p.at) < TOUCH * 10.0)) || shelf.hooks().any(|h| self.pots.iter().any(|p| p.kind.hangs() && hangs_from(p.at, h))) || self.pots.iter().filter(|p| !p.kind.hangs()).any(|p| {
             let under = |s: crate::house::Solid| (p.at.y - s.hi.y).abs() < 0.03 && p.at.x > s.lo.x && p.at.x < s.hi.x && p.at.z > s.lo.z && p.at.z < s.hi.z;
             shelf.solids().any(under)
         })

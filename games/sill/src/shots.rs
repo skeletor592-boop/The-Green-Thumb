@@ -693,6 +693,9 @@ pub struct Roll {
     scenes: Vec<Scene>,
     begun: bool,
     frame: u32,
+    /// How long each frame took, in milliseconds, while a scene is timed; and when the last one began.
+    took: Vec<f32>,
+    last: Option<std::time::Instant>,
 }
 
 /// Sets up one scene after the other, in place of a player.
@@ -707,6 +710,9 @@ pub fn direct(mut commands: Commands, home: Res<Home>, curtain: Res<Curtain>, mu
             game.leave_stage();
             (game.full, game.begun) = (false, true);
         }
+    }
+    if let Ok(name) = std::env::var("SILL_BENCH") {
+        return times(&name, &home, &curtain, &mut game, &mut roll, &mut exit);
     }
     let Some(folder) = roll.folder.clone() else { return };
     if !curtain.open() {
@@ -768,6 +774,50 @@ pub fn direct(mut commands: Commands, home: Res<Home>, curtain: Res<Curtain>, mu
     if since == SETTLES - 4 {
         commands.spawn(Screenshot::primary_window()).observe(oz_engine::capture::save_ppm(format!("{folder}/{name}.png")));
     }
+}
+
+/// `SILL_BENCH=crowded` sets up that scene, looks slowly about in it with the clock running fast, prints how long its
+/// frames took and closes. (`SILL_BENCH_FRAMES=300` is for so many, `SILL_BENCH_PLANTS=400` is how many are in the yard.)
+fn times(name: &str, home: &Home, curtain: &Curtain, game: &mut Game, roll: &mut Roll, exit: &mut MessageWriter<AppExit>) {
+    /// Frames before it counts, and that count.
+    const BEFORE: u32 = 60;
+    const COUNT: u32 = 200;
+    /// Radians it turns to either side, and frames for a whole swing.
+    const SWING: f32 = 0.35;
+    const SWINGS: f32 = 120.0;
+    let asked = |key: &str, usual: u32| std::env::var(key).ok().and_then(|n| n.parse().ok()).unwrap_or(usual);
+    if !curtain.open() {
+        return;
+    }
+    let (frame, count) = (roll.frame, asked("SILL_BENCH_FRAMES", COUNT));
+    roll.frame += 1;
+    if frame == 0 {
+        game.leave_stage();
+        (game.begun, game.full, game.paused, game.fresh) = (false, false, false, true);
+        game.play = Play::garden_house(&home.house, &home.light);
+        match SCENES.iter().find(|s| s.0 == name) {
+            Some(_) if name == "crowded" => crowded(game, asked("SILL_BENCH_PLANTS", 200) as usize),
+            Some(scene) => scene.1(game),
+            None => println!("BENCH there is no scene {name}"),
+        }
+        // (With as many pixels all the time, or what is saved would go into more of them.)
+        (game.play.speed, game.settings.picture.smooth) = (1, false);
+    }
+    game.wish = Wish { turn: Vec2::X * (frame as f32 / SWINGS * std::f32::consts::TAU).cos() * SWING * std::f32::consts::TAU / SWINGS, ..default() };
+    let now = std::time::Instant::now();
+    if let Some(last) = roll.last.replace(now).filter(|_| frame > BEFORE) {
+        roll.took.push((now - last).as_secs_f32() * 1000.0);
+    }
+    if roll.took.len() < count as usize {
+        return;
+    }
+    let all = &mut roll.took;
+    let mean = all.iter().sum::<f32>() / all.len() as f32;
+    all.sort_by(f32::total_cmp);
+    let at = |share: f32| all[((all.len() - 1) as f32 * share) as usize];
+    let held = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("VmRSS:")?.trim().trim_end_matches(" kB").parse::<u32>().ok())).unwrap_or(0) / 1024;
+    println!("BENCH {name}: {mean:.1} ms a frame ({:.1} a second), middle {:.1}, 95 of 100 under {:.1}, worst {:.1}, {held} MB", 1000.0 / mean, at(0.5), at(0.95), at(1.0));
+    exit.write(AppExit::Success);
 }
 
 /// The pots that came last, side by side on the deck, and the hanging ones over them.

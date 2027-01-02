@@ -407,9 +407,11 @@ impl Visiting {
         play.sky = world.sky;
         play.arrive(if world.moved.number > 0 && world.night.is_none() { world.moved.to } else { with_host });
         play.visit(seat);
-        let mut me = Self { seat, seq: 0, waiting: Vec::new(), said: Vec::new(), heard: None, acked: 0, later: HashMap::new(), touched: HashMap::new(), lamps_touched: 0, parcels_touched: 0, stock_touched: 0, carried: 0 };
+        // (Whoever is back before they were missed goes on where the host has heard of them.)
+        let mut me = Self { seat, seq: world.ack, waiting: Vec::new(), said: Vec::new(), heard: None, acked: 0, later: HashMap::new(), touched: HashMap::new(), lamps_touched: 0, parcels_touched: 0, stock_touched: 0, carried: 0 };
         play.time = world.time;
         me.hear(world, &mut play, house, light);
+        play.count_on();
         (me, play)
     }
 
@@ -435,6 +437,7 @@ impl Visiting {
             }
         }
         self.hear(world, play, house, light);
+        play.count_on();
     }
 
     /// Where the others are now, and what has become of what they are at.
@@ -643,10 +646,14 @@ impl Visiting {
         (play.speed, play.harvests) = (if play.still { play.speed } else { world.speed as usize }.min(crate::play::SPEEDS.len() - 1), world.harvests);
         if known(self.carried) {
             // Two people may have reached for the same pot: only one has it.
-            let mine = world.people.iter().find(|p| p.seat == self.seat).and_then(|p| p.holds.as_ref()).map(|p| p.id);
-            if play.carried.as_ref().is_some_and(|c| mine != Some(c.pot.id)) {
+            let mine = world.people.iter().find(|p| p.seat == self.seat).and_then(|p| p.holds.as_ref());
+            if play.carried.as_ref().is_some_and(|c| mine.is_none_or(|p| p.id != c.pot.id)) {
                 play.carried = None;
                 play.tell("SOMEBODY ELSE HAS THAT ONE");
+            }
+            // They put it down just as the line broke, and nobody heard of it: then it is in their hands still.
+            if let (None, Some(pot)) = (&play.carried, mine) {
+                play.carried = Some(crate::play::Carried { from: pot.at, pot: pot.clone() });
             }
         }
         self.meet(world.people, play);

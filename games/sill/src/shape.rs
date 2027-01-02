@@ -1,7 +1,8 @@
 //! Meshes made in code, without any graphics: softened boxes, turned pots, stems and leaves.
 //! Lengths are metres, and so are texture coordinates; a [`Look`] says what it is covered with.
 
-use glam::{Vec2, Vec3};
+use std::collections::{HashMap, HashSet};
+use glam::{Vec2, Vec3, Vec4};
 use std::f32::consts::{PI, TAU};
 
 /// What a surface is made of. Each has a texture of its own in `grain.rs`.
@@ -92,6 +93,15 @@ pub fn curve(points: &[Vec3], steps: usize) -> Vec<Vec3> {
     out
 }
 
+/// A part of a shape that hangs together: its corners, how large its triangles are, which way they face in all, and how many.
+#[derive(Default)]
+struct Piece {
+    corners: Vec<u32>,
+    faces: Vec3,
+    area: f32,
+    many: usize,
+}
+
 /// A mesh being made.
 #[derive(Clone)]
 pub struct Shape {
@@ -154,6 +164,143 @@ const ACROSS: usize = 5;
 const PATCH: f32 = 0.45;
 
 impl Shape {
+    /// The same for whoever looks from further off, where a point of the screen is about a third of `cell` metres. A leaf, a
+    /// petal or a berry becomes a card as large and of the same colour: merely thinned out, flowers would fade as one goes
+    /// away. In what is larger, corners that share a cell and face the same way become one. None if that saves too little.
+    pub fn coarser(&self, cell: f32) -> Option<Shape> {
+        /// A shape with fewer corners costs next to nothing as it is.
+        const WORTH_IT: usize = 300;
+        /// At most this part of the triangles may be left.
+        const SAVES: f32 = 0.7;
+        /// How many cells long a leaf may be and still be a card.
+        const CARD: f32 = 4.0;
+        if self.pos.len() < WORTH_IT {
+            return None;
+        }
+        let triangles = self.idx.as_chunks::<3>().0;
+        let mut out = Shape { stand: self.stand, ..Shape::default() };
+        // What hangs together, by the first corner of each.
+        let mut first: Vec<u32> = (0..self.pos.len() as u32).collect();
+        fn root(first: &mut [u32], mut i: u32) -> u32 {
+            while first[i as usize] != i {
+                first[i as usize] = first[first[i as usize] as usize];
+                i = first[i as usize];
+            }
+            i
+        }
+        for t in triangles {
+            let [a, b, c] = t.map(|i| root(&mut first, i));
+            let least = a.min(b).min(c);
+            for i in [a, b, c] {
+                first[i as usize] = least;
+            }
+        }
+        let mut pieces: HashMap<u32, Piece> = HashMap::new();
+        let mut order = Vec::new();
+        for i in 0..self.pos.len() as u32 {
+            let r = root(&mut first, i);
+            pieces.entry(r).or_insert_with(|| { order.push(r); Piece::default() }).corners.push(i);
+        }
+        for t in triangles {
+            let piece = pieces.entry(root(&mut first, t[0])).or_default();
+            let [a, b, c] = t.map(|i| Vec3::from_array(self.pos[i as usize]));
+            let area = (b - a).cross(c - a) * 0.5;
+            (piece.faces, piece.area, piece.many) = (piece.faces + area, piece.area + area.length(), piece.many + 1);
+        }
+        let mut carded = vec![false; self.pos.len()];
+        for r in order {
+            let piece = &pieces[&r];
+            if self.card(piece, cell * CARD, &mut out) {
+                piece.corners.iter().for_each(|i| carded[*i as usize] = true);
+            }
+        }
+        let mut find: HashMap<([i32; 3], u8), u32> = HashMap::new();
+        let mut all: Vec<(Vec3, Vec3, Vec4, f32, usize)> = Vec::new();
+        let begin = out.pos.len() as u32;
+        let to: Vec<u32> = (0..self.pos.len()).map(|i| {
+            if carded[i] {
+                return 0;
+            }
+            let (p, n) = (Vec3::from_array(self.pos[i]), Vec3::from_array(self.nor[i]));
+            let faces = (n.x > 0.0) as u8 | ((n.y > 0.0) as u8) << 1 | ((n.z > 0.0) as u8) << 2;
+            let k = *find.entry(((p / cell).floor().as_ivec3().to_array(), faces)).or_insert_with(|| {
+                all.push((Vec3::ZERO, Vec3::ZERO, Vec4::ZERO, 0.0, i));
+                all.len() as u32 - 1
+            });
+            let one = &mut all[k as usize];
+            *one = (one.0 + p, one.1 + n, one.2 + Vec4::from_array(self.col[i]), one.3 + 1.0, one.4);
+            begin + k
+        }).collect();
+        for x in &all {
+            out.pos.push((x.0 / x.3).to_array());
+            out.nor.push(x.1.normalize_or(Vec3::from_array(self.nor[x.4])).to_array());
+            out.col.push((x.2 / x.3).to_array());
+            out.uv.push(self.uv[x.4]);
+            out.tan.push(self.tan[x.4]);
+        }
+        let mut seen: HashSet<[u32; 3]> = HashSet::new();
+        for t in triangles.iter().filter(|t| !carded[t[0] as usize]) {
+            let t = t.map(|i| to[i as usize]);
+            let mut key = t;
+            key.sort_unstable();
+            if key[0] != key[1] && key[1] != key[2] && seen.insert(key) {
+                out.idx.extend(t);
+            }
+        }
+        (!out.idx.is_empty() && out.idx.len() as f32 <= self.idx.len() as f32 * SAVES).then_some(out)
+    }
+
+    /// Adds a piece as a diamond from one end of it to the other, as wide as it has to be to cover as much; or two of them
+    /// crosswise if it is round. False if it is longer than that, or not worth it.
+    fn card(&self, piece: &Piece, longest: f32, out: &mut Shape) -> bool {
+        /// Of a sheet, so much of its area faces the same way at least.
+        const SHEET: f32 = 0.4;
+        /// What is round covers a quarter of its surface.
+        const COVERS: f32 = 0.25;
+        let at = |i: &u32| Vec3::from_array(self.pos[*i as usize]);
+        let furthest = |from: Vec3| piece.corners.iter().map(at).max_by(|a, b| a.distance_squared(from).total_cmp(&b.distance_squared(from))).unwrap_or(from);
+        let sheet = piece.faces.length() > piece.area * SHEET;
+        if piece.many <= if sheet { 2 } else { 8 } || piece.area <= 0.0 {
+            return false;
+        }
+        let a = furthest(at(&piece.corners[0]));
+        let b = furthest(a);
+        let long = a.distance(b);
+        if long > longest || long <= 0.0 {
+            return false;
+        }
+        let n = piece.corners.len() as f32;
+        let middle = piece.corners.iter().map(at).sum::<Vec3>() / n;
+        let colour = piece.corners.iter().map(|i| Vec4::from_array(self.col[*i as usize])).sum::<Vec4>() / n;
+        let like = piece.corners[piece.corners.len() / 2] as usize;
+        let shone_on = piece.corners.iter().map(|i| Vec3::from_array(self.nor[*i as usize])).sum::<Vec3>().normalize_or(Vec3::Y);
+        let way = (b - a) / long;
+        let face = if sheet { piece.faces.normalize_or(Vec3::Y) } else { way.any_orthonormal_vector() };
+        let wide = 2.0 * piece.area * if sheet { 1.0 } else { COVERS } / long;
+        let mut diamond = |face: Vec3| {
+            let side = face.cross(way).normalize_or(way.any_orthonormal_vector()) * wide * 0.5;
+            let begin = out.pos.len() as u32;
+            for p in [a, middle + side, b, middle - side] {
+                out.pos.push(p.to_array());
+                out.nor.push(if sheet { shone_on } else { (p - middle).normalize_or(Vec3::Y) }.to_array());
+                out.col.push(colour.to_array());
+                out.uv.push(self.uv[like]);
+                out.tan.push(way.extend(1.0).to_array());
+            }
+            let corners = [0, 2, 1, 0, 3, 2].map(|i| begin + i);
+            out.idx.extend(corners);
+            if !sheet {
+                // (What is round is only seen from outside otherwise.)
+                out.idx.extend(corners.iter().rev());
+            }
+        };
+        diamond(face);
+        if !sheet {
+            diamond(face.cross(way));
+        }
+        true
+    }
+
     /// Adds another shape to it.
     pub fn join(&mut self, other: Shape) {
         let first = self.pos.len() as u32;
@@ -392,5 +539,32 @@ impl Dice {
         self.0 ^= self.0 >> 17;
         self.0 ^= self.0 << 5;
         (self.0 >> 8) as f32 / 16_777_216.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Many leaves from further off: as much of them, of the same colour, and lit from the same side.
+    #[test]
+    fn leaves_far_off_are_cards_that_look_alike() {
+        let mut shape = Shape::default();
+        let cut = Cut::new(|t| (PI * t).sin());
+        for i in 0..40 {
+            shape.leaf(Vec3::new(i as f32 * 0.1, 0.0, 0.0), i as f32, 0.3, 0.03, 0.01, cut, |_, _| Vec3::new(0.8, 0.2, 0.1));
+        }
+        let less = shape.coarser(0.014).expect("less");
+        assert_eq!(less.idx.len(), 40 * 2 * 3);
+        // What is turned to whoever looks, and how that goes with the side that is lit.
+        let sums = |s: &Shape| s.idx.as_chunks::<3>().0.iter().fold((0.0, 0.0), |sum, t| {
+            let [a, b, c] = t.map(|i| Vec3::from_array(s.pos[i as usize]));
+            let area = (b - a).cross(c - a) * 0.5;
+            (sum.0 + area.length(), sum.1 + area.dot(Vec3::from_array(s.nor[t[0] as usize])))
+        });
+        let (was, is) = (sums(&shape), sums(&less));
+        assert!((is.0 / was.0 - 1.0).abs() < 0.02, "{was:?} {is:?}");
+        assert!((is.1 / was.1 - 1.0).abs() < 0.2, "{was:?} {is:?}");
+        assert!(less.col.iter().all(|c| (c[0] - 0.8).abs() < 1e-3 && (c[1] - 0.2).abs() < 1e-3));
     }
 }

@@ -1,6 +1,6 @@
 //! The house as text, for a save file, and back again.
 
-use super::{orders::{Order, Wants}, BRIMFUL, MARGIN, Play, Plant, Pot, Sprinklers, Tally};
+use super::{orders::{Order, Wants}, BRIMFUL, MARGIN, Mode, Play, Plant, Pot, Sprinklers, Tally};
 use crate::young::{Stage, Young};
 use crate::{ails::{Ail, Cure, Guard, Sick}, bar::Bar, cans::CanKind, foods::{Fed, Food}, house::{House, Room, Site}, light::Light, plants::{PotKind, Species}, shelves::{Shelf, ShelfKind}, soils::{Earth, Mix}, stock::{self, Item, List, MOST_KEPT, MOST_PARCELS, Parcel, Stock}};
 use glam::{Vec2, Vec3};
@@ -100,6 +100,26 @@ impl Play {
         out
     }
 
+    /// What a list of saves says of one: its name, the day and how many plants live there, and its mode. Nothing is put in its
+    /// place for that, which takes a while where there is much. None if it is no save.
+    pub fn glance(text: &str) -> Option<(String, (u32, usize), Mode)> {
+        /// Where a line of a pot says whether its plant is dead, and that it has one.
+        const DEAD: usize = 11;
+        let mut lines = text.lines().filter_map(|l| l.split_once('='));
+        lines.next().filter(|(key, n)| *key == "version" && ["1", "2", "3", "4"].contains(n))?;
+        let mut p = (String::new(), (1, 0), Mode::default());
+        for (key, value) in lines {
+            match key {
+                "name" => p.0 = crate::files::tidy(value, crate::files::MOST_LETTERS),
+                "time" => p.1.0 = value.parse::<f32>().ok().filter(|t| t.is_finite()).map_or(p.1.0, |t| t.max(1.0) as u32),
+                "mode" => p.2 = Mode::ALL.into_iter().find(|m| m.id() == value).unwrap_or(p.2),
+                "pot" => p.1.1 += value.split(',').nth(DEAD).is_some_and(|dead| dead != "1") as usize,
+                _ => {}
+            }
+        }
+        Some(p)
+    }
+
     /// Reads that again. What is odd in it is left out.
     pub fn load(text: &str, house: &House, light: &Light) -> Option<Self> {
         let mut lines = text.lines().filter_map(|l| l.split_once('='));
@@ -120,6 +140,12 @@ impl Play {
         if kept_stock {
             p.stock = Stock::EMPTY;
         }
+        // Whoever lives there comes in when everything stands: whatever they lean against would find no room with them in
+        // its way.
+        const OUT_OF_THE_WAY: f32 = -100.0;
+        let mut feet = std::mem::replace(&mut p.feet, Vec3::Y * OUT_OF_THE_WAY);
+        // What is said of a pot or a shelf that found no place is not about the one before it.
+        let (mut pot_stands, mut shelf_stands) = (false, false);
         let number = |s: &str| s.parse::<f32>().ok().filter(|x| x.is_finite());
         for (key, value) in lines {
             if key == "name" {
@@ -174,10 +200,11 @@ impl Play {
                 ("at", [x, z, yaw, pitch]) => {
                     let at = Site::at(Vec3::new(*x, 0.0, *z)).within(Vec2::new(*x, *z), MARGIN);
                     let at = Vec3::new(at.x, 0.0, at.y);
-                    (p.feet, p.yaw, p.pitch) = (at.with_y(house.ground(at)), *yaw, pitch.clamp(-1.5, 1.5));
+                    (feet, p.yaw, p.pitch) = (at.with_y(house.ground(at)), *yaw, pitch.clamp(-1.5, 1.5));
                 }
                 ("lamp", [n]) => p.lamps.extend(Room::ALL.get(*n as usize).filter(|r| r.lamp().is_some())),
                 ("pot", [kind, x, y, z, soil, wet]) => {
+                    pot_stands = false;
                     let Some(kind) = PotKind::numbered(*kind as u8) else { continue };
                     let mut pot = p.fresh(kind, Vec3::new(*x, *y, *z));
                     (pot.soil, pot.wet) = (soil.clamp(0.0, 1.0), wet.clamp(0.0, BRIMFUL));
@@ -202,42 +229,43 @@ impl Play {
                         continue;
                     }
                     p.stand(pot, house, light);
+                    pot_stands = true;
                 }
                 // (Of the pot before it, as is the next.)
                 ("mix", _) => {
-                    if let (Some(pot), Some(mix)) = (p.pots.last_mut(), Mix::parse(value)) {
+                    if let (Some(pot), Some(mix)) = (p.pots.last_mut().filter(|_| pot_stands), Mix::parse(value)) {
                         pot.mix = mix;
                     }
                 }
                 ("young", [stage, far, left]) => {
-                    if let (Some(x), Some(stage)) = (p.pots.last_mut().and_then(|p| p.plant.as_mut()), Stage::ALL.get(*stage as usize)) {
+                    if let (Some(x), Some(stage)) = (p.pots.last_mut().filter(|_| pot_stands).and_then(|p| p.plant.as_mut()), Stage::ALL.get(*stage as usize)) {
                         x.young = Young { stage: *stage, far: *far, left: *left as u8 }.sane();
                     }
                 }
                 ("weeds", [weeds, pollen]) => {
-                    if let Some(x) = p.pots.last_mut().and_then(|p| p.plant.as_mut()) {
+                    if let Some(x) = p.pots.last_mut().filter(|_| pot_stands).and_then(|p| p.plant.as_mut()) {
                         (x.weeds, x.pollen) = (weeds.clamp(0.0, 1.0), (*pollen as u8).min(3));
                     }
                 }
                 ("over", [much]) => {
-                    if let Some(x) = p.pots.last_mut().and_then(|p| p.plant.as_mut()) {
+                    if let Some(x) = p.pots.last_mut().filter(|_| pot_stands).and_then(|p| p.plant.as_mut()) {
                         x.over = much.clamp(0.0, 1.0);
                         x.told_over = x.over >= 1.0;
                     }
                 }
                 ("fed", _) => {
-                    if let (Some(pot), Some((id, left))) = (p.pots.last_mut(), value.split_once(',')) {
+                    if let (Some(pot), Some((id, left))) = (p.pots.last_mut().filter(|_| pot_stands), value.split_once(',')) {
                         let food = Food::ALL.into_iter().find(|f| f.def().id == id);
                         pot.fed = food.zip(number(left)).and_then(|(food, left)| Fed { food, left }.sane());
                     }
                 }
                 ("sick", _) => {
-                    if let (Some(x), Some((id, much))) = (p.pots.last_mut().and_then(|p| p.plant.as_mut()), value.split_once(',')) {
+                    if let (Some(x), Some((id, much))) = (p.pots.last_mut().filter(|_| pot_stands).and_then(|p| p.plant.as_mut()), value.split_once(',')) {
                         x.sick = Ail::ALL.into_iter().find(|a| a.def().id == id).zip(number(much)).and_then(|(ail, much)| Sick { ail, much }.sane());
                     }
                 }
                 ("guard", _) => {
-                    if let (Some(x), Some((id, left))) = (p.pots.last_mut().and_then(|p| p.plant.as_mut()), value.split_once(',')) {
+                    if let (Some(x), Some((id, left))) = (p.pots.last_mut().filter(|_| pot_stands).and_then(|p| p.plant.as_mut()), value.split_once(',')) {
                         x.guard = Cure::ALL.into_iter().find(|c| c.def().id == id).zip(number(left)).and_then(|(cure, left)| Guard { cure, left }.sane());
                     }
                 }
@@ -248,13 +276,13 @@ impl Play {
                     p.can = p.cans[p.can_kind];
                 }
                 ("turned", [turn]) => {
-                    if let Some(pot) = p.pots.last_mut() {
+                    if let Some(pot) = p.pots.last_mut().filter(|_| pot_stands) {
                         pot.turn = turn.rem_euclid(std::f32::consts::TAU);
                     }
                 }
                 // (Of the shelf before it.)
                 ("tank", [full]) => {
-                    if let Some(s) = p.shelves.last_mut().filter(|s| s.kind.def().tank > 0.0) {
+                    if let Some(s) = p.shelves.last_mut().filter(|_| shelf_stands).filter(|s| s.kind.def().tank > 0.0) {
                         s.tank = full.clamp(0.0, 1.0);
                     }
                 }
@@ -265,7 +293,8 @@ impl Play {
                         p.next_id += 1;
                         let shelf = Shelf { id: p.next_id, kind, at: Vec3::new(x, y, z), turn: turn as u8 % 4, tank: 0.0 };
                         // Where the house has changed since, it goes back to the storage room.
-                        if !p.stand_shelf(shelf, house) {
+                        shelf_stands = p.stand_shelf(shelf, house);
+                        if !shelf_stands {
                             p.stock.add(Item::Shelf(kind), 1);
                         }
                     }
@@ -276,6 +305,7 @@ impl Play {
         if old_beds {
             p.lay_gardens(house);
         }
+        p.feet = feet;
         if before_the_flat {
             p.tale.make_room();
         }

@@ -35,6 +35,7 @@ use crate::{
 use bevy::{
     anti_alias::fxaa::Fxaa,
     asset::RenderAssetUsages,
+    camera::visibility::VisibilityRange,
     mesh::{AttributeQuantization, MeshAttributeCompressionFlags, MeshCompressionArgs},
     light::{CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster, NotShadowReceiver},
     pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel},
@@ -181,11 +182,13 @@ struct Drawn {
     was_soil: (i32, i32, [i32; crate::soils::SOILS], i32),
     was_plant: Option<Looks>,
     /// The plant as it is going to be, while another thread is at it.
-    next: Option<Task<Vec<(Look, Mesh)>>>,
+    next: Option<Task<Vec<(Look, Mesh, Seen)>>>,
     /// Where it stood: its light, and what hangs from it, depend on that.
     at: Vec3,
     /// What it can climb up there.
     on: Option<Support>,
+    /// It has just come into sight, and what grows in it was not seen yet.
+    new: bool,
 }
 
 #[derive(Resource, Default)]
@@ -565,19 +568,78 @@ fn look(time: Res<Time>, home: Res<Home>, game: Res<Game>, mut eyes: Query<(&mut
 /// Spawns meshes under `root`, with the light of the place on them, for something that is turned so.
 #[allow(clippy::too_many_arguments)]
 fn dress(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, light: &Light, at: Vec3, turn: f32, root: Entity, pile: Pile) -> Entity {
-    put_on(commands, meshes, kit, root, shaped(light, at, turn, pile))
+    put_on(commands, meshes, kit, 1.0, root, shaped(light, at, turn, pile, &[]))
+}
+
+/// From how many metres on plants are drawn more coarsely, and how large a cell then is in which corners are one: about
+/// three points of a screen with 720 rows.
+const AFAR: [(f32, f32); 3] = [(5.0, 0.014), (10.0, 0.03), (20.0, 0.06)];
+
+/// From which step of [`AFAR`] on something is seen, and up to which; 0 is from close by.
+#[derive(Component, Clone, Copy, PartialEq, Debug)]
+struct Seen {
+    from: usize,
+    to: usize,
+}
+
+impl Seen {
+    const ALWAYS: Seen = Seen { from: 0, to: AFAR.len() + 1 };
+
+    /// In metres, on a screen with so many times the usual points.
+    fn range(self, finer: f32) -> VisibilityRange {
+        let metres = |step: usize| if step == 0 { 0.0 } else { AFAR.get(step - 1).map_or(f32::MAX, |x| x.0 * finer) };
+        VisibilityRange::abrupt(metres(self.from), metres(self.to))
+    }
+}
+
+/// How many times more points a metre has than on the screen that [`AFAR`] is for.
+#[derive(Resource)]
+struct Finer(f32);
+
+/// Keeps to the window, and to how closely one looks.
+fn finer(mut now: ResMut<Finer>, windows: Query<&Window, With<bevy::window::PrimaryWindow>>, game: Res<Game>, mut all: Query<(&Seen, &mut VisibilityRange)>) {
+    /// Rows of the usual screen.
+    const ROWS: f32 = 720.0;
+    /// It goes in such steps, for the view widens gently and not every one of its frames matters.
+    const STEP: f32 = 0.25;
+    let Ok(window) = windows.single() else { return };
+    let closer = (Game::NARROW.to_radians() * 0.5).tan() / (game.view.to_radians() * 0.5).tan();
+    let wanted = ((window.physical_height() as f32 / ROWS * closer / STEP).round() * STEP).max(STEP);
+    if !wanted.is_finite() || now.0 == wanted {
+        return;
+    }
+    now.0 = wanted;
+    for (seen, mut range) in &mut all {
+        *range = seen.range(wanted);
+    }
 }
 
 /// The most of the work for that, which another thread can do.
-fn shaped(light: &Light, at: Vec3, turn: f32, pile: Pile) -> Vec<(Look, Mesh)> {
+fn shaped(light: &Light, at: Vec3, turn: f32, pile: Pile, afar: &[(f32, f32)]) -> Vec<(Look, Mesh, Seen)> {
     let q = Quat::from_rotation_y(turn);
-    pile.into_iter().map(|(look, mut shape)| { shape.lit(|p, n| dimmed(light, at + q * p, q * n)); (look, packed(shape)) }).collect()
+    let mut all = Vec::new();
+    for (look, mut shape) in pile {
+        shape.lit(|p, n| dimmed(light, at + q * p, q * n));
+        // (Where a step saves too little, the one before it is seen there as well.)
+        let mut from = 0;
+        for (i, (_, cell)) in afar.iter().enumerate() {
+            if let Some(less) = shape.coarser(*cell) {
+                all.push((look, packed(std::mem::replace(&mut shape, less)), Seen { from, to: i + 1 }));
+                from = i + 1;
+            }
+        }
+        all.push((look, packed(shape), Seen { from, ..Seen::ALWAYS }));
+    }
+    all
 }
 
-fn put_on(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, root: Entity, all: Vec<(Look, Mesh)>) -> Entity {
+fn put_on(commands: &mut Commands, meshes: &mut Assets<Mesh>, kit: &Kit, finer: f32, root: Entity, all: Vec<(Look, Mesh, Seen)>) -> Entity {
     let part = commands.spawn((Transform::default(), Visibility::Inherited, ChildOf(root))).id();
-    for (look, shape) in all {
+    for (look, shape, seen) in all {
         let mut piece = commands.spawn((Mesh3d(meshes.add(shape)), MeshMaterial3d(kit.looks[&look].clone()), Transform::default(), ChildOf(part)));
+        if seen != Seen::ALWAYS {
+            piece.insert((seen, seen.range(finer)));
+        }
         if look == Look::Glass {
             // (The sun comes through.)
             piece.insert(NotShadowCaster);
@@ -605,7 +667,7 @@ fn pots(
     home: Res<Home>,
     mut game: ResMut<Game>,
     kit: Res<Kit>,
-    (folk, there): (Res<Folk>, Res<Places>),
+    (folk, there, finer): (Res<Folk>, Res<Places>, Res<Finer>),
     mut drawn: ResMut<Pots>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut places: Query<&mut Transform>,
@@ -654,7 +716,7 @@ fn pots(
         let d = drawn.0.entry(pot.id).or_insert_with(|| {
             let root = commands.spawn((Transform::from_translation(pot.at), Visibility::Inherited, there.here())).id();
             dress(&mut commands, &mut meshes, &kit, light, pot.at, pot.turn, root, plants::pot(pot.kind));
-            Drawn { root, soil: None, plant: None, turn: pot.turn, turning: pot.turn, was_soil: Default::default(), was_plant: None, next: None, at: pot.at, on: None }
+            Drawn { root, soil: None, plant: None, turn: pot.turn, turning: pot.turn, was_soil: Default::default(), was_plant: None, next: None, at: pot.at, on: None, new: true }
         });
         // A notch at a time, but not in jerks, and the short way round.
         d.turning += ((pot.turn - d.turning + PI).rem_euclid(TAU) - PI) * (1.0 - (-14.0 * time.delta_secs()).exp());
@@ -699,6 +761,8 @@ fn pots(
                 (d.on, d.was_plant) = (on, None);
             }
         }
+        // (What is planted in it later is there at once.)
+        d.new &= now.is_some();
         // What was begun is finished first. Until then one sees the plant as it was.
         let ready = match &mut d.next {
             Some(task) => match check_ready(task) {
@@ -719,9 +783,11 @@ fn pots(
             d.was_plant = now;
             // One that changes is shaped beside the game, which goes on meanwhile: a plant that gets up again after it
             // was watered is shaped two dozen times within a second. (Pictures and films wait for nothing.)
-            if d.plant.is_some() && !dark && !game.filmed && let Some(plant) = pot.plant.clone() {
+            // So is one that was never seen before, as they all are after a house was loaded. (One that is only put down
+            // somewhere else is there at once.)
+            if (d.plant.is_some() || d.new && !held) && !dark && !game.filmed && let Some(plant) = pot.plant.clone() {
                 let (home, pot, at, turn, on) = (Home::clone(&home), pot.clone(), d.at, d.turn, d.on);
-                d.next = Some(AsyncComputeTaskPool::get().spawn(async move { shaped(&home.light, at, turn, looks::grown_in(&pot, &plant, at, turn, &home.house, on)) }));
+                d.next = Some(AsyncComputeTaskPool::get().spawn(async move { shaped(&home.light, at, turn, looks::grown_in(&pot, &plant, at, turn, &home.house, on), &AFAR) }));
                 continue;
             }
         }
@@ -731,8 +797,9 @@ fn pots(
         if let Some(x) = &pot.plant {
             let swarm = x.sick.filter(|s| s.ail == Ail::Gnats).map_or(0, |s| (ails::GNATS as f32 * s.much).ceil() as usize);
             let high = pot.kind.soil_height(pot.soil);
-            let all = ready.unwrap_or_else(|| shaped(light, d.at, d.turn, looks::grown_in(pot, x, d.at, d.turn, &home.house, d.on)));
-            d.plant = Some(put_on(&mut commands, &mut meshes, &kit, d.root, all));
+            let all = ready.unwrap_or_else(|| shaped(light, d.at, d.turn, looks::grown_in(pot, x, d.at, d.turn, &home.house, d.on), &AFAR));
+            d.new = false;
+            d.plant = Some(put_on(&mut commands, &mut meshes, &kit, finer.0, d.root, all));
             if let (Some(under), 1..) = (d.plant, swarm) {
                 let body = meshes.add(mesh(ails::gnat()));
                 for i in 0..swarm {
@@ -1090,11 +1157,12 @@ pub fn plugin(app: &mut App) {
         .init_resource::<Flock>()
         .init_resource::<water::Ropes>()
         .init_resource::<stores::Fitted>()
+        .insert_resource(Finer(1.0))
         .insert_resource(GlobalAmbientLight::NONE)
         .insert_resource(ClearColor(Color::BLACK))
         .add_systems(Startup, (build, weather::build).chain())
         .add_systems(Update, ((maps, picture, widen).chain(), day, look, seat::sit, stores::shelves, stores::parcels, stores::storage, stores::grow_lights, (fittings::shows, fittings::flames, fittings::waters, fittings::doors), people::people, (birds::fly, weather::fall), mirror::mirror, (pots, swarm::crawl), ghosts, stores::ghost, hand, (things::model, things::show).chain(), pour, spray::pull, (spray::mist, water::hoses, spigot::hang, water::spray, water::sprinklers, water::drippers).chain()).chain().after(Rules))
-        .add_systems(Update, (ready::dismiss, gnats, packets::print))
+        .add_systems(Update, (ready::dismiss, gnats, packets::print, finer))
         .add_systems(Update, (keep_smooth, oz_engine::small::keep_pace.run_if(|game: Res<Game>| !game.paused)).chain());
 }
 
@@ -1116,11 +1184,41 @@ mod tests {
             let x = Plant::new(s, 1.0, 3);
             pot.plant = Some(x.clone());
             let t = std::time::Instant::now();
-            std::hint::black_box(shaped(&home.light, at, 0.0, looks::grown_in(&pot, &x, at, 0.0, &home.house, None)));
+            std::hint::black_box(shaped(&home.light, at, 0.0, looks::grown_in(&pot, &x, at, 0.0, &home.house, None), &AFAR));
             (t.elapsed().as_micros(), s)
         }).collect();
         all.sort_by_key(|x| std::cmp::Reverse(x.0));
         println!("SLOWEST {:?}, MIDDLE {:?}", &all[..6], all[all.len() / 2]);
+    }
+
+    /// From further off a plant is far fewer triangles, and still as large and of the same colour.
+    #[test]
+    fn plants_far_off_are_few_triangles() {
+        let home = crate::testing::home();
+        let mut p = crate::play::Play::garden_house(&home.house, &home.light);
+        let at = Vec3::new(10.6, 0.62, 0.5);
+        let mut sums = [0; AFAR.len() + 1];
+        for s in Species::ALL {
+            let mut pot = p.fresh(PotKind::Terracotta, at);
+            (pot.soil, pot.wet) = (1.0, 0.7);
+            let x = Plant::new(s, 1.0, 3);
+            pot.plant = Some(x.clone());
+            for (_, shape) in looks::grown_in(&pot, &x, at, 0.0, &home.house, None) {
+                sums[0] += shape.idx.len() / 3;
+                let mut finer = shape.idx.len() / 3;
+                for (i, (_, cell)) in AFAR.into_iter().enumerate() {
+                    let box_of = |s: &Shape| s.pos.iter().fold((Vec3::MAX, Vec3::MIN), |b, p| (b.0.min(Vec3::from_array(*p)), b.1.max(Vec3::from_array(*p))));
+                    if let Some(less) = shape.coarser(cell) {
+                        let (a, b) = (box_of(&shape), box_of(&less));
+                        assert!(a.0.distance(b.0) < cell * 3.0 && a.1.distance(b.1) < cell * 3.0, "{s:?} {a:?} {b:?}");
+                        finer = less.idx.len() / 3;
+                    }
+                    sums[i + 1] += finer;
+                }
+            }
+        }
+        println!("a plant has {:?} triangles, near and far", sums.map(|n| n / Species::ALL.len()));
+        assert!(sums[1] * 2 < sums[0] && sums[2] * 5 < sums[0], "{sums:?}");
     }
 
     #[test]

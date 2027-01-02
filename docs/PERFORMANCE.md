@@ -146,6 +146,19 @@ on the way, up to 21 ms each (hydrangea; 4 ms for most), which was felt as a stu
 `AsyncComputeTaskPool`, and the old plant stays until the new one is ready (`sill/src/scene.rs`, `shaped`, `Drawn::next`).
 `how_long_a_plant_takes` there measures it.
 
+**Leaves do not thin out, they become cards.** A grown plant of The Green Thumb has 17,500 triangles on average, and had them at
+any distance, in the depth, the picture and each cascade of the sun's shadow. Making corners that share a cell one (as
+`oz_engine::lod` does) lost the petals: flowers faded as one went away. Now each leaf, petal or berry far off is a diamond just as
+large and of the same colour (`Shape::coarser`), lit from the side the leaf was: check which way the corners go round, or all
+of it is too dark. 4,200 triangles are left from 5 m on, 2,400 from 10 m and 1,700 from 20 m. `VisibilityRange::abrupt` chooses,
+which needs no shader of its own. With 200 plants in the yard a frame took 2,351 ms in lavapipe and 954 ms after that; with none, 505
+(4 threads, 1280x720, `SILL_BENCH=crowded`).
+
+More on this, and what of it belongs in the engine: [plans/ENGINE_PERFORMANCE.md](plans/ENGINE_PERFORMANCE.md).
+
+**A list of files is not worth opening them all.** The page with the saves of The Green Thumb put every house together, pot by pot,
+to say how many plants there are. That takes 0.4 s for a house with 2,000, and there can be ten. `Play::glance` only reads the lines.
+
 **Meshes** are mostly given to the graphics card and gone from memory: asking one for its
 vertices then panics. Count on `RenderAssetUsages`.
 
